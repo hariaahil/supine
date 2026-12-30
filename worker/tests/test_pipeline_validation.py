@@ -5,7 +5,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from frameforge.pipeline import _probe_duration, _run_blender_with_progress, _validate_mp4
+from frameforge.pipeline import _probe_duration, _probe_video_duration, _run_blender_with_progress, _validate_mp4
 
 
 class PipelineValidationTests(unittest.TestCase):
@@ -79,6 +79,31 @@ class PipelineValidationTests(unittest.TestCase):
                 )
             self.assertIn(("blender_scene_01", "complete", "Rendered scene 1 of 2: Forest path."), checkpoints)
             self.assertIn({"stage": "3d_render", "progress": 37}, updates)
+
+    def test_video_probe_requires_valid_video_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "shot.mp4"
+            video.write_bytes(b"video")
+            metadata = {
+                "format": {"duration": "4.25"},
+                "streams": [{"codec_type": "video"}],
+            }
+            mocked = CompletedProcess(args=[], returncode=0, stdout=json.dumps(metadata), stderr="")
+            with patch("frameforge.pipeline._run", return_value=mocked):
+                self.assertEqual(_probe_video_duration("ffprobe", video), 4.25)
+
+    def test_video_probe_rejects_audio_only_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "shot.mp4"
+            video.write_bytes(b"audio")
+            metadata = {
+                "format": {"duration": "4.25"},
+                "streams": [{"codec_type": "audio"}],
+            }
+            mocked = CompletedProcess(args=[], returncode=0, stdout=json.dumps(metadata), stderr="")
+            with patch("frameforge.pipeline._run", return_value=mocked):
+                with self.assertRaisesRegex(RuntimeError, "valid video stream"):
+                    _probe_video_duration("ffprobe", video)
 
     def test_audio_probe_reads_positive_duration(self):
         with tempfile.TemporaryDirectory() as directory:
