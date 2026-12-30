@@ -251,12 +251,6 @@ Task:
 - Keep the total within {minimum_words}–{maximum_words} words and each narration line under 2,000 characters.
 - Return valid JSON only: {{"scene_narration":["first scene narration","second scene narration"]}}.
 """
-    if progress_callback:
-        progress_callback(
-            "ollama_planning",
-            "running",
-            f"Sending {len(sources)} source excerpts and the character-continuity brief to local Ollama for narration and scene planning.",
-        )
     raw = _ollama_chat([
         {
             "role": "system",
@@ -417,6 +411,12 @@ Director requirements:
 - Return valid JSON only with top-level keys title, narration, fact_check, storyboard, visual_plan, story_bible.
 """
 
+    if progress_callback:
+        progress_callback(
+            "ollama_planning",
+            "running",
+            f"Sending {len(sources)} source excerpts and the character-continuity brief to local Ollama for narration and scene planning.",
+        )
     raw = _ollama_chat([
         {
             "role": "system",
