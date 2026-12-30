@@ -14,6 +14,20 @@ The installer downloads the worker from one pinned production commit, verifies t
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
+## Update an existing 0.4.0 worker for detailed live progress
+
+If your PC already runs worker 0.4.0 from the extracted repository, run this one-time updater from the repository root. It downloads only the five progress-related Python modules from a pinned commit, compiles them before stopping the old worker, checks for active jobs, backs up the previous modules, then starts and verifies worker 0.4.1. It preserves the current `.venv`, jobs, MP4s, SQLite database, cache, token, Piper voice model and GPU applications. It does not restart or kill unrelated tunnel processes.
+
+~~~powershell
+$repo = 'C:\Users\thari\Downloads\supine-feature-3d-video-creator-studio\supine-feature-3d-video-creator-studio'
+$script = Join-Path $repo 'worker\update-progress-worker.ps1'
+$sha = 'b2a30246f54243b46465f370f84a5a755e470a1b'
+Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/hariaahil/supine/$sha/worker/update-progress-worker.ps1" -OutFile $script
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
+~~~
+
+If the Piper model path is not set in the current PowerShell session and is outside the standard FrameForge voice folders, pass it explicitly with `-PiperModelPath 'FULL_PATH_TO_YOUR_VOICE.onnx'`. The updater stops before interrupting the old worker if it cannot verify the voice model or finds an active production job.
+
 ## Start worker and Cloudflare Tunnel together
 
 From the extracted repository root, run the combined launcher:
