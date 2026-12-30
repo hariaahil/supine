@@ -131,10 +131,11 @@ args = sys.argv[sys.argv.index("--") + 1:]
 spec_path = Path(args[0])
 data = json.loads(spec_path.read_text(encoding="utf-8"))
 width, height = int(data["width"]), int(data["height"])
-progress_path = Path(data.get("progress_path", ""))
+raw_progress_path = data.get("progress_path")
+progress_path = Path(raw_progress_path) if isinstance(raw_progress_path, str) and raw_progress_path else None
 
 def write_progress(completed, total, scene_title, status):
-    if not str(progress_path):
+    if progress_path is None:
         return
     try:
         progress_path.parent.mkdir(parents=True, exist_ok=True)
