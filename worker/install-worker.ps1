@@ -104,34 +104,44 @@ try {
     }
     Write-Host "Production commit: $CommitSha"
 
-    # GitHub's Git Trees API needs the tree object SHA, not the commit SHA.
-    # Resolve the commit object first, then request its tree explicitly.
-    $commitObject = Invoke-RestMethod -Uri "$ApiBase/git/commits/$CommitSha" -Headers $Headers -TimeoutSec 30
-    $TreeSha = [string]$commitObject.tree.sha
-    if ($TreeSha -notmatch "^[0-9a-f]{40}$") {
-        throw "GitHub did not return a valid repository tree SHA for commit $CommitSha."
-    }
-    Write-Host "Repository tree: $TreeSha"
+    # Use the GitHub Contents API instead of the Git Trees API. This avoids
+    # inconsistent 404 responses from the tree endpoint on some Windows networks.
+    function Add-GitHubDirectoryFiles {
+        param(
+            [Parameter(Mandatory = $true)][string]$RepositoryPath,
+            [Parameter(Mandatory = $true)][System.Collections.Generic.List[object]]$Results
+        )
 
-    Write-Step "Download worker source into a temporary staging folder"
-    New-Item -ItemType Directory -Path $StageWorker -Force | Out-Null
-    $tree = Invoke-RestMethod -Uri "$ApiBase/git/trees/$TreeSha?recursive=1" -Headers $Headers -TimeoutSec 60
-    if ($tree.truncated) {
-        throw "GitHub returned a truncated repository tree; refusing a partial worker update."
+        $encodedPath = ($RepositoryPath -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }
+        $contentsPath = $encodedPath -join "/"
+        $contentsUri = "$ApiBase/contents/$contentsPath" + "?ref=$CommitSha"
+        $listing = @(Invoke-RestMethod -Uri $contentsUri -Headers $Headers -TimeoutSec 30)
+
+        if ($listing.Count -eq 0) {
+            throw "GitHub returned an empty directory listing for $RepositoryPath."
+        }
+
+        foreach ($item in $listing) {
+            if ($item.type -eq "dir") {
+                Add-GitHubDirectoryFiles -RepositoryPath ([string]$item.path) -Results $Results
+            } elseif ($item.type -eq "file" -and $item.download_url) {
+                if (-not ([string]$item.path).StartsWith("worker/")) {
+                    throw "GitHub returned a path outside worker/: $($item.path)"
+                }
+                $Results.Add($item)
+            }
+        }
     }
 
-    $files = @($tree.tree | Where-Object {
-        $_.type -eq "blob" -and $_.mode -in @("100644", "100755") -and
-        $_.path.StartsWith("worker/") -and
-        $_.path -notmatch "(^|/)(__pycache__|\.venv)(/|$)" -and
-        $_.path -notmatch "\.pyc$"
-    })
+    Write-Step "List worker source files from the pinned GitHub commit"
+    $files = New-Object 'System.Collections.Generic.List[object]'
+    Add-GitHubDirectoryFiles -RepositoryPath "worker" -Results $files
     if ($files.Count -lt 5) {
-        throw "The GitHub worker source listing was unexpectedly small; refusing to install."
+        throw "GitHub returned only $($files.Count) worker files; refusing a partial install."
     }
 
     foreach ($entry in $files) {
-        $relative = $entry.path.Substring(7).Replace("/", [System.IO.Path]::DirectorySeparatorChar)
+        $relative = ([string]$entry.path).Substring(7).Replace("/", [System.IO.Path]::DirectorySeparatorChar)
         if ([System.IO.Path]::IsPathRooted($relative) -or $relative -match "(^|[\\/])\.\.([\\/]|$)") {
             throw "Unsafe path returned by GitHub: $($entry.path)"
         }
@@ -139,8 +149,13 @@ try {
         $destination = Join-Path $StageWorker $relative
         $parent = Split-Path -Parent $destination
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        $uri = "$RawBase/$CommitSha/$($entry.path)"
-        Invoke-WebRequest -Uri $uri -OutFile $destination -UseBasicParsing -TimeoutSec 60 -Headers @{ "User-Agent" = "FrameForge-Worker-Installer" }
+
+        $expectedRawPrefix = "$RawBase/$CommitSha/"
+        $downloadUri = [string]$entry.download_url
+        if (-not $downloadUri.StartsWith($expectedRawPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "GitHub returned an unexpected or unpinned download URL for $($entry.path)."
+        }
+        Invoke-WebRequest -Uri $downloadUri -OutFile $destination -UseBasicParsing -TimeoutSec 60 -Headers @{ "User-Agent" = "FrameForge-Worker-Installer" }
     }
 
     $required = @("run-worker.ps1", "requirements.txt", "frameforge/server.py", "frameforge/story_continuity.py")
