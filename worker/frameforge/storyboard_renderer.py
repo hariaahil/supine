@@ -299,10 +299,10 @@ def make_epic_character(character, x, y, depth, scale=1.0):
     # Deterministic primitive-based character model; the same bible palette and
     # proportions are reapplied in every scene, so the cast remains recognizable.
     cid = str(character.get('id', 'character'))[:48]
-    skin = material(cid + ' skin', (*epic_color(character.get('skin_color'), (0.55, 0.32, 0.25)), 1.0)[:3])
-    cloth = material(cid + ' costume', (*epic_color(character.get('costume_color'), (0.65, 0.3, 0.18)), 1.0)[:3])
-    trim = material(cid + ' gold details', (*epic_color(character.get('accent_color'), (0.82, 0.62, 0.22)), 1.0)[:3], metallic=0.35)
-    hair = material(cid + ' hair', (*epic_color(character.get('hair_color'), (0.07, 0.05, 0.06)), 1.0)[:3])
+    skin = material(cid + ' skin', epic_color(character.get('skin_color'), (0.55, 0.32, 0.25)))
+    cloth = material(cid + ' costume', epic_color(character.get('costume_color'), (0.65, 0.3, 0.18)))
+    trim = material(cid + ' gold details', epic_color(character.get('accent_color'), (0.82, 0.62, 0.22)), metallic=0.35)
+    hair = material(cid + ' hair', epic_color(character.get('hair_color'), (0.07, 0.05, 0.06)))
     scale = max(0.8, min(1.2, float(scale)))
     def p(px, py, pz=0):
         return (x + px * scale, y + py * scale, depth + pz)
@@ -359,7 +359,7 @@ def build_epic_scene(item, story_bible):
         ids = list(by_id.keys())[:3]
     # Consistent forest set dressing is recreated deterministically for each shot.
     bark = material('Forest bark', (0.19, 0.11, 0.07))
-    leaf = material('Forest canopy', (0.10, 0.30, 0.16), roughness=0.82) if False else material('Forest canopy', (0.10, 0.30, 0.16))
+    leaf = material('Forest canopy', (0.10, 0.30, 0.16))
     ground = material('Forest ground', (0.23, 0.20, 0.12))
     cube('Forest floor', (0, -4.25, -0.7), (18, 1.2, 0.25), ground, 0.12)
     for index, tree_x in enumerate((-7.1, -5.5, -3.9, 7.2, 8.0)):
