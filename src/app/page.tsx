@@ -900,7 +900,8 @@ export default function Home() {
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
           </>}
-          {activeSection === "create" && <>{`<div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
+          {activeSection === "create" && <>
+<div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
           <form className="create-card" onSubmit={createJob}>
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
@@ -911,8 +912,10 @@ export default function Home() {
               <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
             </div>
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
-          </form>`}</>}
-          {activeSection === "projects" && <>{`<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
+          </form>
+</>}
+          {activeSection === "projects" && <>
+<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
           <div className="project-list">
             {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No cloud projects yet. Start a Free Cloud production above."}</span></div>}
             {jobs.map((job) => {
@@ -974,12 +977,14 @@ export default function Home() {
               </div>)}
               {!selectedJob.visualPlan?.length && <p className="lead">Visual planning details are not available yet.</p>}
             </div>
-          </section>}`}</>}
+          </section>}
+</>}
           {activeSection === "pipeline" && <>
             <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
             <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
           </>}
-          {activeSection === "pc-tools" && <>{`<section className="create-card" id="local-worker">
+          {activeSection === "pc-tools" && <>
+<section className="create-card" id="local-worker">
             <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
             <p className="lead">Your PC performs Blender rendering, Piper narration and FFmpeg assembly. FrameForge hosting is not used for video rendering, and no paid cloud compute is required.</p>
             <div className="form-bottom" style={{ alignItems: "end", flexWrap: "wrap" }}>
@@ -1012,7 +1017,8 @@ export default function Home() {
               </div>)}
             </div>}
             <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
-          </section>`}</>}
+          </section>
+</>}
           <div className="notice"><span>ⓘ</span><span>{notice}</span></div>
           <footer>FRAMEFORGE STUDIO <span>Independent project · Saved production plans · Open-source local rendering</span></footer>
         </div>
