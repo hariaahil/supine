@@ -62,8 +62,10 @@ export default function LiveProductionMonitor({
       try {
         const base = workerUrl.replace(/\/+$/, "");
         const eventUrl = validateWorkerRequestUrl(
-          `${base}/jobs/${encodeURIComponent(jobId)}/events?after=${cursor.current}&limit=100`,
+          `${base}/jobs/${encodeURIComponent(jobId)}/events`,
         );
+        eventUrl.searchParams.set("after", String(cursor.current));
+        eventUrl.searchParams.set("limit", "100");
         const requestInit = {
           headers: { Authorization: "Bearer " + workerToken },
           cache: "no-store",
