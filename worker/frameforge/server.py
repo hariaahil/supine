@@ -33,7 +33,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.1"
+WORKER_VERSION = "0.4.2"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
