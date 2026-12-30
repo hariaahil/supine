@@ -1,12 +1,48 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-if (-not (Test-Path '.venv')) { py -3 -m venv .venv }
+
+if (-not (Test-Path '.venv')) {
+  py -3 -m venv .venv
+}
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
 $env:PYTHONPATH = $PSScriptRoot
 if (-not $env:FRAMEFORGE_ALLOWED_ORIGINS) {
   $env:FRAMEFORGE_ALLOWED_ORIGINS = 'https://frameforge-studio-liard.vercel.app,http://localhost:3000,http://127.0.0.1:3000'
 }
-Write-Host 'FrameForge worker is local-only at http://127.0.0.1:8765'
-Write-Host 'After startup, copy the bearer token from %USERPROFILE%\\.frameforge\\worker.token.'
+if (-not $env:FRAMEFORGE_OLLAMA_MODEL) {
+  $env:FRAMEFORGE_OLLAMA_MODEL = 'qwen2.5:7b'
+}
+
+Write-Host ''
+Write-Host 'FrameForge local production preflight'
+Write-Host '-------------------------------------'
+$requiredTools = @('ollama', 'blender', 'ffmpeg', 'ffprobe', 'piper')
+foreach ($tool in $requiredTools) {
+  if (Get-Command $tool -ErrorAction SilentlyContinue) {
+    Write-Host "[OK] $tool"
+  } else {
+    Write-Warning "$tool was not found in PATH. Set FRAMEFORGE_$($tool.ToUpper())_PATH or install it."
+  }
+}
+
+if (Get-Command 'ollama' -ErrorAction SilentlyContinue) {
+  try {
+    $modelList = & ollama list 2>$null | Out-String
+    if ($modelList -notmatch [regex]::Escape($env:FRAMEFORGE_OLLAMA_MODEL)) {
+      Write-Warning "Local model is not installed. Run: ollama pull $env:FRAMEFORGE_OLLAMA_MODEL"
+    }
+  } catch {
+    Write-Warning 'Ollama is installed but its local service is not responding. Start Ollama before automatic production.'
+  }
+}
+
+$tokenPath = Join-Path $HOME '.frameforge\worker.token'
+Write-Host ''
+Write-Host 'FrameForge worker will listen only on http://127.0.0.1:8765'
+Write-Host "After startup, paste the bearer token from: $tokenPath"
+Write-Host 'Keep this terminal open while FrameForge is rendering.'
+Write-Host ''
+
 & .\.venv\Scripts\python.exe -m uvicorn frameforge.server:app --host 127.0.0.1 --port 8765
