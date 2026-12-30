@@ -1368,7 +1368,6 @@ function elapsedLabel(seconds: number): string {
 }
 
 function ProductionProgressPanel({ job, nowMs }: { job: Job; nowMs: number }) {
-  if (job.productionMode !== "local") return null;
   const progress = Math.max(0, Math.min(100, Math.round(job.progress ?? 0)));
   const checkpoints = [...(job.checkpoints ?? [])].sort((a, b) => (a.updated ?? 0) - (b.updated ?? 0));
   const activeCheckpoint = [...checkpoints].reverse().find((item) => item.status === "running");
