@@ -1,5 +1,7 @@
 "use client";
 
+import AccountPanel from "@/components/account-panel";
+
 import { useMemo, useState } from "react";
 
 type Job = { id: string; topic: string; format: string; duration: string; status: "Queued" | "Planning"; createdAt: string };
@@ -52,7 +54,7 @@ export default function Home() {
       </aside>
 
       <section className="main">
-        <header className="topbar"><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div></header>
+        <header className="topbar"><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><AccountPanel /><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div></header>
         <div className="content" id="overview">
           <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">From engineering research to a cinematic, narrated explainer — one production brief at a time.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
 

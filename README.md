@@ -37,3 +37,16 @@ Open http://localhost:3000.
 - FFmpeg: final video, narration, captions and audio assembly.
 
 These tools have separate hardware, model-license and setup requirements. No paid hosted API is assumed to be free.
+
+
+## Neon cloud accounts and credit wallet
+
+The cloud account database is a dedicated Neon PostgreSQL project. Its migration is in `database/migrations/0001_frameforge_wallet.sql`; setup notes are in [docs/neon-cloud-accounts.md](docs/neon-cloud-accounts.md).
+
+- Managed Better Auth handles email/password sign-up, email OTP verification, sessions and sign-out.
+- The first authenticated `GET /api/credits` after email verification creates a wallet and grants 5,000 Free Cloud credits exactly once.
+- Credit ledger and usage reservation/settlement/release operations are atomic and idempotent.
+- Model pricing is not seeded. Each current provider/model price must be verified and sourced before enabling billing.
+- The existing local worker and SQLite job store remain local-only and do not consume cloud wallet credits.
+
+This is the account/wallet foundation, not yet a complete paid billing or model-usage metering integration. No paid provider is enabled by this migration.
