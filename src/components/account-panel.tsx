@@ -44,10 +44,15 @@ export default function AccountPanel() {
       return;
     }
 
-    // Managed Neon Auth's session cookie token is opaque. Use getJWTToken()
-    // to obtain the short-lived EdDSA JWT expected by the server wallet API.
-    const token = await authClient.getJWTToken();
-    if (typeof token !== "string" || token.length === 0) {
+    // The session cookie contains an opaque session identifier, not a JWT.
+    // Ask Managed Better Auth's JWT plugin for the short-lived bearer token.
+    const tokenResponse = await fetch("/api/auth/token", {
+      credentials: "include",
+      cache: "no-store",
+    });
+    const tokenData = (await tokenResponse.json()) as { token?: string };
+    const token = tokenData.token;
+    if (!tokenResponse.ok || typeof token !== "string" || token.length === 0) {
       setUser(currentUser);
       setBalance(null);
       throw new Error("Could not obtain a secure cloud session token. Please sign in again.");
