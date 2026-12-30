@@ -28,6 +28,16 @@ class JobStore:
                 "detail TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(job_id,stage))"
             )
             connection.execute(
+                "CREATE TABLE IF NOT EXISTS production_events ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, "
+                "stage TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL, "
+                "created REAL NOT NULL)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_production_events_job_id_id "
+                "ON production_events(job_id,id)"
+            )
+            connection.execute(
                 "CREATE TABLE IF NOT EXISTS story_bibles ("
                 "id TEXT PRIMARY KEY, title TEXT NOT NULL, version INTEGER NOT NULL, "
                 "payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)"
@@ -131,12 +141,30 @@ class JobStore:
 
     def checkpoint(self, job_id: str, stage: str, status: str, detail: str = "") -> None:
         with self.connect() as connection:
+            now = time.time()
             connection.execute(
                 "INSERT INTO checkpoints VALUES (?,?,?,?,?) "
                 "ON CONFLICT(job_id,stage) DO UPDATE SET "
                 "status=excluded.status,detail=excluded.detail,updated=excluded.updated",
-                (job_id, stage, status, detail, time.time()),
+                (job_id, stage, status, detail, now),
             )
+            connection.execute(
+                "INSERT INTO production_events (job_id,stage,status,detail,created) "
+                "VALUES (?,?,?,?,?)",
+                (job_id, stage, status, detail[:3000], now),
+            )
+
+    def list_events(self, job_id: str, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
+        """Return append-only activity events after a caller's last seen sequence."""
+        safe_after = max(0, int(after))
+        safe_limit = max(1, min(200, int(limit)))
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id,job_id,stage,status,detail,created "
+                "FROM production_events WHERE job_id=? AND id>? ORDER BY id ASC LIMIT ?",
+                (job_id, safe_after, safe_limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def save_story_bible(
         self,
