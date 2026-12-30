@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { PoolClient } from "pg";
+import type { FrameForgeDatabaseClient } from "@/lib/neon-db.types";
 import { getFrameForgePool } from "@/lib/neon-db";
 import { requireNeonUser } from "@/lib/neon-jwt";
 
@@ -209,7 +209,7 @@ export async function POST(request: Request) {
   }
 
   const pool = getFrameForgePool();
-  let client: PoolClient | undefined;
+  let client: FrameForgeDatabaseClient | undefined;
   let jobId = "";
   let projectId = "";
   let providerRequestsUsed = 0;
