@@ -129,6 +129,7 @@ type StoredWorkerJobSummary = {
   aspect_ratio?: string;
   duration_label?: string | null;
   video_available?: boolean;
+  updated?: number;
 };
 
 type StoredWorkerJob = {
@@ -383,6 +384,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               error: summary.error,
               videoReady: summary.video_available ?? previous?.videoReady ?? false,
               productionMode: "local",
+              checkpoints: previous?.checkpoints ?? [],
+              createdAtEpoch: previous?.createdAtEpoch ?? summary.created,
+              updatedAtEpoch: summary.updated ?? previous?.updatedAtEpoch,
               researchNotes: previous?.researchNotes,
               script: previous?.script,
               storyboard: previous?.storyboard,
