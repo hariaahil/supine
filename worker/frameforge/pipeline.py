@@ -4,12 +4,16 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 from .job_store import JobStore
 from .local_planner import generate_production_plan
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
+
+
+_PIPELINE_LOCK = threading.Lock()
 
 
 def _run(command: list[str], timeout: int, label: str) -> subprocess.CompletedProcess[str]:
@@ -76,7 +80,7 @@ def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int]) ->
     }
 
 
-def run_job(jid: str, store: JobStore, cache=None):
+def _run_job_locked(jid: str, store: JobStore, cache=None):
     job = store.get(jid)
     if not job:
         return
@@ -263,3 +267,9 @@ def run_job(jid: str, store: JobStore, cache=None):
         detail = str(exc)[:3000]
         store.checkpoint(jid, current_stage, "failed", detail)
         store.update(jid, status="failed", stage="failed", error=detail)
+
+
+def run_job(jid: str, store: JobStore, cache=None):
+    """Serialize productions to avoid competing Blender/Ollama workloads."""
+    with _PIPELINE_LOCK:
+        _run_job_locked(jid, store, cache)
