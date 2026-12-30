@@ -62,7 +62,7 @@ class LocalPlannerTests(unittest.TestCase):
     @patch("frameforge.local_planner.DDGS")
     def test_incomplete_visual_plan_is_rejected(self, ddgs_class, ollama_chat):
         ddgs_class.return_value.text.return_value = [
-            {"title": "Source", "href": "https://example.org/source", "body": "Evidence excerpt."},
+            {"title": "Source", "href": "https://example.org/source", "body": "This source contains a useful evidence excerpt."},
         ]
         ollama_chat.return_value = """{
           "title":"A topic","narration":"One narration.",
