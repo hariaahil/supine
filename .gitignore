@@ -20,3 +20,6 @@ dist/
 .dev.vars
 .env*
 !.env.example
+
+# Cloudflare deployment secrets
+.secrets.json
