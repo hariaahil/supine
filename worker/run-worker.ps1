@@ -21,10 +21,15 @@ Write-Host 'FrameForge local production preflight'
 Write-Host '-------------------------------------'
 $requiredTools = @('ollama', 'blender', 'ffmpeg', 'ffprobe', 'piper')
 foreach ($tool in $requiredTools) {
-  if (Get-Command $tool -ErrorAction SilentlyContinue) {
-    Write-Host "[OK] $tool"
+  $command = Get-Command $tool -ErrorAction SilentlyContinue
+  $overrideName = "FRAMEFORGE_$($tool.ToUpper())_PATH"
+  $overridePath = [Environment]::GetEnvironmentVariable($overrideName, "Process")
+  if ($command) {
+    Write-Host "[OK] $tool ($($command.Source))"
+  } elseif ($overridePath -and (Test-Path -LiteralPath $overridePath -PathType Leaf)) {
+    Write-Host "[OK] $tool ($overridePath)"
   } else {
-    Write-Warning "$tool was not found in PATH. Set FRAMEFORGE_$($tool.ToUpper())_PATH or install it."
+    Write-Warning "$tool was not found. Add it to PATH or set $overrideName to its executable path."
   }
 }
 
