@@ -318,12 +318,16 @@ def make_epic_character(character, x, y, depth, scale=1.0):
         cylinder(cid + ' armlet', p(side * 0.38, 1.55, 0.02), 0.14 * scale, 0.055 * scale, trim)
         cylinder(cid + ' wrist ornament', p(side * 0.52, 1.08, 0.02), 0.12 * scale, 0.045 * scale, trim)
     epic_ellipsoid(cid + ' nose', p(0, 2.08, 0.30), (0.055 * scale, 0.09 * scale, 0.06), skin)
-    cylinder(cid + ' waist belt', p(0, 0.91, 0), 0.39 * scale, 0.07 * scale, trim)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.36 * scale, minor_radius=0.055 * scale, major_segments=40, minor_segments=10, location=p(0, 0.91, 0))
+    bpy.context.object.name = cid + ' waist belt'
+    bpy.context.object.data.materials.append(trim)
     epic_ellipsoid(cid + ' chest ornament', p(0, 1.48, 0.29), (0.11 * scale, 0.19 * scale, 0.045), trim)
     # Crown/forehead ornament kept deterministic for each character.
     if cid in ('rama', 'lakshmana', 'ravana'):
-        cylinder(cid + ' crown band', p(0, 2.48), 0.30 * scale, 0.12 * scale, trim)
-        bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.24 * scale, radius2=0.035 * scale, depth=0.43 * scale, location=p(0, 2.72))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.28 * scale, minor_radius=0.055 * scale, major_segments=40, minor_segments=10, location=p(0, 2.48))
+        bpy.context.object.name = cid + ' crown band'
+        bpy.context.object.data.materials.append(trim)
+        bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.24 * scale, radius2=0.035 * scale, depth=0.43 * scale, location=p(0, 2.72), rotation=(math.pi / 2, 0, 0))
         bpy.context.object.name = cid + ' crown'
         bpy.context.object.data.materials.append(trim)
     else:
