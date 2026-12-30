@@ -63,7 +63,7 @@ class JobRequest(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     narration: str | None = Field(default=None, max_length=12_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] | None = None
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] | None = None
     visual_engine: Literal["blender", "wan22"] = "blender"
     storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=MAX_SCENES)
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_SCENES)
@@ -72,7 +72,7 @@ class JobRequest(BaseModel):
 class AutoProductionRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=2_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] = "2–3 minutes"
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] = "Story-determined (90 seconds minimum)"
     visual_engine: Literal["blender", "wan22"] = "blender"
     story_bible_id: str | None = Field(default=None, max_length=64)
 
