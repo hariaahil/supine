@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .job_store import JobStore
+from .local_planner import generate_production_plan
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
 
@@ -82,11 +83,12 @@ def run_job(jid: str, store: JobStore, cache=None):
 
     payload = job["payload"]
     title = job["title"]
+    current_stage = "preflight"
     work = store.root / "jobs" / jid
     work.mkdir(parents=True, exist_ok=True)
 
     try:
-        store.update(jid, status="running", stage="preflight", progress=3, error=None)
+        store.update(jid, status="running", stage="preflight", progress=2, error=None)
         store.checkpoint(jid, "preflight", "running")
 
         blender = find_tool("blender")
@@ -101,6 +103,37 @@ def run_job(jid: str, store: JobStore, cache=None):
         if not model or not Path(model).is_file():
             raise RuntimeError("Set FRAMEFORGE_PIPER_MODEL to a downloaded Piper voice .onnx model before production.")
 
+        if payload.get("auto_plan") is True:
+            current_stage = "local_research"
+            ollama = find_tool("ollama")
+            if not ollama:
+                raise RuntimeError("Ollama is not installed or not available in PATH. Install Ollama, pull the configured local model, then restart FrameForge.")
+            store.update(jid, stage="local_research", progress=5)
+            store.checkpoint(jid, "local_research", "running", "Searching public web sources locally and planning with Ollama.")
+            plan = generate_production_plan(
+                topic=str(payload.get("topic", title)),
+                aspect_ratio=str(payload.get("aspect_ratio", "16:9")),
+                duration_label=str(payload.get("duration_label", "2–3 minutes")),
+            )
+            title = plan["title"]
+            payload.update({
+                "auto_plan": False,
+                "narration": plan["narration"],
+                "storyboard": plan["storyboard"],
+                "visual_plan": plan["visual_plan"],
+                "research_notes": plan["research_notes"],
+                "plan": plan,
+                "planner": plan["planner"],
+            })
+            store.update_payload(jid, payload)
+            store.update(jid, title=title, stage="script_storyboard", progress=14)
+            store.checkpoint(jid, "local_research", "complete", json.dumps({
+                "model": plan["planner"]["model"],
+                "sources": len(plan["sources"]),
+                "scenes": len(plan["storyboard"]),
+            }))
+
+        current_stage = "preflight"
         scenes = normalize_storyboard(payload)
         aspect_ratio = str(payload.get("aspect_ratio", "16:9"))
         width, height = resolution_for_aspect_ratio(aspect_ratio)
@@ -109,7 +142,8 @@ def run_job(jid: str, store: JobStore, cache=None):
             "scene_count": len(scenes), "resolution": [width, height],
         }))
 
-        store.update(jid, stage="scene_design", progress=10)
+        current_stage = "scene_design"
+        store.update(jid, stage="scene_design", progress=18 if payload.get("planner") else 10)
         store.checkpoint(jid, "scene_design", "running")
         scene_dir = work / "scenes"
         scene_dir.mkdir(parents=True, exist_ok=True)
@@ -123,7 +157,8 @@ def run_job(jid: str, store: JobStore, cache=None):
         blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
         store.checkpoint(jid, "scene_design", "complete", str(spec_path))
 
-        store.update(jid, stage="3d_render", progress=15)
+        current_stage = "3d_render"
+        store.update(jid, stage="3d_render", progress=25 if payload.get("planner") else 15)
         store.checkpoint(jid, "3d_render", "running")
         _run(
             [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
@@ -134,6 +169,7 @@ def run_job(jid: str, store: JobStore, cache=None):
         if missing_images:
             raise RuntimeError("Blender did not produce every scene image: " + ", ".join(Path(path).name for path in missing_images))
         store.checkpoint(jid, "3d_render", "complete", f"Rendered {len(image_paths)} scene images at {width}x{height}.")
+        current_stage = "narration"
         store.update(jid, stage="narration", progress=55)
         store.checkpoint(jid, "narration", "running")
 
@@ -185,6 +221,7 @@ def run_job(jid: str, store: JobStore, cache=None):
             store.update(jid, stage="narration", progress=scene_progress)
 
         store.checkpoint(jid, "narration", "complete", f"Generated {len(scenes)} scene-aligned narration tracks.")
+        current_stage = "assembly"
         store.update(jid, stage="assembly", progress=80)
         store.checkpoint(jid, "assembly", "running")
         concat_file = work / "clips.txt"
@@ -206,10 +243,14 @@ def run_job(jid: str, store: JobStore, cache=None):
         )
         store.checkpoint(jid, "assembly", "complete", str(output))
 
+        current_stage = "validation"
         store.update(jid, stage="validation", progress=96)
         store.checkpoint(jid, "validation", "running")
         metadata = _validate_mp4(ffprobe, output, (width, height))
         store.checkpoint(jid, "validation", "complete", json.dumps(metadata))
+        if payload.get("plan") is not None:
+            payload["render_metadata"] = metadata
+            store.update_payload(jid, payload)
         store.update(
             jid,
             status="completed",
@@ -220,5 +261,5 @@ def run_job(jid: str, store: JobStore, cache=None):
         )
     except Exception as exc:
         detail = str(exc)[:3000]
-        store.checkpoint(jid, job.get("stage", "pipeline"), "failed", detail)
+        store.checkpoint(jid, current_stage, "failed", detail)
         store.update(jid, status="failed", stage="failed", error=detail)
