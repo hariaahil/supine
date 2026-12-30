@@ -21,7 +21,7 @@ type VisualPlanItem = {
 };
 
 type FactCheck = {
-  verified_claims?: Array<{ claim: string; source_urls?: string[]; caveat?: string }>;
+  verified_claims?: Array<{ claim: string; source_urls?: string[]; evidence_quote?: string; caveat?: string }>;
   open_questions?: string[];
 };
 
@@ -160,7 +160,7 @@ export default function Home() {
   const [format, setFormat] = useState("16:9 · YouTube");
   const [duration, setDuration] = useState("3–5 minutes");
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [notice, setNotice] = useState("Free Cloud creates research, fact-checks, scripts and storyboards. Final rendering remains a separate local step.");
+  const [notice, setNotice] = useState("Connect your PC to start Local Automatic Production with open-source software, then receive a validated MP4.");
   const [busy, setBusy] = useState(false);
   const [localAutoBusy, setLocalAutoBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
@@ -467,6 +467,7 @@ export default function Home() {
       if (previous) URL.revokeObjectURL(previous);
       return null;
     });
+    setVideoJobId(null);
     videoFetchStarted.current = false;
     setLocalRenderJob({
       id: "",
@@ -717,12 +718,12 @@ export default function Home() {
       <section className="main">
         <header className="topbar"><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><AccountPanel /><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div></header>
         <div className="content" id="overview">
-          <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">Research, verify, script and storyboard with hosted free-tier AI, then hand the plan to your local production tools.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
+          <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">Research, script, storyboard, animate and render with open-source tools running on your PC. Finish with a validated MP4.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
 
           <div className="stats">
-            <div className="stat"><span>CLOUD PROJECTS</span><b>{jobs.length.toString().padStart(2, "0")}</b><small>{loadingProjects ? "Loading saved projects…" : "Persisted in your workspace"}</small></div>
+            <div className="stat"><span>PROJECTS</span><b>{jobs.length.toString().padStart(2, "0")}</b><small>{loadingProjects ? "Loading saved projects…" : "Persisted in your workspace"}</small></div>
             <div className="stat"><span>ACTIVE PLANNING</span><b>{activeCount.toString().padStart(2, "0")}</b><small>Research or planning in progress</small></div>
-            <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Blender + Piper + FFmpeg · separate step</small></div>
+            <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Ollama + Blender + Piper + FFmpeg</small></div>
           </div>
 
           <section className="create-card" id="local-worker">
@@ -760,7 +761,7 @@ export default function Home() {
             <div className="form-bottom">
               <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
               <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
-              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
+              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available || localRenderJob?.status === "queued" || localRenderJob?.status === "running"}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
               <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
             </div>
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
@@ -806,7 +807,7 @@ export default function Home() {
             </div>
             {selectedJob.script?.factCheck && <div>
               <h3>Fact-check summary</h3>
-              {(selectedJob.script.factCheck.verified_claims ?? []).map((claim, index) => <p key={index}><b>{claim.claim}</b>{claim.caveat ? ` — ${claim.caveat}` : ""}{claim.source_urls?.length ? <small> Sources: {claim.source_urls.join(" · ")}</small> : null}</p>)}
+              {(selectedJob.script.factCheck.verified_claims ?? []).map((claim, index) => <p key={index}><b>{claim.claim}</b>{claim.caveat ? ` — ${claim.caveat}` : ""}{claim.evidence_quote ? <small> Evidence excerpt: “{claim.evidence_quote}”</small> : null}{claim.source_urls?.length ? <small> Sources: {claim.source_urls.join(" · ")}</small> : null}</p>)}
               {(selectedJob.script.factCheck.open_questions ?? []).map((question, index) => <p key={`q-${index}`}>Open question: {question}</p>)}
             </div>}
             <div>
