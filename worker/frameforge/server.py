@@ -171,6 +171,12 @@ def list_jobs(authorization: str | None = Header(default=None)):
     return {"jobs": [public_job(job) for job in store.list()]}
 
 
+@app.get("/jobs/summary")
+def list_job_summaries(authorization: str | None = Header(default=None)):
+    auth(authorization)
+    return {"jobs": store.list_summaries()}
+
+
 @app.post("/jobs/{job_id}/retry", status_code=202)
 def retry_job(
     job_id: str,
