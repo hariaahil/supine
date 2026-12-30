@@ -1,11 +1,18 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+if ($env:FRAMEFORGE_DATA_DIR) {
+  $dataRoot = [System.IO.Path]::GetFullPath($env:FRAMEFORGE_DATA_DIR)
+} else {
+  $dataRoot = Join-Path $HOME '.frameforge'
+}
+New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+$env:FRAMEFORGE_DATA_DIR = $dataRoot
+
 if (-not (Test-Path '.venv')) {
   py -3 -m venv .venv
 }
-& .\.venv\Scripts\python.exe -m pip install --upgrade pip
-& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt
 
 $env:PYTHONPATH = $PSScriptRoot
 $env:PATH = "$PSScriptRoot\.venv\Scripts;$env:PATH"
@@ -59,7 +66,7 @@ if (Get-Command 'ollama' -ErrorAction SilentlyContinue) {
   }
 }
 
-$tokenPath = Join-Path $HOME '.frameforge\worker.token'
+$tokenPath = Join-Path $dataRoot 'worker.token'
 Write-Host ''
 Write-Host 'FrameForge worker will listen only on http://127.0.0.1:8765'
 Write-Host "After startup, paste the bearer token from: $tokenPath"
