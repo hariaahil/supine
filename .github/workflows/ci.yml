@@ -71,3 +71,20 @@ jobs:
             }
             Write-Host "PowerShell syntax OK: $script"
           }
+      - name: Test empty generic-list parameter binding in Windows PowerShell
+        shell: powershell
+        run: |
+          function Test-FrameForgeCollectionBinding {
+            param(
+              [Parameter(Mandatory = $true)]
+              [AllowEmptyCollection()]
+              [System.Collections.Generic.List[object]]$Results
+            )
+            [void]$Results.Add("first-item")
+          }
+          $results = New-Object 'System.Collections.Generic.List[object]'
+          Test-FrameForgeCollectionBinding -Results $results
+          if ($results.Count -ne 1 -or $results[0] -ne "first-item") {
+            throw "AllowEmptyCollection parameter binding regression test failed."
+          }
+          Write-Host "Empty generic-list parameter binding OK."
