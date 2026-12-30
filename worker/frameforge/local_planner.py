@@ -458,7 +458,6 @@ Director requirements:
             ),
         },
         {"role": "user", "content": prompt},
-,
     ], progress_callback=progress_callback)
     if progress_callback:
         progress_callback("ollama_planning", "complete", "Local Ollama returned a draft. FrameForge is validating the script, scene order, source references and character continuity.")
