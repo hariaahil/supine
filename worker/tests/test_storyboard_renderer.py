@@ -1,6 +1,7 @@
 import unittest
 
 from frameforge.storyboard_renderer import (
+    BLENDER_SCRIPT,
     normalize_storyboard,
     resolution_for_aspect_ratio,
 )
@@ -109,6 +110,10 @@ class StoryboardRendererTests(unittest.TestCase):
         payload = blender_payload([scene], 1280, 720, ["scene.png"], bible)
         self.assertEqual(payload["story_bible"], bible)
         self.assertEqual(payload["scenes"][0]["characters"], ["rama"])
+
+
+    def test_embedded_blender_script_compiles(self):
+        compile(BLENDER_SCRIPT, "frameforge_storyboard_renderer.py", "exec")
 
 
 if __name__ == "__main__":
