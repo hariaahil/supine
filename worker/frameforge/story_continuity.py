@@ -101,7 +101,8 @@ def detect_story_universe(topic: str) -> str | None:
         return "ramayana"
     # Recognize a Ramayana story brief even when the user omits the epic name.
     named_characters = ("rama", "sita", "lakshmana", "lakshman", "hanuman", "anjaneya", "ravana", "raavana")
-    return "ramayana" if any(re.search(rf"\\b{re.escape(name)}\\b", value) for name in named_characters) else None
+    words = set(value.split())
+    return "ramayana" if any(name in words for name in named_characters) else None
 
 
 def _clean(value: Any, limit: int, fallback: str = "") -> str:
