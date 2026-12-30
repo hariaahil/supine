@@ -18,7 +18,7 @@ $DataRoot = if ($env:FRAMEFORGE_DATA_DIR) {
 }
 $TokenFile = Join-Path $DataRoot "worker.token"
 $LocalBase = "http://127.0.0.1:8765"
-$MinimumWorkerVersion = [version]"0.4.0"
+$MinimumWorkerVersion = [version]"0.4.1"
 
 function Write-Step([string]$Message) {
     Write-Host ""
@@ -155,7 +155,7 @@ if (-not $versionMatch.Success) {
 }
 $SourceVersion = [version]$versionMatch.Groups["version"].Value
 if ($SourceVersion -lt $MinimumWorkerVersion) {
-    throw "This source is worker $SourceVersion. Director Mode requires $MinimumWorkerVersion or newer."
+    throw "This source is worker $SourceVersion. Live production activity requires $MinimumWorkerVersion or newer."
 }
 Write-Host "Source worker version: $SourceVersion" -ForegroundColor Green
 
