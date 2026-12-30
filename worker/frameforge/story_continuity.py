@@ -125,14 +125,9 @@ def default_story_bible(topic: str) -> dict[str, Any] | None:
     universe = detect_story_universe(topic)
     if universe != "ramayana":
         return None
-    topic_text = str(topic).casefold()
-    selected = []
-    # Preserve all core character identities, even when a given sequence only
-    # features a subset. This is the project-wide casting bible.
-    for key, preset in RAMAYANA_CHARACTER_PRESETS.items():
-        aliases = RAMAYANA_ALIASES[key]
-        if key in {"rama", "sita", "lakshmana"} or any(alias in topic_text for alias in aliases):
-            selected.append(deepcopy(preset))
+    # Keep the full principal cast in the series bible even when a clip only
+    # features a subset. Scene-level character lists decide who is rendered.
+    selected = [deepcopy(preset) for preset in RAMAYANA_CHARACTER_PRESETS.values()]
     return {
         "schema_version": 1,
         "universe": "ramayana",
