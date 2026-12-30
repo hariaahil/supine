@@ -67,6 +67,7 @@ class JobRequest(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     narration: str | None = Field(default=None, max_length=12_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] | None = None
     storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=24)
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
 
