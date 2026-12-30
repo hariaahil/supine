@@ -1033,6 +1033,8 @@ export default function Home() {
       </nav>
     </main>
   );
+}
+
 function mapLocalWorkerJob(job: StoredWorkerJob): Job {
   const plan = job.payload?.plan;
   const aspectRatio = job.payload?.aspect_ratio ?? "16:9";
