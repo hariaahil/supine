@@ -858,7 +858,7 @@ export default function Home() {
               <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, !credentialSaved)} disabled={workerStatus === "connecting"}>
                 {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
               </button>
-              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Forget this PC"}</button>}
+              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
             </div>
             <div className="notice" style={{ marginTop: 14 }}>
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
@@ -871,7 +871,7 @@ export default function Home() {
                 <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
               </div>)}
             </div>}
-            <p className="lead">Windows setup: install Ollama and pull <code>qwen2.5:7b</code> for local planning; install Blender, FFmpeg and Piper with a voice model. Then start <code>worker/run-worker.ps1</code> and paste the bearer token from <code>%USERPROFILE%\.frameforge\worker.token</code>. Keep this browser tab and the worker running during production. Chrome may ask permission to access the local worker.</p>
+            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the credential in your account and reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file. Chrome must allow FrameForge to access the local worker.</p>
           </section>
 
           <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
