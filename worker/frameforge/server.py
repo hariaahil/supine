@@ -36,6 +36,7 @@ app = FastAPI(title="FrameForge Local Worker", version="0.3.0")
 
 DEFAULT_ALLOWED_ORIGINS = (
     "https://frameforge-studio-liard.vercel.app,"
+    "https://frameforge-studio.thari6262.workers.dev,"
     "http://localhost:3000,http://127.0.0.1:3000"
 )
 ALLOWED_ORIGINS = [

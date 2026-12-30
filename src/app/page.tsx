@@ -2,6 +2,7 @@
 
 import AccountPanel from "@/components/account-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
 type Scene = {
   scene: number;
@@ -126,15 +127,15 @@ const statusLabel: Record<Job["status"], string> = {
 };
 
 async function fetchLocalWorker(url: string, init: RequestInit = {}) {
-  const hostname = new URL(url).hostname;
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) {
-    throw new Error("The FrameForge worker must stay bound to this PC's loopback interface.");
-  }
-  const request = new Request(url, {
+  const parsedUrl = validateWorkerRequestUrl(url);
+  const requestInit = {
     ...init,
-    targetAddressSpace: "loopback",
-  } as RequestInit & { targetAddressSpace: "loopback" });
-  return fetch(request);
+    redirect: "error",
+  } as RequestInit & { targetAddressSpace?: "loopback" };
+  if (parsedUrl.protocol === "http:") {
+    requestInit.targetAddressSpace = "loopback";
+  }
+  return fetch(new Request(parsedUrl.href, requestInit));
 }
 
 function mapProject(project: ProductionProject): Job {
@@ -165,7 +166,7 @@ export default function Home() {
   const [localAutoBusy, setLocalAutoBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [workerUrl, setWorkerUrl] = useState("http://127.0.0.1:8765");
+  const [workerUrl, setWorkerUrl] = useState(DEFAULT_REMOTE_WORKER_URL);
   const [workerToken, setWorkerToken] = useState("");
   const [credentialSaved, setCredentialSaved] = useState(false);
   const [credentialFingerprint, setCredentialFingerprint] = useState<string | null>(null);
@@ -221,8 +222,8 @@ export default function Home() {
             setCredentialSaved(true);
             setCredentialFingerprint(saved.tokenFingerprint ?? null);
             setWorkerToken(saved.workerToken);
-            setWorkerUrl(saved.workerUrl ?? "http://127.0.0.1:8765");
-            await connectLocalWorker(saved.workerToken, saved.workerUrl ?? "http://127.0.0.1:8765", false);
+            setWorkerUrl(saved.workerUrl ?? DEFAULT_LOCAL_WORKER_URL);
+            await connectLocalWorker(saved.workerToken, saved.workerUrl ?? DEFAULT_LOCAL_WORKER_URL, false);
           }
         }
       } catch {
@@ -275,8 +276,15 @@ export default function Home() {
     urlOverride?: string,
     persistCredential = true,
   ) {
-    const baseUrl = (urlOverride ?? workerUrl).trim().replace(/\/+$/, "");
+    let baseUrl: string;
     const token = (tokenOverride ?? workerToken).trim();
+    try {
+      baseUrl = normalizeWorkerBaseUrl(urlOverride ?? workerUrl);
+    } catch (reason) {
+      setWorkerStatus("error");
+      setWorkerMessage(reason instanceof Error ? reason.message : "The worker URL is not allowed.");
+      return;
+    }
     if (!baseUrl || !token) {
       setWorkerStatus("error");
       setWorkerMessage("Paste the worker token once to pair this PC with your FrameForge account.");
@@ -340,6 +348,7 @@ export default function Home() {
               Authorization: "Bearer " + authTokenData.token,
             },
             body: JSON.stringify({
+              workerUrl: baseUrl,
               workerToken: token,
               deviceLabel: "My PC",
             }),
@@ -371,7 +380,7 @@ export default function Home() {
       setWorkerTools(null);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
-        ? reason.message + " Make sure the worker is running at 127.0.0.1:8765 and Chrome permits local-network access."
+        ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
         : "Could not connect to your local worker.");
     }
   }
@@ -399,6 +408,7 @@ export default function Home() {
       setCredentialSaved(false);
       setCredentialFingerprint(null);
       setWorkerToken("");
+      setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
       setWorkerTools(null);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
@@ -855,7 +865,7 @@ export default function Home() {
                 <label>ACCOUNT-SAVED PC CREDENTIAL</label>
                 <div className="notice">Encrypted in your account database · fingerprint {credentialFingerprint ?? "saved"}</div>
               </div>}
-              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, !credentialSaved)} disabled={workerStatus === "connecting"}>
+              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, true)} disabled={workerStatus === "connecting"}>
                 {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
               </button>
               {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
@@ -871,7 +881,7 @@ export default function Home() {
                 <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
               </div>)}
             </div>}
-            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the credential in your account and reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file. Chrome must allow FrameForge to access the local worker.</p>
+            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
           </section>
 
           <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>

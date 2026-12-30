@@ -1,6 +1,6 @@
 # Local PC pairing and credential security
 
-FrameForge's local worker is bound to `127.0.0.1:8765` and is never exposed on the LAN or public internet.
+FrameForge's local worker remains bound to `127.0.0.1:8765`. For remote browser access, a Cloudflare Tunnel can proxy only that loopback origin; no router port is opened, and Ollama, Blender or other local services are not published.
 
 ## One-time account pairing
 
@@ -14,6 +14,12 @@ After pairing, the dashboard calls `GET /api/local-worker/credential` when the s
 
 The account's row stores the encrypted token, 12-byte nonce, 16-byte GCM authentication tag, a non-reversible 12-character SHA-256 fingerprint, a device label and timestamps. The encryption key is derived with HKDF-SHA-256 from the dedicated server-only `FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY` (a base64-encoded 32-byte secret), using a separate FrameForge context string. The same key must be configured for Preview, Production and any self-hosted web instance that reads the shared credential table. It is kept separate from the Neon Auth cookie-signing key.
 
+## Remote PC access through Cloudflare Tunnel
+
+The supported remote worker URL is exactly `https://frameforge-worker.targetbud.com`. Configure the Cloudflare Tunnel's published application to forward that hostname to `http://127.0.0.1:8765`, with a final catch-all `http_status:404` ingress rule. Keep `cloudflared` and the worker running on the production PC. Do not publish Ollama's port 11434, ComfyUI, Blender endpoints or the Windows host itself.
+
+The public `/health` endpoint returns only the worker's service name and version. All operational endpoints, including `/tools`, `/jobs`, `/productions`, provider status, retries and MP4 downloads, continue to require the worker bearer token. CORS permits the production FrameForge dashboard origin. Use HTTPS for the tunnel URL; do not use a public quick tunnel for long-lived production pairing.
+
 ## Account ownership and removal
 
 The credential table has one row per `neon_auth.user.id`, has row-level security enabled, and grants no table access to PUBLIC. API reads, replacements and deletes are scoped to the authenticated user's UUID. **Forget this PC** removes the encrypted account copy; the worker token file on the Windows PC is not rotated by this operation.
@@ -22,4 +28,4 @@ If `FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY` is rotated, previously stored credenti
 
 ## Browser and local-network behavior
 
-The browser must grant FrameForge loopback/local-network access to contact `127.0.0.1`. Automatic reconnection still requires the user to be signed in, the PC to be online, the local worker to be running, and the browser to have retained that permission. The credential is never used to connect to a remote worker address; the dashboard restricts worker requests to loopback URLs.
+For same-PC access, the browser must grant FrameForge loopback/local-network access to contact `127.0.0.1`. For remote access, run the Cloudflare Tunnel on the PC and use `https://frameforge-worker.targetbud.com` as the worker URL. FrameForge accepts only that exact HTTPS tunnel hostname as a remote worker endpoint; loopback HTTP remains available for local development. The worker still validates its bearer token on every operational endpoint, and the tunnel exposes only port 8765. Automatic reconnection requires the user to be signed in, the PC and tunnel to be online, and the worker to be running. The URL is stored alongside the encrypted token, while the token remains encrypted at rest and in memory only in the browser.

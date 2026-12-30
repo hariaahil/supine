@@ -2,13 +2,12 @@ import { NextResponse } from "next/server";
 import { decryptLocalWorkerToken, encryptLocalWorkerToken } from "@/lib/local-worker-credential";
 import { getFrameForgePool } from "@/lib/neon-db";
 import { requireNeonUser } from "@/lib/neon-jwt";
+import { DEFAULT_LOCAL_WORKER_URL, normalizeWorkerBaseUrl } from "@/lib/local-worker-url";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const WORKER_URL = "http://127.0.0.1:8765";
-
-function jsonError(message: string, status: number) {
+remove fixed urlfunction jsonError(message: string, status: number) {
   return NextResponse.json(
     { error: message },
     { status, headers: { "Cache-Control": "no-store" } },
@@ -29,7 +28,7 @@ export async function GET(request: Request) {
 
   try {
     const result = await getFrameForgePool().query(
-      `SELECT device_label, token_ciphertext, token_iv, token_auth_tag,
+      `SELECT device_label, worker_url, token_ciphertext, token_iv, token_auth_tag,
               token_fingerprint, updated_at
        FROM frameforge.local_worker_credentials
        WHERE user_id = $1::uuid`,
@@ -45,6 +44,7 @@ export async function GET(request: Request) {
 
     const row = result.rows[0] as {
       device_label: string;
+      worker_url: string;
       token_ciphertext: Buffer;
       token_iv: Buffer;
       token_auth_tag: Buffer;
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         credential: {
-          workerUrl: WORKER_URL,
+          workerUrl: normalizeWorkerBaseUrl(row.worker_url || DEFAULT_LOCAL_WORKER_URL),
           workerToken,
           deviceLabel: row.device_label,
           tokenFingerprint: row.token_fingerprint,
@@ -87,6 +87,7 @@ export async function PUT(request: Request) {
   if (user instanceof NextResponse) return user;
 
   let token: string;
+  let workerUrl = DEFAULT_LOCAL_WORKER_URL;
   let deviceLabel = "My PC";
   try {
     const body = await request.json() as Record<string, unknown>;
@@ -94,6 +95,16 @@ export async function PUT(request: Request) {
       return jsonError("A local worker credential is required.", 400);
     }
     token = body.workerToken.trim();
+    if (body.workerUrl !== undefined && typeof body.workerUrl !== "string") {
+      return jsonError("The worker URL must be a string.", 400);
+    }
+    try {
+      workerUrl = typeof body.workerUrl === "string"
+        ? normalizeWorkerBaseUrl(body.workerUrl)
+        : DEFAULT_LOCAL_WORKER_URL;
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : "The worker URL is not allowed.", 400);
+    }
     if (typeof body.deviceLabel === "string") {
       deviceLabel = body.deviceLabel.trim().replace(/\s+/g, " ").slice(0, 64) || "My PC";
     }
@@ -108,10 +119,11 @@ export async function PUT(request: Request) {
     const encrypted = encryptLocalWorkerToken(token);
     await getFrameForgePool().query(
       `INSERT INTO frameforge.local_worker_credentials
-         (user_id, device_label, token_ciphertext, token_iv, token_auth_tag, token_fingerprint)
-       VALUES ($1::uuid, $2, $3, $4, $5, $6)
+         (user_id, device_label, worker_url, token_ciphertext, token_iv, token_auth_tag, token_fingerprint)
+       VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (user_id) DO UPDATE SET
          device_label = EXCLUDED.device_label,
+         worker_url = EXCLUDED.worker_url,
          token_ciphertext = EXCLUDED.token_ciphertext,
          token_iv = EXCLUDED.token_iv,
          token_auth_tag = EXCLUDED.token_auth_tag,
@@ -120,6 +132,7 @@ export async function PUT(request: Request) {
       [
         user,
         deviceLabel,
+        workerUrl,
         encrypted.ciphertext,
         encrypted.iv,
         encrypted.authTag,
