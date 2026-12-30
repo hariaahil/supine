@@ -19,7 +19,7 @@ After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. 
 If your PC already runs worker 0.4.0 from the extracted repository, run this one-time updater from the repository root. It downloads only the five progress-related Python modules from a pinned commit, compiles them before stopping the old worker, checks for active jobs, backs up the previous modules, then starts and verifies worker 0.4.1. It preserves the current `.venv`, jobs, MP4s, SQLite database, cache, token, Piper voice model and GPU applications. It does not restart or kill unrelated tunnel processes.
 
 ~~~powershell
-$repo = 'C:\Users\thari\Downloads\supine-feature-3d-video-creator-studio\supine-feature-3d-video-creator-studio'
+$repo = (Get-Location).Path
 $script = Join-Path $repo 'worker\update-progress-worker.ps1'
 $sha = 'b2a30246f54243b46465f370f84a5a755e470a1b'
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/hariaahil/supine/$sha/worker/update-progress-worker.ps1" -OutFile $script
