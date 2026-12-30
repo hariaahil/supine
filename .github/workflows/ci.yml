@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Install web dependencies
         run: npm install
+      - name: Test local worker credential encryption
+        run: npm run test:security
       - name: Lint
         run: npm run lint
       - name: Build
