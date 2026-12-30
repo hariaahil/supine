@@ -60,7 +60,7 @@ export default function LiveProductionMonitor({
       if (!active || inFlight) return;
       inFlight = true;
       try {
-        const base = workerUrl.replace(/\\/+$/, "");
+        const base = workerUrl.replace(/\/+$/, "");
         const eventUrl = validateWorkerRequestUrl(
           `${base}/jobs/${encodeURIComponent(jobId)}/events?after=${cursor.current}&limit=100`,
         );
