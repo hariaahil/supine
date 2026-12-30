@@ -28,7 +28,8 @@ class LocalPlannerTests(unittest.TestCase):
           "narration":"A wing changes the airflow around it.",
           "fact_check":{
             "verified_claims":[
-              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"caveat":"Conceptual explanation."}
+              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"caveat":"Conceptual explanation."},
+              {"claim":"This uncited claim must not be verified.","source_urls":[],"caveat":""}
             ],
             "open_questions":["Exact force distribution depends on wing design."]
           },
@@ -46,6 +47,7 @@ class LocalPlannerTests(unittest.TestCase):
             plan["fact_check"]["verified_claims"][0]["source_urls"],
             ["https://nasa.gov/lift"],
         )
+        self.assertIn("Needs source verification: This uncited claim must not be verified.", plan["fact_check"]["open_questions"])
         self.assertIn("not been independently verified", plan["research_notes"])
 
     @patch("frameforge.local_planner._ollama_chat")
