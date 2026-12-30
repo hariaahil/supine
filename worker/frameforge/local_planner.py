@@ -18,6 +18,26 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 DEFAULT_MODEL = "qwen2.5:7b"
 MAX_SEARCH_RESULTS = 8
 TARGET_SPEAKING_RATE_WPM = 130
+
+# Conservative defaults validated on the FrameForge RTX 3060 12 GB setup.
+# Override these with FRAMEFORGE_OLLAMA_NUM_CTX, FRAMEFORGE_OLLAMA_NUM_GPU,
+# and FRAMEFORGE_OLLAMA_NUM_BATCH when tuning another PC.
+DEFAULT_OLLAMA_NUM_CTX = 4096
+DEFAULT_OLLAMA_NUM_GPU = 20
+DEFAULT_OLLAMA_NUM_BATCH = 128
+
+
+def _ollama_int_option(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer.") from exc
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"{name} must be between {minimum} and {maximum}.")
+    return value
 DURATION_SECONDS = {
     "60–90 seconds": (75, 60, 90),
     "2–3 minutes": (150, 120, 180),
@@ -75,7 +95,19 @@ def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> 
         "messages": messages,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 4096},
+        "options": {
+            "temperature": 0.2,
+            "num_ctx": _ollama_int_option(
+                "FRAMEFORGE_OLLAMA_NUM_CTX", DEFAULT_OLLAMA_NUM_CTX, 512, 32768
+            ),
+            "num_predict": 4096,
+            "num_gpu": _ollama_int_option(
+                "FRAMEFORGE_OLLAMA_NUM_GPU", DEFAULT_OLLAMA_NUM_GPU, 0, 128
+            ),
+            "num_batch": _ollama_int_option(
+                "FRAMEFORGE_OLLAMA_NUM_BATCH", DEFAULT_OLLAMA_NUM_BATCH, 1, 2048
+            ),
+        },
         "keep_alive": "10m",
     }).encode("utf-8")
     request = urllib.request.Request(
@@ -87,10 +119,18 @@ def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> 
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
             data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            detail = str(exc.reason)
+        raise RuntimeError(
+            f"Local Ollama rejected the planning request (HTTP {exc.code}): {detail[:1200]}"
+        ) from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(
-            "Local Ollama is not responding. Install/start Ollama and pull "
-            f"{model!r}; no cloud model fallback is configured."
+            "Local Ollama is not responding at 127.0.0.1:11434. Start Ollama and retry; "
+            f"the configured model is {model!r}. No cloud model fallback is configured."
         ) from exc
     except (TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError(f"Local Ollama returned an invalid response: {exc}") from exc
