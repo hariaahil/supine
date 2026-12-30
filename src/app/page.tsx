@@ -132,6 +132,41 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!busy) return;
+    let active = true;
+    async function refreshProgress() {
+      try {
+        const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        if (!tokenResponse.ok) return;
+        const tokenData = await tokenResponse.json() as { token?: string };
+        if (!tokenData.token) return;
+        const response = await fetch("/api/production", {
+          headers: { Authorization: `Bearer ${tokenData.token}` },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await response.json() as { projects?: ProductionProject[] };
+        if (!active) return;
+        const projects = (data.projects ?? []).map(mapProject);
+        setJobs(projects);
+        const running = projects.find((job) => job.status === "running");
+        if (running) {
+          const source = data.projects?.find((project) => (project.jobId ?? project.projectId) === running.id);
+          setNotice(`Free Cloud stage: ${source?.stage ?? "working"} · ${source?.progress ?? 0}%`);
+        }
+      } catch {
+        // Keep the active production request running; the final response reports its result.
+      }
+    }
+    const timer = window.setInterval(() => { void refreshProgress(); }, 2500);
+    void refreshProgress();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [busy]);
+
   async function createJob(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!topic.trim() || busy) return;
