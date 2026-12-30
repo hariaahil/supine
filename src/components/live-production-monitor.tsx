@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
 type ProductionEvent = {
   id: number;
@@ -60,14 +61,16 @@ export default function LiveProductionMonitor({
       inFlight = true;
       try {
         const base = workerUrl.replace(/\\/+$/, "");
-        const response = await fetch(
+        const eventUrl = validateWorkerRequestUrl(
           `${base}/jobs/${encodeURIComponent(jobId)}/events?after=${cursor.current}&limit=100`,
-          {
-            headers: { Authorization: "Bearer " + workerToken },
-            cache: "no-store",
-            redirect: "error",
-          },
         );
+        const requestInit = {
+          headers: { Authorization: "Bearer " + workerToken },
+          cache: "no-store",
+          redirect: "error",
+        } as RequestInit & { targetAddressSpace?: "loopback" };
+        if (eventUrl.protocol === "http:") requestInit.targetAddressSpace = "loopback";
+        const response = await fetch(new Request(eventUrl.href, requestInit));
         if (!response.ok) throw new Error("Worker event feed returned HTTP " + response.status);
         const data = await response.json() as { events?: ProductionEvent[] };
         if (!active) return;
