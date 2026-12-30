@@ -69,5 +69,35 @@ class JobStoreTests(unittest.TestCase):
                 store.update(job["id"], payload="not JSON")
 
 
+    def test_story_bible_survives_reopen_and_versions_on_continuation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            bible = {
+                "universe": "ramayana",
+                "characters": [{"id": "rama", "name": "Rama"}],
+                "timeline": [{"event_id": "departure"}],
+                "current_state": {"location": "Forest path", "next_scene": "Continue the journey."},
+            }
+            created = store.save_story_bible(None, "Ramayana", bible)
+            first_id = created["id"]
+            self.assertEqual(created["version"], 1)
+
+            next_bible = {
+                **bible,
+                "timeline": [
+                    {"event_id": "departure"},
+                    {"event_id": "forest-meeting"},
+                ],
+                "current_state": {"location": "Forest hermitage", "next_scene": "Continue."},
+            }
+            updated = store.save_story_bible(first_id, "Ramayana", next_bible)
+            reopened = JobStore(Path(directory))
+            saved = reopened.get_story_bible(first_id)
+            self.assertEqual(updated["version"], 2)
+            self.assertEqual(saved["payload"]["timeline"][-1]["event_id"], "forest-meeting")
+            self.assertEqual(saved["payload"]["current_state"]["location"], "Forest hermitage")
+            self.assertEqual(reopened.list_story_bibles()[0]["characters"][0]["name"], "Rama")
+
+
 if __name__ == "__main__":
     unittest.main()
