@@ -10,7 +10,7 @@ Your application source stays in GitHub. The Windows PC only needs the local pro
 $installer = Join-Path $env:TEMP 'frameforge-install-worker.ps1'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/hariaahil/supine/feature/3d-video-creator-studio/worker/install-worker.ps1' -OutFile $installer; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 ~~~
 
-The installer downloads the worker from one pinned production commit, verifies that it is 0.4.2 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks `/health`, the authenticated `/story-bibles` endpoint and the Live Studio event route. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
+The installer downloads the worker from one pinned production commit, verifies that it is 0.4.4 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks `/health`, the authenticated `/story-bibles` endpoint and the Live Studio event route. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
@@ -30,7 +30,7 @@ From the extracted repository root, run the combined launcher:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\worker\start-frameforge.ps1"
 ~~~
 
-The launcher verifies worker source version 0.4.2+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
+The launcher verifies worker source version 0.4.4+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
 
 For local-only work without the tunnel, continue to use `run-worker.ps1` directly.
 
@@ -77,6 +77,9 @@ Authenticated endpoints:
 - `GET /providers` — provider names, models, capability flags and availability; never returns credentials.
 - `POST /ai/chat` — OpenAI-compatible chat request; tries eligible providers in priority order and cools down a provider after failure.
 - `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
+- `GET /movie-engine/status` — authenticated local ComfyUI/Wan 2.2 readiness, queue depth and GPU/VRAM status. See [Wan 2.2 local engine setup](../docs/wan22-local-engine.md). The adapter does not download weights or incur paid inference charges.
+- Set `visual_engine` to `wan22` in a `/productions` or `/jobs` request to render each storyboard scene as a moving ComfyUI shot, then mux Piper narration with FFmpeg. The default remains `blender` for backward compatibility.
+- The default local production length is `Story-determined (90 seconds minimum)`. Long-form storyboard capacity is configurable with `FRAMEFORGE_MAX_SCENES` (default 500; safety ceiling 2,000). Very long movies still need chunked screenplay planning beyond this first milestone.
 - `GET /assets/stats` — local content-addressed cache statistics.
 - `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
 - `GET /jobs` and `GET /jobs/{id}` — persistent job state, full saved plan and stage checkpoints.

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .job_store import JobStore
 from .local_planner import generate_production_plan
+from .movie_engine import ComfyUIClient, ComfyUIError, build_cinematic_shot_prompt, stable_shot_seed
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
 
@@ -109,6 +110,26 @@ def _probe_duration(ffprobe: str, path: Path) -> float:
     return duration
 
 
+def _probe_video_duration(ffprobe: str, path: Path) -> float:
+    result = _run(
+        [
+            ffprobe, "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type", "-of", "json", str(path),
+        ],
+        45,
+        f"Shot video validation for {path.name}",
+    )
+    try:
+        data = json.loads(result.stdout)
+        duration = float(data["format"]["duration"])
+        has_video = any(item.get("codec_type") == "video" for item in data["streams"])
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"FFprobe could not read generated shot {path.name}.") from exc
+    if not has_video or duration <= 0:
+        raise RuntimeError(f"Generated shot {path.name} does not contain a valid video stream.")
+    return duration
+
+
 def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int]) -> dict:
     if not output.is_file() or output.stat().st_size < 50_000:
         raise RuntimeError("MP4 validation failed: the output file is missing or unexpectedly small.")
@@ -162,11 +183,17 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         store.update(jid, status="running", stage="preflight", progress=2, error=None)
         store.checkpoint(jid, "preflight", "running", "Checking the local worker, Blender, Piper, FFmpeg, FFprobe and configured voice model.")
 
-        blender = find_tool("blender")
+        visual_engine = str(payload.get("visual_engine", "blender")).strip().lower()
+        if visual_engine not in {"blender", "wan22"}:
+            raise RuntimeError("visual_engine must be either 'blender' or 'wan22'.")
+        blender = find_tool("blender") if visual_engine == "blender" else None
         ffmpeg = find_tool("ffmpeg")
         ffprobe = find_tool("ffprobe")
         piper = find_tool("piper")
-        missing = [name for name, path in (("blender", blender), ("ffmpeg", ffmpeg), ("ffprobe", ffprobe), ("piper", piper)) if not path]
+        required_tools = [("ffmpeg", ffmpeg), ("ffprobe", ffprobe), ("piper", piper)]
+        if visual_engine == "blender":
+            required_tools.append(("blender", blender))
+        missing = [name for name, path in required_tools if not path]
         if missing:
             raise RuntimeError("Missing required open-source tools: " + ", ".join(missing) + ". Install them and restart the FrameForge worker.")
 
@@ -208,6 +235,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 duration_label=str(payload.get("duration_label", "2–3 minutes")),
                 story_bible=previous_story_bible if isinstance(previous_story_bible, dict) else None,
                 progress_callback=planner_progress,
+                visual_engine=str(payload.get("visual_engine", "blender")),
             )
             title = plan["title"]
             payload.update({
@@ -255,56 +283,104 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         aspect_ratio = str(payload.get("aspect_ratio", "16:9"))
         width, height = resolution_for_aspect_ratio(aspect_ratio)
         store.checkpoint(jid, "preflight", "complete", json.dumps({
-            "blender": blender, "ffmpeg": ffmpeg, "ffprobe": ffprobe, "piper": piper,
+            "blender": blender, "ffmpeg": ffmpeg, "ffprobe": ffprobe, "piper": piper, "visual_engine": payload.get("visual_engine", "blender"),
             "scene_count": len(scenes), "resolution": [width, height],
         }))
 
-        current_stage = "scene_design"
-        store.update(jid, stage="scene_design", progress=18 if payload.get("planner") else 10)
-        store.checkpoint(jid, "scene_design", "running", f"Preparing {len(scenes)} Blender scene layouts at {width}×{height}.")
         scene_dir = work / "scenes"
         scene_dir.mkdir(parents=True, exist_ok=True)
-        image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
-        spec_path = work / "storyboard_render.json"
-        progress_path = work / "blender-progress.json"
-        spec_path.write_text(
-            json.dumps(
-                blender_payload(
-                    scenes,
-                    width,
-                    height,
-                    image_paths,
-                    payload.get("story_bible"),
-                    str(progress_path),
-                ),
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        blender_script = work / "render_storyboard.py"
-        blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
-        store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Blender render specification saved.")
+        image_paths: list[str] = []
+        generated_video_paths: list[Path] = []
 
-        current_stage = "3d_render"
-        store.update(jid, stage="3d_render", progress=25)
-        store.checkpoint(jid, "3d_render", "running", f"Blender is rendering {len(scenes)} scene images. The dashboard will update after each scene.")
-        _run_blender_with_progress(
-            [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
-            7200,
-            work / "blender-render.log",
-            progress_path,
-            jid,
-            scenes,
-            store,
-        )
-        missing_images = [path for path in image_paths if not Path(path).is_file()]
-        if missing_images:
-            raise RuntimeError("Blender did not produce every scene image: " + ", ".join(Path(path).name for path in missing_images))
-        store.update(jid, stage="3d_render", progress=50)
-        store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified all {len(image_paths)} scene images at {width}×{height}.")
+        current_stage = "scene_design"
+        store.update(jid, stage="scene_design", progress=18 if payload.get("planner") else 10)
+        if visual_engine == "wan22":
+            workflow_path = os.environ.get("FRAMEFORGE_WAN22_WORKFLOW", "").strip()
+            if not workflow_path:
+                raise RuntimeError("Wan 2.2 was selected, but FRAMEFORGE_WAN22_WORKFLOW is not configured. Install a compatible API-format ComfyUI workflow manually.")
+            try:
+                comfy = ComfyUIClient()
+                workflow = comfy.load_workflow(workflow_path)
+                status = comfy.status()
+            except (ComfyUIError, ValueError) as exc:
+                raise RuntimeError(f"Wan 2.2 preflight failed: {exc}") from exc
+            if not status.get("available"):
+                raise RuntimeError("ComfyUI is not available on this PC. Start the local ComfyUI server and retry.")
+            store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} Wan 2.2 shots at {width}×{height}; workflow loaded from the operator-configured API JSON.")
+            current_stage = "wan22_render"
+            store.update(jid, stage="wan22_render", progress=25)
+            store.checkpoint(jid, "wan22_render", "running", f"Wan 2.2 is generating {len(scenes)} moving shots through local ComfyUI.")
+            for index, scene in enumerate(scenes):
+                scene_number = index + 1
+                shot_path = scene_dir / f"shot_{scene_number:03d}.mp4"
+                if shot_path.is_file() and shot_path.stat().st_size > 50_000:
+                    try:
+                        cached_duration = _probe_video_duration(ffprobe, shot_path)
+                        generated_video_paths.append(shot_path)
+                        store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Reused validated Wan shot {shot_path.name} ({cached_duration:.1f}s).")
+                        continue
+                    except RuntimeError:
+                        shot_path.unlink(missing_ok=True)
+                prompt = build_cinematic_shot_prompt(scene, payload.get("story_bible"))
+                store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "running", f"ComfyUI is generating moving shot {scene_number}/{len(scenes)}: {scene['title']}.")
+                try:
+                    prompt_id = comfy.queue_workflow(workflow, prompt, negative_prompt="low quality, blurry, deformed anatomy, duplicate people, text, subtitles, watermark", seed=stable_shot_seed(jid, scene_number))
+                    outputs = comfy.wait_for_outputs(prompt_id, timeout=int(os.environ.get("FRAMEFORGE_WAN22_TIMEOUT", "3600")))
+                    video_output = next((item for item in outputs if Path(item["filename"]).suffix.lower() in {".mp4", ".webm", ".mov", ".mkv"}), None)
+                    if not video_output:
+                        raise ComfyUIError("Wan 2.2 workflow returned no video file. Configure a video output node in the API workflow.")
+                    comfy.download_output(video_output, shot_path)
+                except (ComfyUIError, ValueError) as exc:
+                    raise RuntimeError(f"Wan 2.2 shot {scene_number} failed: {exc}") from exc
+                if not shot_path.is_file() or shot_path.stat().st_size < 50_000:
+                    raise RuntimeError(f"Wan 2.2 shot {scene_number} is missing or too small after download.")
+                shot_duration = _probe_video_duration(ffprobe, shot_path)
+                generated_video_paths.append(shot_path)
+                store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Generated and validated moving shot {shot_path.name} ({shot_duration:.1f}s, {shot_path.stat().st_size:,} bytes).")
+                store.update(jid, stage="wan22_render", progress=25 + int(25 * (index + 1) / len(scenes)))
+            store.checkpoint(jid, "wan22_render", "complete", f"Generated and verified {len(generated_video_paths)} moving shots with local ComfyUI.")
+        else:
+            store.checkpoint(jid, "scene_design", "running", f"Preparing {len(scenes)} Blender scene layouts at {width}×{height}.")
+            image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
+            spec_path = work / "storyboard_render.json"
+            progress_path = work / "blender-progress.json"
+            spec_path.write_text(
+                json.dumps(
+                    blender_payload(
+                        scenes,
+                        width,
+                        height,
+                        image_paths,
+                        payload.get("story_bible"),
+                        str(progress_path),
+                    ),
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            blender_script = work / "render_storyboard.py"
+            blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
+            store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Blender render specification saved.")
+            current_stage = "3d_render"
+            store.update(jid, stage="3d_render", progress=25)
+            store.checkpoint(jid, "3d_render", "running", f"Blender is rendering {len(scenes)} scene images. The dashboard will update after each scene.")
+            _run_blender_with_progress(
+                [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
+                7200,
+                work / "blender-render.log",
+                progress_path,
+                jid,
+                scenes,
+                store,
+            )
+            missing_images = [path for path in image_paths if not Path(path).is_file()]
+            if missing_images:
+                raise RuntimeError("Blender did not produce every scene image: " + ", ".join(Path(path).name for path in missing_images))
+            store.update(jid, stage="3d_render", progress=50)
+            store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified all {len(image_paths)} scene images at {width}×{height}.")
         current_stage = "narration"
         store.update(jid, stage="narration", progress=55)
-        store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg packages each scene.")
+        store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg packages each {visual_engine} scene.")
 
         clips_dir = work / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
@@ -365,20 +441,37 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 "running",
                 f"FFmpeg is encoding scene {scene_number} of {total_scenes} with its rendered image and synchronized narration.",
             )
-            _run(
-                [
-                    ffmpeg, "-y", "-loop", "1", "-framerate", "24", "-i", image_paths[index],
-                    "-i", str(wav), "-t", f"{scene_duration:.3f}",
-                    "-vf", zoom, "-af", "apad",
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                    "-pix_fmt", "yuv420p", "-r", "24",
-                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                    "-movflags", "+faststart", str(clip),
-                ],
-                1800,
-                f"FFmpeg assembly for scene {index + 1}",
-            )
+            if visual_engine == "wan22":
+                source_video = generated_video_paths[index]
+                _run(
+                    [
+                        ffmpeg, "-y", "-i", str(source_video), "-i", str(wav),
+                        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,tpad=stop_mode=clone:stop_duration={scene_duration:.3f}",
+                        "-af", "apad", "-t", f"{scene_duration:.3f}",
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                        "-pix_fmt", "yuv420p", "-r", "24",
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                        "-movflags", "+faststart", str(clip),
+                    ],
+                    1800,
+                    f"FFmpeg Wan shot and narration mux for scene {index + 1}",
+                )
+            else:
+                _run(
+                    [
+                        ffmpeg, "-y", "-loop", "1", "-framerate", "24", "-i", image_paths[index],
+                        "-i", str(wav), "-t", f"{scene_duration:.3f}",
+                        "-vf", zoom, "-af", "apad",
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-pix_fmt", "yuv420p", "-r", "24",
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                        "-movflags", "+faststart", str(clip),
+                    ],
+                    1800,
+                    f"FFmpeg assembly for scene {index + 1}",
+                )
             clip_paths.append(clip)
             store.checkpoint(
                 jid,
@@ -401,6 +494,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             "2–3 minutes": (120, 180),
             "3–5 minutes": (180, 300),
             "5–10 minutes": (300, 600),
+            "Story-determined (90 seconds minimum)": (90, 3_600),
         }.get(duration_label)
         spoken_seconds = sum(audio_durations)
         if duration_bounds and not duration_bounds[0] <= spoken_seconds <= duration_bounds[1]:

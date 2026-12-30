@@ -48,6 +48,7 @@ DURATION_SECONDS = {
     "2–3 minutes": (150, 120, 180),
     "3–5 minutes": (240, 180, 300),
     "5–10 minutes": (420, 300, 600),
+    "Story-determined (90 seconds minimum)": (240, 90, 3_600),
 }
 
 
@@ -332,11 +333,19 @@ def generate_production_plan(
     duration_label: str,
     story_bible: dict[str, Any] | None = None,
     progress_callback: Callable[[str, str, str], None] | None = None,
+    visual_engine: str = "blender",
 ) -> dict[str, Any]:
     """Research a topic and create the plan with local Ollama, then validate it."""
     from .storyboard_renderer import normalize_storyboard
 
     previous_story_bible = story_bible if isinstance(story_bible, dict) else None
+    if visual_engine not in {"blender", "wan22"}:
+        raise ValueError("visual_engine must be either 'blender' or 'wan22'.")
+    visual_direction = (
+        "Use cinematic photorealistic live-action visual descriptions with natural movement, realistic materials, credible lighting and film-camera language. Avoid text overlays and logos."
+        if visual_engine == "wan22"
+        else "Visual descriptions must be feasible for conceptual Blender geometry and diagrams, not demand photorealistic assets."
+    )
     production_mode = "narrative" if previous_story_bible else detect_production_mode(topic)
     research_topic = topic
     if (
@@ -370,6 +379,7 @@ def generate_production_plan(
         "2–3 minutes": "4 to 6",
         "3–5 minutes": "6 to 8",
         "5–10 minutes": "8 to 12",
+        "Story-determined (90 seconds minimum)": "8 to 20",
     }.get(duration_label, "4 to 6")
 
     source_text = "\n\n".join(
@@ -401,7 +411,7 @@ Requirements:
 - Allocate narration across scenes so every scene contributes spoken content.
 - Create a scene-by-scene storyboard with scene, duration_seconds, narration, visual_description, camera, motion, transition.
 - Create a matching visual_plan with scene, method, assets (array), accuracy_checks (array).
-- Visual descriptions must be feasible for conceptual Blender geometry and diagrams, not demand photorealistic assets.
+- {visual_direction}
 - Return one compact JSON object with exactly these keys: title, narration, fact_check, storyboard, visual_plan.
 - fact_check has verified_claims and open_questions.
 - Every scene needs its own narration and useful visual_description.
@@ -436,7 +446,7 @@ Director requirements:
 - Create a globally ordered timeline with unique event_id values that do not reuse IDs from earlier clips. Update current_state with chronology, location, time_of_day, characters_present, character_positions, current_action, carried_props, unresolved_actions and next_scene. Preserve clip_number and append events to the existing timeline.
 - Each storyboard scene must include scene, duration_seconds, narration, visual_description, camera, motion, transition, characters (array of stable IDs), character_positions (ID-to-blocking map), continuity, action_end_state, location and time_of_day.
 - Scene actions must continue logically from the previous scene. Keep character appearance, costumes, props, geography, lighting and time progression consistent.
-- Visual plans must use "stylized procedural Blender 3D epic scene" when characters are present. Do not ask for photorealism or complex simulations.
+- When characters are present and the selected engine is Blender, use "stylized procedural Blender 3D epic scene". When the selected engine is Wan 2.2, use realistic cinematic live-action descriptions and preserve character identity, costumes, props, geography and lighting between shots.
 - Return a story_bible object with schema_version, universe, source_tradition, visual_style, adaptation_notes, characters, continuity_rules, timeline and current_state.
 - fact_check must contain verified_claims and open_questions. Verified claims require exact supplied source_urls and a short exact evidence_quote. Unsupported details belong in open_questions.
 - Return valid JSON only with top-level keys title, narration, fact_check, storyboard, visual_plan, story_bible.

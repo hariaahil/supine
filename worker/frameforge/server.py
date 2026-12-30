@@ -16,7 +16,9 @@ from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
 from .tooling import probe_tools
+from .storyboard_renderer import MAX_SCENES
 from .cors import resolve_allowed_origins
+from .movie_engine import comfyui_status
 
 
 ROOT = Path(os.environ.get("FRAMEFORGE_DATA_DIR", Path.home() / ".frameforge")).expanduser().resolve()
@@ -33,7 +35,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.2"
+WORKER_VERSION = "0.4.4"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -47,7 +49,7 @@ app.add_middleware(
 
 
 class StoryboardScene(BaseModel):
-    scene: int = Field(ge=1, le=24)
+    scene: int = Field(ge=1, le=MAX_SCENES)
     title: str | None = Field(default=None, max_length=100)
     duration_seconds: float = Field(default=8, ge=1, le=180)
     narration: str = Field(default="", max_length=2_000)
@@ -61,15 +63,17 @@ class JobRequest(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     narration: str | None = Field(default=None, max_length=12_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] | None = None
-    storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=24)
-    visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] | None = None
+    visual_engine: Literal["blender", "wan22"] = "blender"
+    storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=MAX_SCENES)
+    visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_SCENES)
 
 
 class AutoProductionRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=2_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] = "2–3 minutes"
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] = "Story-determined (90 seconds minimum)"
+    visual_engine: Literal["blender", "wan22"] = "blender"
     story_bible_id: str | None = Field(default=None, max_length=64)
 
 
@@ -110,6 +114,13 @@ def health():
 def tools(authorization: str | None = Header(default=None)):
     auth(authorization)
     return {"tools": probe_tools()}
+
+
+@app.get("/movie-engine/status")
+def movie_engine_status(authorization: str | None = Header(default=None)):
+    """Report local ComfyUI/Wan readiness without exposing workflow contents or credentials."""
+    auth(authorization)
+    return comfyui_status()
 
 
 @app.get("/providers")
@@ -162,6 +173,7 @@ def create_local_production(
         "topic": topic,
         "aspect_ratio": request.aspect_ratio,
         "duration_label": request.duration_label,
+        "visual_engine": request.visual_engine,
     }
     if request.story_bible_id:
         story_bible = store.get_story_bible(request.story_bible_id)

@@ -2,6 +2,7 @@ import unittest
 
 from frameforge.storyboard_renderer import (
     BLENDER_SCRIPT,
+    MAX_SCENES,
     normalize_storyboard,
     resolution_for_aspect_ratio,
 )
@@ -42,11 +43,11 @@ class StoryboardRendererTests(unittest.TestCase):
             })
 
     def test_scene_count_is_bounded(self):
-        with self.assertRaisesRegex(ValueError, "at most 24"):
+        with self.assertRaisesRegex(ValueError, f"at most {MAX_SCENES}"):
             normalize_storyboard({
                 "storyboard": [
                     {"scene": i, "narration": "Narration", "visual_description": "Diagram"}
-                    for i in range(25)
+                    for i in range(MAX_SCENES + 1)
                 ],
             })
 
