@@ -1,0 +1,55 @@
+# FrameForge Free Cloud production
+
+## What this mode does
+
+Free Cloud uses the Groq Free-plan API for the research and planning stages:
+
+1. Browser-assisted research with source-linked notes.
+2. Fact-check summary, including caveats and open questions.
+3. Narration script.
+4. Scene-by-scene storyboard.
+5. Visual production plan with accuracy checks.
+
+Projects and planning artifacts are persisted in the private `frameforge` Neon schema. The dashboard reads saved projects from the authenticated API. The provider key is server-only and is never returned to the browser.
+
+## Provider and quota policy
+
+The initial adapter uses Groq's OpenAI-compatible Chat Completions API with model `openai/gpt-oss-20b` and its built-in `browser_search` tool.
+
+- Groq documents a Free plan with model-specific request and token limits. Limits can change and are shared by the provider account/organization.
+- FrameForge applies an additional conservative cap of 60 model requests per day for the shared Groq key. Each production uses two requests.
+- Provider 429 responses are reported; the application does not switch to a paid provider.
+- `GROQ_API_KEY` must be configured as a server-side Vercel environment variable for Preview and Production. Never use a `NEXT_PUBLIC_` prefix and never commit the key.
+- Do not switch the Groq account to a paid tier unless the user explicitly authorizes that change.
+
+Official references:
+- https://console.groq.com/docs/rate-limits
+- https://console.groq.com/docs/tool-use/built-in-tools/browser-search
+- https://console.groq.com/docs/quickstart
+
+## Setup
+
+1. Create a Groq Free-plan API key at https://console.groq.com/keys.
+2. Add it to the Vercel project's Preview environment as `GROQ_API_KEY`.
+3. Deploy a Preview build from `feature/3d-video-creator-studio`.
+4. Apply `database/migrations/0003_free_cloud_production.sql` to the FrameForge Neon branch.
+5. Sign in to the Preview deployment and start a small test production. Confirm the job is saved and the research, script, storyboard and visual plan are returned.
+
+Production requires the same server-side variable and migration before enabling the feature on the production domain.
+
+## API
+
+- `GET /api/production` — list the authenticated user's saved cloud projects and latest job artifacts.
+- `POST /api/production` — create a project and run the research and planning stages.
+
+The POST body contains `topic`, `aspectRatio` (`16:9`, `9:16`, or `1:1`), `duration`, and a client-generated `requestKey` for idempotency. Requests require the short-lived Neon Auth JWT in the Authorization bearer header.
+
+## Credit handling
+
+Groq Free-plan requests are not charged to the FrameForge wallet. The 5,000-credit welcome balance is not deducted by this adapter. No model pricing is seeded or invented. Future metered providers must use verified model-specific pricing and the existing reservation/settlement functions before they can charge credits.
+
+## Explicit limitations
+
+This is the Free Cloud **research and planning** path, not a hosted video renderer. It does not generate images, 3D geometry, voice audio or MP4 files. The final rendering stage still requires the separate local Blender, Piper and FFmpeg worker. The local worker is not exposed publicly and is not invoked by this cloud API.
+
+The model's source notes and fact-check summary are AI-assisted and must be reviewed for high-stakes engineering/scientific claims before publication. A cited source is evidence to inspect, not proof that every generated statement is correct.
