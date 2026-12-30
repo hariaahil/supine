@@ -368,6 +368,64 @@ export default function Home() {
     }
   }
 
+  async function retryFailedLocalProduction() {
+    if (!selectedJob || !selectedJob.id.startsWith("local:")) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Reconnect your local worker before retrying this production.");
+      return;
+    }
+    const previousWorkerJobId = selectedJob.id.slice("local:".length);
+    setLocalAutoBusy(true);
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    setVideoJobId(null);
+    videoFetchStarted.current = false;
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(previousWorkerJobId) + "/retry",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+        },
+      );
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? "The local production could not be retried.");
+      }
+      const nextId = "local:" + data.id;
+      setJobs((current) => [{
+        ...selectedJob,
+        id: nextId,
+        status: "running",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+        error: null,
+        videoReady: false,
+      }, ...current.filter((item) => item.id !== nextId)]);
+      setSelectedJobId(nextId);
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: nextId,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setWorkerMessage("Retry queued. The saved research and storyboard will be reused when available.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not retry the local production.");
+    } finally {
+      setLocalAutoBusy(false);
+    }
+  }
+
   async function loadExistingLocalVideo() {
     if (!selectedJob || !selectedJob.id.startsWith("local:") || !selectedJob.videoReady) return;
     if (workerStatus !== "connected" || !workerToken.trim()) {
@@ -725,7 +783,8 @@ export default function Home() {
               <b>{selectedJob.videoReady ? "Validated MP4 generated" : "Render this plan to MP4 on your PC"}</b>
               <small>{selectedJob.productionMode === "local" ? "This production was researched and planned with local Ollama, then rendered on your PC." : "Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams."}</small>
               {selectedJob.videoReady && videoJobId !== selectedJob.id && <button className="primary" type="button" onClick={() => void loadExistingLocalVideo()} disabled={workerStatus !== "connected"}>Open saved MP4 <span>→</span></button>}
-              {!selectedJob.videoReady && <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
+              {selectedJob.status === "failed" && selectedJob.productionMode === "local" && <button className="primary" type="button" onClick={() => void retryFailedLocalProduction()} disabled={workerStatus !== "connected" || localAutoBusy}>Retry local production <span>→</span></button>}
+              {!selectedJob.videoReady && selectedJob.status !== "failed" && <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
                 {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "running" ? "Rendering on your PC…" : "Create MP4 on this PC"} <span>→</span>
               </button>}
               {localRenderJob?.cloudJobId === selectedJob.id && <p>Local job: {localRenderJob.stage} · {localRenderJob.progress}% · {localRenderJob.status}</p>}
@@ -806,7 +865,7 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
     storyboard: plan?.storyboard ?? job.payload?.storyboard,
     visualPlan: plan?.visual_plan ?? job.payload?.visual_plan,
     videoReady: job.status === "completed" && job.video_available === true,
-    productionMode: plan ? "local" : "hosted-plan",
+    productionMode: plan || job.payload?.auto_plan ? "local" : "hosted-plan",
   };
 }
 
