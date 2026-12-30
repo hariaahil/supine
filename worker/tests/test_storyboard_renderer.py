@@ -107,8 +107,9 @@ class StoryboardRendererTests(unittest.TestCase):
             "location": "Forest", "time_of_day": "Morning",
             "render_mode": "narrative", "category": "epic",
         }
-        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible)
+        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible, "progress.json")
         self.assertEqual(payload["story_bible"], bible)
+        self.assertEqual(payload["progress_path"], "progress.json")
         self.assertEqual(payload["scenes"][0]["characters"], ["rama"])
 
 
