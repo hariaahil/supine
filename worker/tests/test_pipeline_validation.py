@@ -5,7 +5,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from frameforge.pipeline import _probe_duration, _validate_mp4
+from frameforge.pipeline import _probe_duration, _run_blender_with_progress, _validate_mp4
 
 
 class PipelineValidationTests(unittest.TestCase):
@@ -40,6 +40,45 @@ class PipelineValidationTests(unittest.TestCase):
             with patch("frameforge.pipeline._run", return_value=mocked):
                 with self.assertRaisesRegex(RuntimeError, "both video and audio"):
                     _validate_mp4("ffprobe", output, (1280, 720))
+
+    def test_blender_scene_progress_is_persisted_as_checkpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            progress_file = root / "blender-progress.json"
+            progress_file.write_text(json.dumps({
+                "completed": 1,
+                "total": 2,
+                "scene_title": "Forest path",
+                "status": "complete",
+            }), encoding="utf-8")
+            fake_process = type("FakeProcess", (), {})()
+            poll_values = iter([None, 0, 0])
+            fake_process.poll = lambda: next(poll_values)
+            fake_process.returncode = 0
+            fake_process.kill = lambda: None
+            fake_process.wait = lambda: 0
+            checkpoints = []
+            updates = []
+
+            class FakeStore:
+                def checkpoint(self, job_id, stage, status, detail=""):
+                    checkpoints.append((stage, status, detail))
+
+                def update(self, job_id, **fields):
+                    updates.append(fields)
+
+            with patch("frameforge.pipeline.subprocess.Popen", return_value=fake_process), patch("frameforge.pipeline.time.sleep"):
+                _run_blender_with_progress(
+                    ["blender", "-b"],
+                    30,
+                    root / "blender.log",
+                    progress_file,
+                    "job-1",
+                    [{"title": "Forest path"}, {"title": "Forest clearing"}],
+                    FakeStore(),
+                )
+            self.assertIn(("blender_scene_01", "complete", "Rendered scene 1 of 2: Forest path."), checkpoints)
+            self.assertIn({"stage": "3d_render", "progress": 37}, updates)
 
     def test_audio_probe_reads_positive_duration(self):
         with tempfile.TemporaryDirectory() as directory:
