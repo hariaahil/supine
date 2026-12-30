@@ -239,6 +239,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setStoryBibles([]);
             setSelectedStoryBibleId("");
             setWorkerSupportsJobSummary(false);
+            setWorkerSupportsStoryBibles(false);
             setWorkerStatus("disconnected");
           }
           return;
