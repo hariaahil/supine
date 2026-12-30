@@ -29,7 +29,7 @@ The API workflow must use these exact placeholder strings in the appropriate nod
 - `__FRAMEFORGE_NEGATIVE_PROMPT__` — negative visual prompt
 - `__FRAMEFORGE_SEED__` — integer seed
 
-The workflow's node graph, checkpoint selection, resolution, frame count, sampler and output format remain explicitly configured in the operator-provided workflow. This avoids guessing node IDs across changing custom-node versions. The current adapter does not yet submit shots from the main production pipeline; this endpoint is the readiness and integration foundation.
+The workflow's node graph, checkpoint selection, resolution, frame count, sampler and output format remain explicitly configured in the operator-provided workflow. This avoids guessing node IDs across changing custom-node versions. When `visual_engine` is set to `wan22` in a local production request, the worker submits each storyboard scene as a separate ComfyUI shot, waits for a video output, preserves the shot in the job directory, then muxes it with the scene's Piper narration using FFmpeg.
 
 ## Authenticated readiness endpoint
 
@@ -49,6 +49,6 @@ The endpoint requires the worker bearer token. It does not expose the workflow p
 
 ## Current milestone boundary
 
-Implemented: loopback-only ComfyUI transport, API workflow loading, prompt/negative-prompt/seed placeholder replacement, queue submission, output polling and safe output retrieval, plus an authenticated readiness endpoint.
+Implemented: loopback-only ComfyUI transport, API workflow loading, prompt/negative-prompt/seed placeholder replacement, queue submission, output polling and safe output retrieval, authenticated readiness endpoint, shot-by-shot Wan pipeline routing, retry-stable seeds, story-bible prompt conditioning, and FFmpeg narration muxing.
 
-Not yet implemented or verified: Wan checkpoint installation, RTX 3060 benchmark, the production pipeline's shot-by-shot Wan rendering, audio-driven lip-sync, BGM composition, continuity QA, and a complete 90-second MP4. Those require a compatible workflow and actual Windows GPU validation.
+Not yet implemented or verified: Wan checkpoint installation, RTX 3060 benchmark, true reference-image conditioning between shots, audio-driven lip-sync, BGM composition, automated visual continuity QA, and a complete 90-second MP4. Those require a compatible workflow and actual Windows GPU validation.
