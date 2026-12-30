@@ -152,8 +152,11 @@ def default_story_bible(topic: str) -> dict[str, Any] | None:
             "location": "Not yet established",
             "time_of_day": "Not yet established",
             "characters_present": [],
+            "character_positions": {},
+            "current_action": "",
             "carried_props": {},
             "unresolved_actions": [],
+            "clip_number": 0,
             "next_scene": "Establish the opening scene from the researched story sequence.",
         },
     }
@@ -195,33 +198,53 @@ def normalize_story_bible(
             timeline = base.get("timeline", [])
             if not isinstance(timeline, list):
                 timeline = []
-            seen = {str(item.get("event_id")) for item in timeline if isinstance(item, dict)}
+            seen = {
+                str(item.get("event_id")): _clean(item.get("summary"), 500)
+                for item in timeline if isinstance(item, dict)
+            }
+            next_sequence = max(
+                [int(item.get("sequence", 0)) for item in timeline if isinstance(item, dict)]
+                + [len(timeline)]
+            ) + 1
+            previous_state_for_clip = base.get("current_state", {})
+            prior_clip = int(previous_state_for_clip.get("clip_number", 0)) if isinstance(previous_state_for_clip, dict) else 0
+            clip_number = prior_clip + 1
             for index, item in enumerate(incoming_timeline[:24], start=1):
                 if not isinstance(item, dict):
                     continue
-                event_id = _clean(item.get("event_id"), 80, f"event-{len(timeline) + 1}")
+                event_id = _clean(item.get("event_id"), 80, f"event-{next_sequence}")
+                summary = _clean(item.get("summary"), 500)
                 if event_id in seen:
-                    continue
+                    if seen[event_id] == summary:
+                        continue
+                    event_id = f"{event_id}-{next_sequence}"
                 timeline.append({
                     "event_id": event_id,
-                    "summary": _clean(item.get("summary"), 500),
+                    "sequence": next_sequence,
+                    "clip": clip_number,
+                    "summary": summary,
                     "scene": int(item.get("scene", index)) if str(item.get("scene", index)).isdigit() else index,
                     "source_urls": _unique_strings(item.get("source_urls"), 5, 2_000),
                 })
-                seen.add(event_id)
+                seen[event_id] = summary
+                next_sequence += 1
             base["timeline"] = timeline[-200:]
         state = candidate.get("current_state")
         if isinstance(state, dict):
             previous_state = base.get("current_state", {})
             if not isinstance(previous_state, dict):
                 previous_state = {}
+            prior_clip = int(previous_state.get("clip_number", 0)) if isinstance(previous_state, dict) else 0
             base["current_state"] = {
                 "chronology": _clean(state.get("chronology"), 500, _clean(previous_state.get("chronology"), 500)),
                 "location": _clean(state.get("location"), 200, _clean(previous_state.get("location"), 200)),
                 "time_of_day": _clean(state.get("time_of_day"), 100, _clean(previous_state.get("time_of_day"), 100)),
-                "characters_present": _unique_strings(state.get("characters_present"), 12, 80),
+                "characters_present": _unique_strings(state.get("characters_present"), 12, 80) or _unique_strings(previous_state.get("characters_present"), 12, 80),
+                "character_positions": state.get("character_positions") if isinstance(state.get("character_positions"), dict) else previous_state.get("character_positions", {}),
+                "current_action": _clean(state.get("current_action"), 500, _clean(previous_state.get("current_action"), 500)),
                 "carried_props": state.get("carried_props") if isinstance(state.get("carried_props"), dict) else previous_state.get("carried_props", {}),
                 "unresolved_actions": _unique_strings(state.get("unresolved_actions"), 12, 300),
+                "clip_number": prior_clip + 1,
                 "next_scene": _clean(state.get("next_scene"), 500, _clean(previous_state.get("next_scene"), 500)),
             }
     base["schema_version"] = 1
