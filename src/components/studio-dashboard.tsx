@@ -192,6 +192,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [credentialFingerprint, setCredentialFingerprint] = useState<string | null>(null);
   const [forgetBusy, setForgetBusy] = useState(false);
   const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
+  const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
@@ -217,6 +218,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setCredentialFingerprint(null);
             setWorkerToken("");
             setWorkerTools(null);
+            setWorkerSupportsJobSummary(false);
             setWorkerStatus("disconnected");
           }
           return;
@@ -279,17 +281,43 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     async function refreshLocalHistory() {
       try {
         const baseUrl = workerUrl.replace(/\/+$/, "");
-        const response = await fetchLocalWorker(baseUrl + "/jobs/summary", {
+        const endpoint = workerSupportsJobSummary ? "/jobs/summary" : "/jobs";
+        const response = await fetchLocalWorker(baseUrl + endpoint, {
           headers: { Authorization: "Bearer " + workerToken.trim() },
           cache: "no-store",
         });
         if (!response.ok) return;
-        const data = await response.json() as { jobs?: StoredWorkerJobSummary[] };
+        const data = await response.json() as { jobs?: StoredWorkerJobSummary[] | StoredWorkerJob[] };
         if (!active || !Array.isArray(data.jobs)) return;
 
+        if (!workerSupportsJobSummary) {
+          const restored = (data.jobs as StoredWorkerJob[]).map(mapLocalWorkerJob);
+          setJobs((current) => {
+            const byId = new Map(current.map((item) => [item.id, item]));
+            for (const item of restored) {
+              const previous = byId.get(item.id);
+              byId.set(item.id, {
+                ...previous,
+                ...item,
+                researchNotes: item.researchNotes ?? previous?.researchNotes,
+                script: item.script ?? previous?.script,
+                storyboard: item.storyboard ?? previous?.storyboard,
+                visualPlan: item.visualPlan ?? previous?.visualPlan,
+              });
+            }
+            return Array.from(byId.values()).sort((a, b) => {
+              const aDate = Date.parse(a.createdAt) || 0;
+              const bDate = Date.parse(b.createdAt) || 0;
+              return bDate - aDate;
+            });
+          });
+          return;
+        }
+
+        const summaries = data.jobs as StoredWorkerJobSummary[];
         setJobs((current) => {
           const byId = new Map(current.map((item) => [item.id, item]));
-          for (const summary of data.jobs ?? []) {
+          for (const summary of summaries) {
             const id = "local:" + summary.id;
             const previous = byId.get(id);
             const status: Job["status"] = summary.status === "failed"
@@ -331,7 +359,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       active = false;
       window.clearInterval(timer);
     };
-  }, [workerStatus, workerUrl, workerToken]);
+  }, [workerStatus, workerUrl, workerToken, workerSupportsJobSummary]);
 
   useEffect(() => {
     if (!busy) return;
@@ -392,6 +420,12 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     try {
       const health = await fetchLocalWorker(baseUrl + "/health", { cache: "no-store" });
       if (!health.ok) throw new Error("Local worker health check returned HTTP " + health.status + ".");
+      const healthData = await health.json() as { version?: string };
+      const versionParts = (healthData.version ?? "0.0.0").split(".").map((part) => Number(part));
+      const [major, minor, patch] = versionParts;
+      const supportsJobSummary = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
+        (major > 0 || (major === 0 && (minor > 3 || (minor === 3 && patch >= 1))));
+      setWorkerSupportsJobSummary(supportsJobSummary);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
@@ -475,6 +509,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       }
     } catch (reason) {
       setWorkerTools(null);
+      setWorkerSupportsJobSummary(false);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
@@ -507,6 +542,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerToken("");
       setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
       setWorkerTools(null);
+      setWorkerSupportsJobSummary(false);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
     } catch (reason) {
