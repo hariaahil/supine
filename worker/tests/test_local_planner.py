@@ -52,10 +52,15 @@ class LocalPlannerTests(unittest.TestCase):
             {"title": "Duplicate", "href": "https://nasa.gov/lift", "body": "Same URL"},
             {"title": "Bad URL", "href": "javascript:alert(1)", "body": "Ignore"},
         ]
-        result = search_sources("aircraft wing lift")
+        progress = []
+        result = search_sources(
+            "aircraft wing lift",
+            progress_callback=lambda stage, status, detail: progress.append((stage, status, detail)),
+        )
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["url"], "https://nasa.gov/lift")
         self.assertEqual(result[0]["snippet"], "Pressure and airflow")
+        self.assertTrue(any(stage == "research_sources" and status == "complete" for stage, status, _ in progress))
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
@@ -302,13 +307,19 @@ class LocalPlannerTests(unittest.TestCase):
             },
         }
         ollama_chat.return_value = json.dumps(document)
+        progress = []
 
         plan = generate_production_plan(
             "Ramayana: Rama, Sita and Lakshmana leave Ayodhya and continue into the forest",
             "16:9",
             "60–90 seconds",
+            progress_callback=lambda stage, status, detail: progress.append((stage, status, detail)),
         )
 
+        self.assertTrue(any(stage == "research_sources" and status == "complete" for stage, status, _ in progress))
+        self.assertTrue(any(stage == "ollama_planning" and status == "running" for stage, status, _ in progress))
+        self.assertTrue(any(stage == "ollama_planning" and status == "complete" for stage, status, _ in progress))
+        self.assertTrue(any(stage == "script_storyboard" and status == "complete" for stage, status, _ in progress))
         self.assertEqual(plan["production_mode"], "narrative")
         self.assertEqual(plan["story_bible"]["universe"], "ramayana")
         self.assertEqual(len(plan["story_bible"]["characters"]), 5)
