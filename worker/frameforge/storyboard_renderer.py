@@ -9,7 +9,11 @@ import os
 import re
 from typing import Any
 
-MAX_SCENES = max(24, min(2_000, int(os.environ.get("FRAMEFORGE_MAX_SCENES", "500"))))
+try:
+    _configured_scene_limit = int(os.environ.get("FRAMEFORGE_MAX_SCENES", "500"))
+except ValueError:
+    _configured_scene_limit = 500
+MAX_SCENES = max(24, min(2_000, _configured_scene_limit))
 MAX_NARRATION_CHARS = 12_000
 MAX_DESCRIPTION_CHARS = 700
 
