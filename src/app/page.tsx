@@ -273,7 +273,7 @@ export default function Home() {
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
             <div className="form-bottom"><div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div><div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div><button className="primary" type="submit" disabled={busy}>{busy ? "Researching and planning…" : "＋ Start Free Cloud production"} <span>→</span></button></div>
-            <p className="lead">Uses Groq Free-plan inference for research and planning. No paid fallback and no FrameForge wallet credits are deducted. The free provider's own quotas apply.</p>
+            <p className="lead">Uses Groq Free-plan inference for research and planning. No paid fallback and no FrameForge wallet credits are deducted. The free provider&apos;s own quotas apply.</p>
           </form>
 
           <div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
