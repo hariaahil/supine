@@ -87,6 +87,27 @@ type LocalPlanPayload = {
   research_notes?: string;
 };
 
+type StoredWorkerJob = {
+  id: string;
+  title: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+  created: number;
+  payload: {
+    topic?: string;
+    aspect_ratio?: string;
+    duration_label?: string;
+    narration?: string;
+    storyboard?: Scene[];
+    visual_plan?: VisualPlanItem[];
+    research_notes?: string;
+    plan?: LocalPlanPayload;
+  };
+  video_available?: boolean;
+};
+
 type LocalWorkerJobResponse = {
   status?: LocalRenderJob["status"];
   stage?: string;
@@ -150,6 +171,7 @@ export default function Home() {
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoJobId, setVideoJobId] = useState<string | null>(null);
   const videoFetchStarted = useRef(false);
 
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
@@ -243,7 +265,28 @@ export default function Home() {
       setWorkerUrl(baseUrl);
       setWorkerTools(toolsData.tools);
       setWorkerStatus("connected");
-      setWorkerMessage("Connected. FrameForge can send this saved storyboard to your PC for MP4 rendering.");
+      try {
+        const jobsResponse = await fetchLocalWorker(baseUrl + "/jobs", {
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        });
+        const jobsData = await jobsResponse.json() as { jobs?: StoredWorkerJob[]; detail?: string };
+        if (jobsResponse.ok && Array.isArray(jobsData.jobs)) {
+          const restored = jobsData.jobs.map(mapLocalWorkerJob);
+          setJobs((current) => {
+            const byId = new Map(current.map((item) => [item.id, item]));
+            for (const item of restored) byId.set(item.id, item);
+            return Array.from(byId.values()).sort((a, b) => {
+              const aDate = Date.parse(a.createdAt) || 0;
+              const bDate = Date.parse(b.createdAt) || 0;
+              return bDate - aDate;
+            });
+          });
+        }
+      } catch {
+        // Worker connection remains valid even if history could not be loaded.
+      }
+      setWorkerMessage("Connected. Local job history has been restored from this PC.");
     } catch (reason) {
       setWorkerTools(null);
       setWorkerStatus("error");
@@ -269,6 +312,7 @@ export default function Home() {
       if (previous) URL.revokeObjectURL(previous);
       return null;
     });
+    setVideoJobId(null);
     videoFetchStarted.current = false;
     try {
       const aspectRatio = format.startsWith("9:16") ? "9:16" : format.startsWith("1:1") ? "1:1" : "16:9";
@@ -321,6 +365,36 @@ export default function Home() {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not start local automatic production.");
     } finally {
       setLocalAutoBusy(false);
+    }
+  }
+
+  async function loadExistingLocalVideo() {
+    if (!selectedJob || !selectedJob.id.startsWith("local:") || !selectedJob.videoReady) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Reconnect your local worker before opening this saved MP4.");
+      return;
+    }
+    const workerJobId = selectedJob.id.slice("local:".length);
+    setWorkerMessage("Loading the saved MP4 from your PC…");
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(workerJobId) + "/video",
+        {
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) throw new Error("The saved MP4 is not available from the local worker.");
+      const blob = await response.blob();
+      if (!blob.size || !blob.type.includes("video")) throw new Error("The worker returned an invalid or empty video file.");
+      setVideoUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous);
+        return URL.createObjectURL(blob);
+      });
+      setVideoJobId(selectedJob.id);
+      setWorkerMessage("Saved MP4 loaded from your PC.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not load the saved MP4.");
     }
   }
 
@@ -443,6 +517,7 @@ export default function Home() {
           if (!blob.size || !blob.type.includes("video")) throw new Error("The worker returned an invalid or empty video file.");
           if (!active) return;
           setVideoUrl(URL.createObjectURL(blob));
+          setVideoJobId(localRenderJob?.cloudJobId ?? null);
           setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
           window.clearInterval(timer);
         }
@@ -649,13 +724,14 @@ export default function Home() {
             <div className="pipeline-step" style={{ margin: "16px 0" }}>
               <b>{selectedJob.videoReady ? "Validated MP4 generated" : "Render this plan to MP4 on your PC"}</b>
               <small>{selectedJob.productionMode === "local" ? "This production was researched and planned with local Ollama, then rendered on your PC." : "Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams."}</small>
+              {selectedJob.videoReady && videoJobId !== selectedJob.id && <button className="primary" type="button" onClick={() => void loadExistingLocalVideo()} disabled={workerStatus !== "connected"}>Open saved MP4 <span>→</span></button>}
               {!selectedJob.videoReady && <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
                 {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "running" ? "Rendering on your PC…" : "Create MP4 on this PC"} <span>→</span>
               </button>}
               {localRenderJob?.cloudJobId === selectedJob.id && <p>Local job: {localRenderJob.stage} · {localRenderJob.progress}% · {localRenderJob.status}</p>}
               {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.error && <p className="notice">{localRenderJob.error}</p>}
               {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "failed" && <p className="notice">This render failed. Fix the reported local tool issue, then retry the render.</p>}
-              {videoUrl && localRenderJob?.cloudJobId === selectedJob.id && <div style={{ marginTop: 16 }}>
+              {videoUrl && videoJobId === selectedJob.id && <div style={{ marginTop: 16 }}>
                 <video src={videoUrl} controls playsInline style={{ width: "100%", maxHeight: 560, borderRadius: 12, background: "#05080d" }} />
                 <p><a href={videoUrl} download="frameforge-production.mp4">Download validated MP4</a></p>
               </div>}
@@ -702,3 +778,36 @@ export default function Home() {
     </main>
   );
 }
+function mapLocalWorkerJob(job: StoredWorkerJob): Job {
+  const plan = job.payload?.plan;
+  const aspectRatio = job.payload?.aspect_ratio ?? "16:9";
+  const status: Job["status"] = job.status === "failed"
+    ? "failed"
+    : job.status === "completed" ? "ready_for_render" : "running";
+  return {
+    id: "local:" + job.id,
+    topic: job.payload?.topic ?? job.title,
+    format: aspectRatio + " · Local production",
+    duration: job.payload?.duration_label ?? "2–3 minutes",
+    status,
+    createdAt: Number.isFinite(job.created) ? new Date(job.created * 1000).toLocaleString() : "Local worker",
+    stage: job.stage,
+    progress: job.progress,
+    error: job.error,
+    researchNotes: plan?.research_notes ?? job.payload?.research_notes,
+    script: plan ? {
+      title: plan.title,
+      narration: plan.narration,
+      factCheck: plan.fact_check,
+    } : {
+      title: job.title,
+      narration: job.payload?.narration,
+    },
+    storyboard: plan?.storyboard ?? job.payload?.storyboard,
+    visualPlan: plan?.visual_plan ?? job.payload?.visual_plan,
+    videoReady: job.status === "completed" && job.video_available === true,
+    productionMode: plan ? "local" : "hosted-plan",
+  };
+}
+
+
