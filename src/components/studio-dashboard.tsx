@@ -580,9 +580,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           }
           setCredentialSaved(true);
           setCredentialFingerprint(saveData.credential?.tokenFingerprint ?? null);
-          setWorkerMessage(supportsStoryBibles
-            ? "PC connected and securely saved to your FrameForge account. Story continuity is ready."
-            : "PC paired and saved, but the worker is older than 0.4.0. Update and restart it to enable Director Mode story continuity.");
+          setWorkerMessage(supportsLiveEvents
+            ? "PC connected and securely saved. Story continuity and Live Studio process monitoring are ready."
+            : supportsStoryBibles
+              ? "PC connected and saved. Story continuity is ready; update the worker to 0.4.2 or newer for Live Studio process monitoring."
+              : "PC paired and saved, but the worker is older than 0.4.0. Update and restart it to enable Director Mode story continuity.");
         } catch (reason) {
           setCredentialSaved(false);
           setWorkerMessage(
@@ -592,9 +594,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           );
         }
       } else {
-        setWorkerMessage(supportsStoryBibles
-          ? "Saved PC reconnected. Job history and story continuity are ready."
-          : "PC reconnected, but its worker is older than 0.4.0. Update and restart the local worker to enable Director Mode story continuity.");
+        setWorkerMessage(supportsLiveEvents
+          ? "Saved PC reconnected. Job history, story continuity and Live Studio process monitoring are ready."
+          : supportsStoryBibles
+            ? "PC reconnected. Update the worker to 0.4.2 or newer to enable Live Studio process monitoring."
+            : "PC reconnected, but its worker is older than 0.4.0. Update and restart the local worker to enable Director Mode story continuity.");
       }
     } catch (reason) {
       setWorkerTools(null);
