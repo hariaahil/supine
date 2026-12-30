@@ -93,6 +93,14 @@ def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 character_id = re.sub(r"[^a-z0-9_-]", "", str(character).casefold())[:64]
                 if character_id and character_id not in characters:
                     characters.append(character_id)
+        raw_positions = item.get("character_positions")
+        character_positions: dict[str, str] = {}
+        if isinstance(raw_positions, dict):
+            for raw_id, raw_position in list(raw_positions.items())[:8]:
+                character_id = re.sub(r"[^a-z0-9_-]", "", str(raw_id).casefold())[:64]
+                position = _text(raw_position, 160)
+                if character_id and position:
+                    character_positions[character_id] = position
         scenes.append({
             "scene": index,
             "title": title[:100],
@@ -103,7 +111,9 @@ def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "motion": _text(item.get("motion"), 300, "Subtle camera movement with clearly labeled visual emphasis"),
             "transition": _text(item.get("transition"), 200, "Clean cut"),
             "characters": characters,
+            "character_positions": character_positions,
             "continuity": _text(item.get("continuity"), 500),
+            "action_end_state": _text(item.get("action_end_state"), 400),
             "location": _text(item.get("location"), 200),
             "time_of_day": _text(item.get("time_of_day"), 100),
             "render_mode": "narrative" if is_narrative or characters else "conceptual",
