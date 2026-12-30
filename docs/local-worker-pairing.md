@@ -1,0 +1,25 @@
+# Local PC pairing and credential security
+
+FrameForge's local worker is bound to `127.0.0.1:8765` and is never exposed on the LAN or public internet.
+
+## One-time account pairing
+
+1. Sign in to FrameForge using the account that should own the PC connection.
+2. Start the worker on the Windows PC.
+3. On the first connection only, paste the value from `%USERPROFILE%\.frameforge\worker.token` and choose **Save & connect PC**.
+4. The dashboard verifies the token against the local worker's authenticated `/tools` endpoint, then sends it over HTTPS to `PUT /api/local-worker/credential`.
+5. The API validates the signed-in Neon Auth user and encrypts the token with AES-256-GCM before storing it in `frameforge.local_worker_credentials`.
+
+After pairing, the dashboard calls `GET /api/local-worker/credential` when the same account opens FrameForge. The API decrypts the credential only for that authenticated account; the dashboard keeps it in React memory and reconnects to the local worker when the PC is online. The token is not written to browser localStorage, sessionStorage, cookies, logs or plaintext database columns.
+
+The account's row stores the encrypted token, 12-byte nonce, 16-byte GCM authentication tag, a non-reversible 12-character SHA-256 fingerprint, a device label and timestamps. The encryption key is derived with HKDF-SHA-256 from the existing server-only `NEON_AUTH_COOKIE_SECRET`, using a separate FrameForge context string. No new cloud secret or provider is needed.
+
+## Account ownership and removal
+
+The credential table has one row per `neon_auth.user.id`, has row-level security enabled, and grants no table access to PUBLIC. API reads, replacements and deletes are scoped to the authenticated user's UUID. **Forget this PC** removes the encrypted account copy; the worker token file on the Windows PC is not rotated by this operation.
+
+If `NEON_AUTH_COOKIE_SECRET` is rotated, previously stored credentials cannot be decrypted; pair the PC again to replace the saved credential. A deleted user automatically loses their credential row through the foreign-key cascade.
+
+## Browser and local-network behavior
+
+The browser must grant FrameForge loopback/local-network access to contact `127.0.0.1`. Automatic reconnection still requires the user to be signed in, the PC to be online, the local worker to be running, and the browser to have retained that permission. The credential is never used to connect to a remote worker address; the dashboard restricts worker requests to loopback URLs.
