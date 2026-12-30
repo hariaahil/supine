@@ -33,7 +33,7 @@ export default function AccountPanel() {
   const [error, setError] = useState("");
 
   const refreshAccount = useCallback(async () => {
-    const authClient = createFrameForgeAuthClient();
+    const authClient = await createFrameForgeAuthClient();
     const { data, error: sessionError } = await authClient.getSession();
     if (sessionError) throw sessionError;
 
@@ -93,7 +93,7 @@ export default function AccountPanel() {
     setMessage("");
 
     try {
-      const authClient = createFrameForgeAuthClient();
+      const authClient = await createFrameForgeAuthClient();
       if (awaitingVerification) {
         const result = await authClient.emailOtp.verifyEmail({ email, otp });
         if (result.error) throw result.error;
@@ -123,7 +123,7 @@ export default function AccountPanel() {
     setBusy(true);
     setError("");
     try {
-      const authClient = createFrameForgeAuthClient();
+      const authClient = await createFrameForgeAuthClient();
       const result = await authClient.signOut();
       if (result.error) throw result.error;
       setUser(null);
