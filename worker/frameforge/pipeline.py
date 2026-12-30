@@ -215,6 +215,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 duration_label=str(payload.get("duration_label", "2–3 minutes")),
                 story_bible=previous_story_bible if isinstance(previous_story_bible, dict) else None,
                 progress_callback=planner_progress,
+                visual_engine=str(payload.get("visual_engine", "blender")),
             )
             title = plan["title"]
             payload.update({
