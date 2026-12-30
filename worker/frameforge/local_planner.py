@@ -53,38 +53,52 @@ def _clean(value: Any, limit: int) -> str:
     return re.sub(r"\s+", " ", value).strip()[:limit]
 
 
-def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS) -> list[dict[str, str]]:
+def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production_mode: str | None = None) -> list[dict[str, str]]:
+    """Search using topic-specific queries, trying fallbacks when a provider returns nothing."""
     query = _clean(topic, 500)
     if len(query) < 3:
         raise ValueError("Enter a topic with at least three characters.")
-    try:
-        results = DDGS(timeout=18).text(
-            query=f"{query} official technical explanation",
-            region="us-en",
-            safesearch="moderate",
-            max_results=max_results,
-            backend="auto",
-        )
-    except Exception as exc:
-        raise RuntimeError(
-            "Local web research failed. Check the PC's internet connection and try again. "
-            f"Search detail: {str(exc)[:240]}"
-        ) from exc
-
+    mode = production_mode or detect_production_mode(query)
+    client = DDGS(timeout=18)
     sources: list[dict[str, str]] = []
     seen: set[str] = set()
-    for result in results or []:
-        if not isinstance(result, dict):
-            continue
-        url = _clean(result.get("href") or result.get("url"), 2_000)
-        title = _clean(result.get("title"), 300)
-        snippet = _clean(result.get("body") or result.get("snippet"), 1_200)
-        if not url.startswith(("https://", "http://")) or url in seen or not title or len(snippet) < 20:
-            continue
-        seen.add(url)
-        sources.append({"title": title, "url": url, "snippet": snippet})
-    return sources
+    errors: list[str] = []
 
+    for search_query in research_queries(query, mode):
+        try:
+            results = client.text(
+                query=search_query,
+                region="wt-wt" if mode == "narrative" else "us-en",
+                safesearch="moderate",
+                max_results=max_results,
+                backend="auto",
+            )
+        except Exception as exc:
+            errors.append(str(exc)[:240])
+            continue
+
+        for result in results or []:
+            if not isinstance(result, dict):
+                continue
+            url = _clean(result.get("href") or result.get("url"), 2_000)
+            title = _clean(result.get("title"), 300)
+            snippet = _clean(result.get("body") or result.get("snippet"), 1_200)
+            if not url.startswith(("https://", "http://")) or url in seen or not title or len(snippet) < 20:
+                continue
+            seen.add(url)
+            sources.append({"title": title, "url": url, "snippet": snippet})
+            if len(sources) >= max_results:
+                break
+        if sources:
+            break
+
+    if not sources and errors:
+        raise RuntimeError(
+            "Local web research failed after topic-specific fallback searches. "
+            "Check network connectivity and the search provider. "
+            f"Search detail: {errors[-1]}"
+        )
+    return sources
 
 def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> str:
     model = os.environ.get("FRAMEFORGE_OLLAMA_MODEL", DEFAULT_MODEL).strip()
@@ -224,6 +238,7 @@ Task:
         )
 
     from .storyboard_renderer import normalize_storyboard
+from .story_continuity import detect_production_mode, normalize_story_bible, research_queries
 
     revised_payload: list[dict[str, Any]] = []
     for index, (scene, line) in enumerate(zip(storyboard, lines), start=1):
