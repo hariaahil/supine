@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-process.env.NEON_AUTH_COOKIE_SECRET = "frameforge-ci-only-master-secret-with-at-least-32-bytes";
+process.env.FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 const {
   encryptLocalWorkerToken,
@@ -44,7 +44,7 @@ test("invalid worker token formats are rejected before encryption", () => {
 
 test("credentials cannot be decrypted with a different server master secret", () => {
   const encrypted = encryptLocalWorkerToken(sampleToken);
-  process.env.NEON_AUTH_COOKIE_SECRET = "a-different-ci-only-master-secret-with-32-bytes";
+  process.env.FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
   assert.throws(() => decryptLocalWorkerToken({
     ciphertext: encrypted.ciphertext,
     iv: encrypted.iv,
