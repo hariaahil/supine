@@ -16,6 +16,7 @@ from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
 from .tooling import probe_tools
+from .cors import resolve_allowed_origins
 
 
 ROOT = Path(os.environ.get("FRAMEFORGE_DATA_DIR", Path.home() / ".frameforge")).expanduser().resolve()
@@ -34,16 +35,7 @@ cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
 app = FastAPI(title="FrameForge Local Worker", version="0.3.0")
 
-DEFAULT_ALLOWED_ORIGINS = (
-    "https://frameforge-studio-liard.vercel.app,"
-    "https://frameforge-studio.thari6262.workers.dev,"
-    "http://localhost:3000,http://127.0.0.1:3000"
-)
-ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
-    if origin.strip()
-]
+ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,

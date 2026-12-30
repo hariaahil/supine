@@ -9,9 +9,24 @@ if (-not (Test-Path '.venv')) {
 
 $env:PYTHONPATH = $PSScriptRoot
 $env:PATH = "$PSScriptRoot\.venv\Scripts;$env:PATH"
-if (-not $env:FRAMEFORGE_ALLOWED_ORIGINS) {
-  $env:FRAMEFORGE_ALLOWED_ORIGINS = 'https://frameforge-studio-liard.vercel.app,https://frameforge-studio-6925ybude-hariaahil-2008s-projects.vercel.app,https://frameforge-studio.thari6262.workers.dev,http://localhost:3000,http://127.0.0.1:3000'
+$defaultAllowedOrigins = @(
+  'https://frameforge-studio-liard.vercel.app',
+  'https://frameforge-studio-6925ybude-hariaahil-2008s-projects.vercel.app',
+  'https://frameforge-studio.thari6262.workers.dev',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000'
+)
+$allAllowedOrigins = @()
+if ($env:FRAMEFORGE_ALLOWED_ORIGINS) {
+  $allAllowedOrigins += $env:FRAMEFORGE_ALLOWED_ORIGINS -split ','
 }
+$allAllowedOrigins += $defaultAllowedOrigins
+$env:FRAMEFORGE_ALLOWED_ORIGINS = (
+  $allAllowedOrigins |
+    ForEach-Object { $_.Trim().TrimEnd('/') } |
+    Where-Object { $_ } |
+    Select-Object -Unique
+) -join ','
 if (-not $env:FRAMEFORGE_OLLAMA_MODEL) {
   $env:FRAMEFORGE_OLLAMA_MODEL = 'qwen2.5:7b'
 }
