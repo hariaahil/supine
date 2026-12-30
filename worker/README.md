@@ -1,55 +1,35 @@
-# FrameForge local worker storage
+# FrameForge local worker
 
-FrameForge keeps reusable production assets on the local worker PC. This is
-intentionally **disk storage**, not browser localStorage: large Blender
-projects, textures, generated images, voice files and renders should not be
-stored inside a browser profile.
+The worker runs on the Windows production PC. It binds to `127.0.0.1` only; do not expose port 8765 to the internet or router. A bearer token is generated at first launch and stored in `%USERPROFILE%\\.frameforge\\worker.token`.
 
-## Asset cache
+## Start
 
-The standard-library-only cache in worker/frameforge/asset_cache.py:
-
-- derives a stable SHA-256 cache key from asset type and canonical generation settings;
-- stores assets under FRAMEFORGE_DATA_DIR/assets/ (default: ~/.frameforge/assets/);
-- records metadata, checksums, size, last access and cache-hit counts in SQLite;
-- reuses an existing valid asset when the same generation request appears again;
-- treats missing or checksum-mismatched files as cache misses instead of reusing damaged output.
-
-Example:
-
-~~~python
-from frameforge.asset_cache import AssetCache
-
-cache = AssetCache()
-spec = {
-    "prompt": "photorealistic turbofan engine cutaway",
-    "model": "chosen-model-id",
-    "model_version": "1",
-    "width": 1024,
-    "height": 1024,
-    "seed": 4102,
-}
-
-asset = cache.get("visuals", spec)
-if asset is None:
-    generated_file = generate_visual(spec)  # connect ComfyUI adapter here
-    asset = cache.put("visuals", spec, generated_file, {"source": "comfyui"})
-# Reuse asset in the current project; no second generation is needed.
-~~~
-
-Include every setting that affects output in the spec (model/version, prompt,
-seed, dimensions, style and relevant workflow parameters). If any changes, the
-cache key changes and FrameForge generates a new asset.
-
-## Run cache tests
-
-From the repository root with Python 3.10+:
+Install Blender, FFmpeg (including ffprobe), and a Piper voice model. Install Ollama and ComfyUI separately for later research/visual-generation adapters; they are detected but are not yet used by this first production path. Set the Piper model path before launching:
 
 ~~~powershell
-$env:PYTHONPATH = "worker"
-python -m unittest discover -s worker/tests -v
+$env:FRAMEFORGE_PIPER_MODEL = 'C:\\Models\\en_US-lessac-medium.onnx'
+.\\run-worker.ps1
 ~~~
 
-This is the storage foundation. The Blender, ComfyUI, TTS and production-job
-adapters still need to call the cache before generating and after producing
-assets. The cache does not claim those adapters are connected yet.
+The script creates a Python virtual environment and installs the small API dependencies. Open `http://127.0.0.1:8765/health` to check the worker. After the first launch, read the bearer token from `%USERPROFILE%\\.frameforge\\worker.token`. Authenticated endpoints require `Authorization: Bearer <token>`.
+
+## API
+
+- `GET /health` — unauthenticated loopback health check.
+- `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
+- `GET /assets/stats` — local content-addressed cache statistics.
+- `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
+- `GET /jobs` and `GET /jobs/{id}` — persistent job state and stage checkpoints.
+
+## Current local production path
+
+The first wired path creates a procedural aircraft scene in Blender, renders a vertical 1080x1920 animation, generates narration with Piper, muxes the MP4 with FFmpeg, and validates the output. It requires a downloaded Piper `.onnx` voice model configured with `FRAMEFORGE_PIPER_MODEL`. The current scene is an initial demonstrator, not a physically accurate engineering simulation. Blender project files and job outputs persist under `%USERPROFILE%\\.frameforge\\jobs`.
+
+The content-addressed cache is active for the generated Blender project. Cache keys include the scene version, title, frame count and render resolution. Cached scene files are re-rendered into each job's own frame directory; the cache does not incorrectly reuse old render frames. Job state and per-stage checkpoints are persisted in SQLite. A failed job is marked failed with its error; it is not falsely reported as complete. Automatic retry/resume, full research/script automation, ComfyUI visual generation, Ollama orchestration and dashboard pairing remain follow-up work.
+
+## Tests
+
+~~~powershell
+$env:PYTHONPATH = 'worker'
+python -m unittest discover -s worker/tests -v
+~~~
