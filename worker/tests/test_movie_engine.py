@@ -12,6 +12,8 @@ from frameforge.movie_engine import (
     _loopback_url,
     _replace_tokens,
     comfyui_status,
+    build_cinematic_shot_prompt,
+    stable_shot_seed,
 )
 
 
@@ -83,6 +85,39 @@ class ComfyUIEngineTests(unittest.TestCase):
                 {"filename": "shot.mp4", "subfolder": "../outside", "type": "output"},
                 Path(tempfile.gettempdir()) / "shot.mp4",
             )
+
+    def test_shot_seed_is_stable_for_retries_and_unique_per_scene(self):
+        first = stable_shot_seed("job-1", 1)
+        self.assertEqual(first, stable_shot_seed("job-1", 1))
+        self.assertNotEqual(first, stable_shot_seed("job-1", 2))
+        self.assertNotEqual(first, stable_shot_seed("job-2", 1))
+
+    def test_cinematic_prompt_includes_scene_and_locked_character_details(self):
+        prompt = build_cinematic_shot_prompt(
+            {
+                "visual_description": "A warrior enters a forest clearing.",
+                "camera": "Wide tracking shot",
+                "motion": "Leaves move in the wind",
+                "continuity": "The bow remains in his left hand.",
+                "characters": ["hero"],
+            },
+            {
+                "characters": [{
+                    "id": "hero",
+                    "name": "Arin",
+                    "costume": "blue cloak",
+                    "distinctive_features": "silver scar",
+                }]
+            },
+        )
+        self.assertIn("photorealistic", prompt)
+        self.assertIn("blue cloak", prompt)
+        self.assertIn("silver scar", prompt)
+        self.assertIn("Wide tracking shot", prompt)
+
+    def test_cinematic_prompt_requires_visual_description(self):
+        with self.assertRaises(ValueError):
+            build_cinematic_shot_prompt({})
 
     def test_status_is_safe_when_comfyui_is_not_running(self):
         with patch("frameforge.movie_engine.ComfyUIClient.status", side_effect=ComfyUIError("offline")):
