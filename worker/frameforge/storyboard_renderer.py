@@ -337,7 +337,7 @@ def make_epic_character(character, x, y, depth, scale=1.0):
         bpy.context.object.data.materials.append(trim)
         bond(cid + ' bow grip', p(0.69, 0.68, 0.05), p(0.69, 1.88, 0.05), 0.035 * scale, hair)
     if 'quiver' in props_text:
-        cylinder(cid + ' quiver', p(-0.43, 1.63, -0.12), 0.14 * scale, 0.82 * scale, hair)
+        bond(cid + ' quiver', p(-0.43, 1.20, -0.12), p(-0.43, 2.03, -0.12), 0.14 * scale, hair)
         for arrow in range(3):
             bond(cid + ' arrow', p(-0.49 + arrow * 0.06, 1.91, -0.10), p(-0.49 + arrow * 0.06, 2.45, -0.10), 0.018 * scale, trim)
     if cid == 'hanuman':
@@ -364,7 +364,7 @@ def build_epic_scene(item, story_bible):
     cube('Forest floor', (0, -4.25, -0.7), (18, 1.2, 0.25), ground, 0.12)
     for index, tree_x in enumerate((-7.1, -5.5, -3.9, 7.2, 8.0)):
         tree_y = -0.6 + (index % 2) * 0.65
-        cylinder('Forest tree trunk ' + str(index), (tree_x, tree_y, -0.38), 0.18, 5.4, bark)
+        bond('Forest tree trunk ' + str(index), (tree_x, tree_y - 1.2, -0.38), (tree_x, tree_y + 2.7, -0.38), 0.18, bark)
         for canopy_y in (tree_y + 1.75, tree_y + 2.5):
             epic_ellipsoid('Forest canopy cluster', (tree_x, canopy_y, -0.32), (0.9, 1.05, 0.44), leaf)
     if portrait:
