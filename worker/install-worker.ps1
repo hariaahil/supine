@@ -104,6 +104,9 @@ try {
     }
     Write-Host "Production commit: $CommitSha"
 
+    Write-Step "Download worker source into a temporary staging folder"
+    New-Item -ItemType Directory -Path $StageWorker -Force | Out-Null
+
     # Use the GitHub Contents API instead of the Git Trees API. This avoids
     # inconsistent 404 responses from the tree endpoint on some Windows networks.
     function Add-GitHubDirectoryFiles {
@@ -128,7 +131,7 @@ try {
                 if (-not ([string]$item.path).StartsWith("worker/")) {
                     throw "GitHub returned a path outside worker/: $($item.path)"
                 }
-                $Results.Add($item)
+                [void]$Results.Add($item)
             }
         }
     }
