@@ -656,6 +656,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         stage?: string;
         progress?: number;
         detail?: string;
+        created?: number;
+        updated?: number;
+        checkpoints?: WorkerCheckpoint[];
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "Local Automatic Production could not start (HTTP " + response.status + ").");
@@ -671,6 +674,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
         productionMode: "local",
+        checkpoints: data.checkpoints ?? [],
+        createdAtEpoch: data.created,
+        updatedAtEpoch: data.updated,
       };
       setJobs((current) => [localJob, ...current.filter((item) => item.id !== localProjectId)]);
       setSelectedJobId(localProjectId);
@@ -680,6 +686,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         status: data.status ?? "queued",
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
+        checkpoints: data.checkpoints ?? [],
+        created: data.created,
+        updated: data.updated,
       });
       setTopic("");
       setWorkerMessage(selectedStoryBibleId
@@ -720,6 +729,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         stage?: string;
         progress?: number;
         detail?: string;
+        created?: number;
+        updated?: number;
+        checkpoints?: WorkerCheckpoint[];
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "The local production could not be retried.");
@@ -733,6 +745,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         progress: data.progress ?? 0,
         error: null,
         videoReady: false,
+        checkpoints: data.checkpoints ?? [],
+        createdAtEpoch: data.created,
+        updatedAtEpoch: data.updated,
       }, ...current.filter((item) => item.id !== nextId)]);
       setSelectedJobId(nextId);
       setLocalRenderJob({
@@ -741,6 +756,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         status: data.status ?? "queued",
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
+        checkpoints: data.checkpoints ?? [],
+        created: data.created,
+        updated: data.updated,
       });
       setWorkerMessage("Retry queued. The saved research and storyboard will be reused when available.");
     } catch (reason) {
@@ -825,6 +843,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         stage?: string;
         progress?: number;
         detail?: string;
+        created?: number;
+        updated?: number;
+        checkpoints?: WorkerCheckpoint[];
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? `Local worker rejected the render request (HTTP ${response.status}).`);
@@ -835,6 +856,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         status: data.status ?? "queued",
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
+        checkpoints: data.checkpoints ?? [],
+        created: data.created,
+        updated: data.updated,
       });
       setWorkerMessage("Render queued on your PC. Keep the worker running until the MP4 is validated.");
     } catch (reason) {
@@ -870,6 +894,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             stage: data.stage ?? item.stage,
             progress: data.progress ?? item.progress,
             error: data.error,
+            checkpoints: data.checkpoints ?? item.checkpoints,
+            createdAtEpoch: item.createdAtEpoch ?? data.created,
+            updatedAtEpoch: data.updated ?? item.updatedAtEpoch,
             researchNotes: plan?.research_notes ?? item.researchNotes,
             script: plan ? {
               title: plan.title,
@@ -888,8 +915,12 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           stage: data.stage ?? current.stage,
           progress: data.progress ?? current.progress,
           error: data.error,
+          checkpoints: data.checkpoints ?? current.checkpoints,
+          created: current.created ?? data.created,
+          updated: data.updated ?? current.updated,
         } : current);
-        setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
+        const runningCheckpoint = [...(data.checkpoints ?? [])].reverse().find((checkpoint) => checkpoint.status === "running");
+        setWorkerMessage(runningCheckpoint?.detail ?? `Local production: ${data.stage ?? status} · ${data.progress ?? 0}%`);
         if (status === "completed" && !videoFetchStarted.current) {
           videoFetchStarted.current = true;
           try {
@@ -1110,6 +1141,12 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             </div>
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
           </form>
+          {localRenderJob && jobs.find((item) => item.id === localRenderJob.cloudJobId) && (
+            <ProductionProgressPanel
+              job={jobs.find((item) => item.id === localRenderJob.cloudJobId)!}
+              nowMs={progressClock}
+            />
+          )}
 </>}
           {activeSection === "projects" && <>
 <div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved productions</h2></div><span className="muted-link">{jobs.length} projects</span></div>
@@ -1123,6 +1160,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           </div>
 
           {selectedJob && <section className="create-card" id="plan-preview">
+            {selectedJob.productionMode === "local" && <ProductionProgressPanel job={selectedJob} nowMs={progressClock} />}
             <div className="eyebrow">PRODUCTION PLAN · {selectedJob.progress ?? (selectedJob.status === "ready_for_render" ? 100 : 0)}%</div>
             <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
             {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
