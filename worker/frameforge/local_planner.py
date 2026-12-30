@@ -171,6 +171,7 @@ def _revise_scene_narration(
     maximum_words: int,
     current_word_count: int,
     source_text: str,
+    production_mode: str = "educational",
 ) -> list[dict[str, Any]]:
     """Revise spoken lines only, retaining the researched scene and visual plan."""
     scene_brief = [
@@ -209,6 +210,29 @@ Task:
 - Preserve the existing scene count and scene order. Do not change visual descriptions or the visual plan.
 - Each narration string must be non-empty and no longer than 2,000 characters.
 - Return valid JSON only, with exactly this shape: {{"scene_narration":["first scene narration","second scene narration"]}}.
+"""
+    if production_mode == "narrative":
+        prompt = f"""Revise narration for this continuous narrative film sequence.
+
+Title: {title}
+Target duration: {duration_label}
+Current spoken word count: {current_word_count}
+Required spoken word count: {minimum_words}–{maximum_words}
+Target spoken word count: about {target_words}
+
+Existing scenes, in fixed chronological order:
+{json.dumps(scene_brief, ensure_ascii=False)}
+
+Research excerpts and URLs:
+{source_text}
+
+Task:
+- Revise spoken narration only, preserving every established event, relationship and chronological transition.
+- Return exactly {len(storyboard)} narration strings in the same scene order.
+- Use cinematic, natural storytelling language. Do not add unsourced canonical events, scripture quotations or dialogue quotations.
+- Do not change scene count, scene order, character IDs, visual descriptions, or story continuity state.
+- Keep the total within {minimum_words}–{maximum_words} words and each narration line under 2,000 characters.
+- Return valid JSON only: {{"scene_narration":["first scene narration","second scene narration"]}}.
 """
     raw = _ollama_chat([
         {
@@ -418,6 +442,7 @@ Director requirements:
             maximum_words=maximum_words,
             current_word_count=word_count,
             source_text=source_text,
+            production_mode=production_mode,
         )
         narration = " ".join(scene["narration"] for scene in storyboard).strip()
         word_count = _word_count(narration)
