@@ -5,7 +5,7 @@ import { requireNeonUser } from "@/lib/neon-jwt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 90;
 
 const PROVIDER = "groq";
 const MODEL = "openai/gpt-oss-20b";
@@ -355,6 +355,9 @@ export async function POST(request: Request) {
         !factCheck || typeof factCheck !== "object") {
       throw new Error("The planning response did not include a complete script, storyboard and visual plan.");
     }
+
+    const usageInput = research.inputTokens + planning.inputTokens;
+    const usageOutput = research.outputTokens + planning.outputTokens;
 
     const saved = await pool.query(
       `UPDATE frameforge.cloud_production_jobs
