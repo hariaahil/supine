@@ -1,0 +1,1158 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
+
+type StudioSection = "overview" | "create" | "projects" | "pipeline" | "pc-tools";
+const STUDIO_SECTION_TITLES: Record<StudioSection, string> = {
+  overview: "Overview", create: "New production", projects: "Projects",
+  pipeline: "Production pipeline", "pc-tools": "PC & tools",
+};
+type Scene = {
+  scene: number;
+  duration_seconds: number;
+  narration: string;
+  visual_description: string;
+  camera: string;
+  motion: string;
+  transition: string;
+};
+
+type VisualPlanItem = {
+  scene: number;
+  method: string;
+  assets: string[];
+  accuracy_checks: string[];
+};
+
+type FactCheck = {
+  verified_claims?: Array<{ claim: string; source_urls?: string[]; evidence_quote?: string; caveat?: string }>;
+  open_questions?: string[];
+};
+
+type Script = {
+  title?: string;
+  narration?: string;
+  factCheck?: FactCheck;
+};
+
+type Job = {
+  id: string;
+  topic: string;
+  format: string;
+  duration: string;
+  status: "queued" | "running" | "ready_for_render" | "failed";
+  createdAt: string;
+  researchNotes?: string | null;
+  script?: Script | null;
+  storyboard?: Scene[] | null;
+  visualPlan?: VisualPlanItem[] | null;
+  stage?: string | null;
+  progress?: number | null;
+  error?: string | null;
+  videoReady?: boolean;
+  productionMode?: "local" | "hosted-plan";
+};
+
+type ProductionProject = {
+  projectId: string;
+  title: string;
+  topic: string;
+  aspectRatio: string;
+  duration: string;
+  createdAt: string;
+  jobId: string | null;
+  status: Job["status"] | null;
+  stage: string | null;
+  progress: number | null;
+  researchNotes?: string | null;
+  script?: Script | null;
+  storyboard?: Scene[] | null;
+  visualPlan?: VisualPlanItem[] | null;
+  error?: string | null;
+};
+
+type LocalWorkerTools = Record<string, { available: boolean; version?: string | null }>;
+
+type LocalRenderJob = {
+  id: string;
+  cloudJobId: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+};
+
+type LocalPlanPayload = {
+  title?: string;
+  narration?: string;
+  fact_check?: FactCheck;
+  storyboard?: Scene[];
+  visual_plan?: VisualPlanItem[];
+  research_notes?: string;
+};
+
+type StoredWorkerJob = {
+  id: string;
+  title: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+  created: number;
+  payload: {
+    auto_plan?: boolean;
+    topic?: string;
+    aspect_ratio?: string;
+    duration_label?: string;
+    narration?: string;
+    storyboard?: Scene[];
+    visual_plan?: VisualPlanItem[];
+    research_notes?: string;
+    plan?: LocalPlanPayload;
+  };
+  video_available?: boolean;
+};
+
+type LocalWorkerJobResponse = {
+  status?: LocalRenderJob["status"];
+  stage?: string;
+  progress?: number;
+  error?: string | null;
+  detail?: string;
+  payload?: { plan?: LocalPlanPayload };
+};
+
+const statusLabel: Record<Job["status"], string> = {
+  queued: "Queued",
+  running: "Researching",
+  ready_for_render: "Planning ready",
+  failed: "Failed",
+};
+
+async function fetchLocalWorker(url: string, init: RequestInit = {}) {
+  const parsedUrl = validateWorkerRequestUrl(url);
+  const requestInit = {
+    ...init,
+    redirect: "error",
+  } as RequestInit & { targetAddressSpace?: "loopback" };
+  if (parsedUrl.protocol === "http:") {
+    requestInit.targetAddressSpace = "loopback";
+  }
+  return fetch(new Request(parsedUrl.href, requestInit));
+}
+
+function mapProject(project: ProductionProject): Job {
+  return {
+    id: project.jobId ?? project.projectId,
+    topic: project.title,
+    format: `${project.aspectRatio} · Free Cloud plan`,
+    duration: project.duration,
+    status: project.status ?? "queued",
+    createdAt: new Date(project.createdAt).toLocaleDateString(),
+    researchNotes: project.researchNotes,
+    script: project.script,
+    storyboard: project.storyboard,
+    visualPlan: project.visualPlan,
+    stage: project.stage,
+    progress: project.progress,
+    error: project.error,
+  };
+}
+
+export default function StudioDashboard({ section }: { section: StudioSection }) {
+  const activeSection = section;
+  const [topic, setTopic] = useState("");
+  const [format, setFormat] = useState("16:9 · YouTube");
+  const [duration, setDuration] = useState("3–5 minutes");
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [notice, setNotice] = useState("Connect your PC to start Local Automatic Production with open-source software, then receive a validated MP4.");
+  const [busy, setBusy] = useState(false);
+  const [localAutoBusy, setLocalAutoBusy] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [workerUrl, setWorkerUrl] = useState(DEFAULT_REMOTE_WORKER_URL);
+  const [workerToken, setWorkerToken] = useState("");
+  const [credentialSaved, setCredentialSaved] = useState(false);
+  const [credentialFingerprint, setCredentialFingerprint] = useState<string | null>(null);
+  const [forgetBusy, setForgetBusy] = useState(false);
+  const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
+  const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
+  const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
+  const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoJobId, setVideoJobId] = useState<string | null>(null);
+  const videoFetchStarted = useRef(false);
+
+  const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
+  const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+
+
+  useEffect(() => {
+    let active = true;
+    async function loadProjects() {
+      try {
+        const sessionResponse = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
+        if (!sessionResponse.ok) return;
+        const sessionData = await sessionResponse.json() as { user?: unknown } | null;
+        if (!sessionData?.user) {
+          if (active) {
+            setJobs([]);
+            setCredentialSaved(false);
+            setCredentialFingerprint(null);
+            setWorkerToken("");
+            setWorkerTools(null);
+            setWorkerStatus("disconnected");
+          }
+          return;
+        }
+        const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        if (!tokenResponse.ok) return;
+        const tokenData = await tokenResponse.json() as { token?: string };
+        if (!tokenData.token) return;
+        const response = await fetch("/api/production", {
+          headers: { Authorization: `Bearer ${tokenData.token}` },
+          cache: "no-store",
+        });
+        if (response.ok) {
+          const data = await response.json() as { projects?: ProductionProject[] };
+          if (active) setJobs((data.projects ?? []).map(mapProject));
+        }
+
+        // Credentials are returned only to this authenticated account and stay in memory.
+        const credentialResponse = await fetch("/api/local-worker/credential", {
+          headers: { Authorization: `Bearer ${tokenData.token}` },
+          cache: "no-store",
+        });
+        if (credentialResponse.ok) {
+          const credentialData = await credentialResponse.json() as {
+            credential?: {
+              workerUrl?: string;
+              workerToken?: string;
+              deviceLabel?: string;
+              tokenFingerprint?: string;
+            } | null;
+          };
+          const saved = credentialData.credential;
+          if (active && saved?.workerToken) {
+            setCredentialSaved(true);
+            setCredentialFingerprint(saved.tokenFingerprint ?? null);
+            setWorkerToken(saved.workerToken);
+            setWorkerUrl(saved.workerUrl ?? DEFAULT_LOCAL_WORKER_URL);
+            await connectLocalWorker(saved.workerToken, saved.workerUrl ?? DEFAULT_LOCAL_WORKER_URL, false);
+          }
+        }
+      } catch {
+        if (active) setNotice("Could not load cloud projects. Refresh the page to retry.");
+      } finally {
+        if (active) setLoadingProjects(false);
+      }
+    }
+    const handleAuthChanged = () => { void loadProjects(); };
+    window.addEventListener("frameforge:auth-changed", handleAuthChanged);
+    void loadProjects();
+    return () => {
+      active = false;
+      window.removeEventListener("frameforge:auth-changed", handleAuthChanged);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    let active = true;
+    async function refreshProgress() {
+      try {
+        const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        if (!tokenResponse.ok) return;
+        const tokenData = await tokenResponse.json() as { token?: string };
+        if (!tokenData.token) return;
+        const response = await fetch("/api/production", {
+          headers: { Authorization: `Bearer ${tokenData.token}` },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await response.json() as { projects?: ProductionProject[] };
+        if (!active) return;
+        const projects = (data.projects ?? []).map(mapProject);
+        setJobs(projects);
+        const running = projects.find((job) => job.status === "running");
+        if (running) {
+          const source = data.projects?.find((project) => (project.jobId ?? project.projectId) === running.id);
+          setNotice(`Free Cloud stage: ${source?.stage ?? "working"} · ${source?.progress ?? 0}%`);
+        }
+      } catch {
+        // Keep the active production request running; the final response reports its result.
+      }
+    }
+    const timer = window.setInterval(() => { void refreshProgress(); }, 2500);
+    void refreshProgress();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [busy]);
+
+  async function connectLocalWorker(
+    tokenOverride?: string,
+    urlOverride?: string,
+    persistCredential = true,
+  ) {
+    let baseUrl: string;
+    const token = (tokenOverride ?? workerToken).trim();
+    try {
+      baseUrl = normalizeWorkerBaseUrl(urlOverride ?? workerUrl);
+    } catch (reason) {
+      setWorkerStatus("error");
+      setWorkerMessage(reason instanceof Error ? reason.message : "The worker URL is not allowed.");
+      return;
+    }
+    if (!baseUrl || !token) {
+      setWorkerStatus("error");
+      setWorkerMessage("Paste the worker token once to pair this PC with your FrameForge account.");
+      return;
+    }
+    setWorkerStatus("connecting");
+    setWorkerMessage("Checking your PC and its production tools…");
+    try {
+      const health = await fetchLocalWorker(baseUrl + "/health", { cache: "no-store" });
+      if (!health.ok) throw new Error("Local worker health check returned HTTP " + health.status + ".");
+      const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+      });
+      const toolsData = await toolsResponse.json() as { tools?: LocalWorkerTools; detail?: string };
+      if (!toolsResponse.ok || !toolsData.tools) {
+        throw new Error(toolsData.detail ?? "Worker authentication failed. Check the token.");
+      }
+
+      setWorkerUrl(baseUrl);
+      setWorkerToken(token);
+      setWorkerTools(toolsData.tools);
+      setWorkerStatus("connected");
+
+      try {
+        const jobsResponse = await fetchLocalWorker(baseUrl + "/jobs", {
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        });
+        const jobsData = await jobsResponse.json() as { jobs?: StoredWorkerJob[]; detail?: string };
+        if (jobsResponse.ok && Array.isArray(jobsData.jobs)) {
+          const restored = jobsData.jobs.map(mapLocalWorkerJob);
+          setJobs((current) => {
+            const byId = new Map(current.map((item) => [item.id, item]));
+            for (const item of restored) byId.set(item.id, item);
+            return Array.from(byId.values()).sort((a, b) => {
+              const aDate = Date.parse(a.createdAt) || 0;
+              const bDate = Date.parse(b.createdAt) || 0;
+              return bDate - aDate;
+            });
+          });
+        }
+      } catch {
+        // Worker connection remains valid even if local history could not be loaded.
+      }
+
+      if (persistCredential) {
+        try {
+          const authTokenResponse = await fetch("/api/auth/token", {
+            credentials: "include",
+            cache: "no-store",
+          });
+          const authTokenData = await authTokenResponse.json() as { token?: string };
+          if (!authTokenResponse.ok || !authTokenData.token) {
+            throw new Error("Sign in to save this PC to your FrameForge account.");
+          }
+          const saveResponse = await fetch("/api/local-worker/credential", {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + authTokenData.token,
+            },
+            body: JSON.stringify({
+              workerUrl: baseUrl,
+              workerToken: token,
+              deviceLabel: "My PC",
+            }),
+            cache: "no-store",
+          });
+          const saveData = await saveResponse.json() as {
+            saved?: boolean;
+            credential?: { tokenFingerprint?: string };
+            error?: string;
+          };
+          if (!saveResponse.ok || !saveData.saved) {
+            throw new Error(saveData.error ?? "The PC credential could not be saved to your account.");
+          }
+          setCredentialSaved(true);
+          setCredentialFingerprint(saveData.credential?.tokenFingerprint ?? null);
+          setWorkerMessage("PC connected and securely saved to your FrameForge account. It will reconnect automatically next time you sign in with this PC online.");
+        } catch (reason) {
+          setCredentialSaved(false);
+          setWorkerMessage(
+            "PC connected for this session, but account saving failed: " +
+            (reason instanceof Error ? reason.message : "unknown error") +
+            ". Sign in and pair again to enable automatic reconnection.",
+          );
+        }
+      } else {
+        setWorkerMessage("Saved PC reconnected. Local job history has been restored.");
+      }
+    } catch (reason) {
+      setWorkerTools(null);
+      setWorkerStatus("error");
+      setWorkerMessage(reason instanceof Error
+        ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
+        : "Could not connect to your local worker.");
+    }
+  }
+
+  async function forgetSavedWorker() {
+    setForgetBusy(true);
+    try {
+      const authTokenResponse = await fetch("/api/auth/token", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const authTokenData = await authTokenResponse.json() as { token?: string };
+      if (!authTokenResponse.ok || !authTokenData.token) {
+        throw new Error("Sign in to remove the saved PC from your account.");
+      }
+      const response = await fetch("/api/local-worker/credential", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authTokenData.token },
+        cache: "no-store",
+      });
+      const data = await response.json() as { deleted?: boolean; error?: string };
+      if (!response.ok || !data.deleted) {
+        throw new Error(data.error ?? "The saved PC credential could not be removed.");
+      }
+      setCredentialSaved(false);
+      setCredentialFingerprint(null);
+      setWorkerToken("");
+      setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
+      setWorkerTools(null);
+      setWorkerStatus("disconnected");
+      setWorkerMessage("Saved PC credential removed from your FrameForge account.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not remove the saved PC.");
+    } finally {
+      setForgetBusy(false);
+    }
+  }
+
+  async function startLocalAutomaticProduction() {
+    if (!topic.trim() || localAutoBusy) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect your PC before starting Local Automatic Production.");
+      return;
+    }
+    if (!workerTools?.ollama?.available) {
+      setWorkerMessage("Ollama is not detected. Install Ollama, pull qwen2.5:7b, and reconnect the worker.");
+      return;
+    }
+    setLocalAutoBusy(true);
+    setWorkerMessage("Starting local source research and Ollama planning…");
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    setVideoJobId(null);
+    videoFetchStarted.current = false;
+    try {
+      const aspectRatio = format.startsWith("9:16") ? "9:16" : format.startsWith("1:1") ? "1:1" : "16:9";
+      const response = await fetchLocalWorker(workerUrl.replace(/\/+$/, "") + "/productions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + workerToken.trim(),
+        },
+        body: JSON.stringify({
+          topic: topic.trim(),
+          aspect_ratio: aspectRatio,
+          duration_label: duration,
+        }),
+      });
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? "Local Automatic Production could not start (HTTP " + response.status + ").");
+      }
+      const localProjectId = "local:" + data.id;
+      const localJob: Job = {
+        id: localProjectId,
+        topic: topic.trim(),
+        format: aspectRatio + " · Local open-source production",
+        duration,
+        status: "running",
+        createdAt: "Just now",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+        productionMode: "local",
+      };
+      setJobs((current) => [localJob, ...current.filter((item) => item.id !== localProjectId)]);
+      setSelectedJobId(localProjectId);
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: localProjectId,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setTopic("");
+      setWorkerMessage("Local production queued. Research, scripting, Blender, narration and MP4 assembly will run on your PC.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not start local automatic production.");
+    } finally {
+      setLocalAutoBusy(false);
+    }
+  }
+
+  async function retryFailedLocalProduction() {
+    if (!selectedJob || !selectedJob.id.startsWith("local:")) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Reconnect your local worker before retrying this production.");
+      return;
+    }
+    const previousWorkerJobId = selectedJob.id.slice("local:".length);
+    setLocalAutoBusy(true);
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    setVideoJobId(null);
+    videoFetchStarted.current = false;
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(previousWorkerJobId) + "/retry",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+        },
+      );
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? "The local production could not be retried.");
+      }
+      const nextId = "local:" + data.id;
+      setJobs((current) => [{
+        ...selectedJob,
+        id: nextId,
+        status: "running",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+        error: null,
+        videoReady: false,
+      }, ...current.filter((item) => item.id !== nextId)]);
+      setSelectedJobId(nextId);
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: nextId,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setWorkerMessage("Retry queued. The saved research and storyboard will be reused when available.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not retry the local production.");
+    } finally {
+      setLocalAutoBusy(false);
+    }
+  }
+
+  async function loadExistingLocalVideo() {
+    if (!selectedJob || !selectedJob.id.startsWith("local:") || !selectedJob.videoReady) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Reconnect your local worker before opening this saved MP4.");
+      return;
+    }
+    const workerJobId = selectedJob.id.slice("local:".length);
+    setWorkerMessage("Loading the saved MP4 from your PC…");
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(workerJobId) + "/video",
+        {
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) throw new Error("The saved MP4 is not available from the local worker.");
+      const blob = await response.blob();
+      if (!blob.size || !blob.type.includes("video")) throw new Error("The worker returned an invalid or empty video file.");
+      setVideoUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous);
+        return URL.createObjectURL(blob);
+      });
+      setVideoJobId(selectedJob.id);
+      setWorkerMessage("Saved MP4 loaded from your PC.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not load the saved MP4.");
+    }
+  }
+
+  async function renderSelectedJob() {
+    if (!selectedJob) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect the local worker before starting an MP4 render.");
+      return;
+    }
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    setVideoJobId(null);
+    videoFetchStarted.current = false;
+    setLocalRenderJob({
+      id: "",
+      cloudJobId: selectedJob.id,
+      status: "queued",
+      stage: "submitting",
+      progress: 0,
+    });
+    setWorkerMessage("Submitting the saved storyboard to your local Blender / Piper / FFmpeg worker…");
+    try {
+      const aspectRatio = selectedJob.format.startsWith("9:16")
+        ? "9:16"
+        : selectedJob.format.startsWith("1:1") ? "1:1" : "16:9";
+      const response = await fetchLocalWorker(`${workerUrl.replace(/\/+$/, "")}/jobs`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${workerToken.trim()}`,
+        },
+        body: JSON.stringify({
+          title: selectedJob.script?.title ?? selectedJob.topic,
+          narration: selectedJob.script?.narration ?? "",
+          aspect_ratio: aspectRatio,
+          storyboard: selectedJob.storyboard ?? [],
+          visual_plan: selectedJob.visualPlan ?? [],
+          duration_label: selectedJob.duration,
+        }),
+      });
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? `Local worker rejected the render request (HTTP ${response.status}).`);
+      }
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: selectedJob.id,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setWorkerMessage("Render queued on your PC. Keep the worker running until the MP4 is validated.");
+    } catch (reason) {
+      setLocalRenderJob(null);
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not start the local render.");
+    }
+  }
+
+  const localRenderJobId = localRenderJob?.id;
+
+  useEffect(() => {
+    if (!localRenderJobId || !workerToken.trim()) return;
+    const jobId = localRenderJobId;
+    let active = true;
+    async function pollLocalRender() {
+      try {
+        const baseUrl = workerUrl.replace(/\/+$/, "");
+        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(jobId)}`, {
+          headers: { Authorization: `Bearer ${workerToken.trim()}` },
+          cache: "no-store",
+        });
+        const data = await response.json() as LocalWorkerJobResponse;
+        if (!response.ok) throw new Error(data.error ?? data.detail ?? `Worker returned HTTP ${response.status}.`);
+        if (!active) return;
+        const status = data.status ?? "running";
+        const plan = data.payload?.plan;
+        const localProjectId = localRenderJob?.cloudJobId;
+        if (localProjectId?.startsWith("local:")) {
+          setJobs((current) => current.map((item) => item.id === localProjectId ? {
+            ...item,
+            topic: plan?.title ?? item.topic,
+            status: status === "failed" ? "failed" : status === "completed" ? "ready_for_render" : "running",
+            stage: data.stage ?? item.stage,
+            progress: data.progress ?? item.progress,
+            error: data.error,
+            researchNotes: plan?.research_notes ?? item.researchNotes,
+            script: plan ? {
+              title: plan.title,
+              narration: plan.narration,
+              factCheck: plan.fact_check,
+            } : item.script,
+            storyboard: plan?.storyboard ?? item.storyboard,
+            visualPlan: plan?.visual_plan ?? item.visualPlan,
+            videoReady: status === "completed",
+          } : item));
+        }
+        if (videoFetchStarted.current) return;
+        setLocalRenderJob((current) => current && current.id === jobId ? {
+          ...current,
+          status,
+          stage: data.stage ?? current.stage,
+          progress: data.progress ?? current.progress,
+          error: data.error,
+        } : current);
+        setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
+        if (status === "completed" && !videoFetchStarted.current) {
+          videoFetchStarted.current = true;
+          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(jobId)}/video`, {
+            headers: { Authorization: `Bearer ${workerToken.trim()}` },
+            cache: "no-store",
+          });
+          if (!videoResponse.ok) throw new Error("The worker reported completion but the MP4 download failed.");
+          const blob = await videoResponse.blob();
+          if (!blob.size || !blob.type.includes("video")) throw new Error("The worker returned an invalid or empty video file.");
+          if (!active) return;
+          setVideoUrl(URL.createObjectURL(blob));
+          setVideoJobId(localRenderJob?.cloudJobId ?? null);
+          setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
+          window.clearInterval(timer);
+        }
+        if (status === "failed") {
+          videoFetchStarted.current = true;
+          setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
+          window.clearInterval(timer);
+        }
+      } catch (reason) {
+        if (!active) return;
+        videoFetchStarted.current = false;
+        setWorkerMessage(reason instanceof Error ? reason.message : "Could not read local render status.");
+      }
+    }
+    const timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
+    void pollLocalRender();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [localRenderJobId, localRenderJob?.cloudJobId, workerUrl, workerToken]);
+
+  useEffect(() => () => {
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+  }, [videoUrl]);
+
+  async function createJob(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!topic.trim() || busy) return;
+    setBusy(true);
+    setNotice("Starting Free Cloud research and production planning…");
+    try {
+      const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+      const tokenData = await tokenResponse.json() as { token?: string; error?: string };
+      if (!tokenResponse.ok || !tokenData.token) {
+        throw new Error(tokenData.error ?? "Sign in to start a Free Cloud production.");
+      }
+
+      const aspectRatio = format.startsWith("9:16") ? "9:16" : format.startsWith("1:1") ? "1:1" : "16:9";
+      const response = await fetch("/api/production", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${tokenData.token}`,
+        },
+        body: JSON.stringify({
+          topic: topic.trim(),
+          aspectRatio,
+          duration,
+          requestKey: crypto.randomUUID(),
+        }),
+      });
+      const data = await response.json() as {
+        error?: string;
+        job?: {
+          id: string;
+          status: Job["status"];
+          updatedAt?: string;
+          researchNotes?: string | null;
+          script?: Script | null;
+          storyboard?: Scene[] | null;
+          visualPlan?: VisualPlanItem[] | null;
+          stage?: string | null;
+          progress?: number | null;
+          error?: string | null;
+        };
+        projectId?: string;
+        note?: string;
+      };
+      if (!response.ok || !data.job) {
+        throw new Error(data.error ?? "Free Cloud production could not be started.");
+      }
+
+      const job: Job = {
+        id: data.job.id,
+        topic: topic.trim(),
+        format: `${aspectRatio} · Free Cloud plan`,
+        duration,
+        status: data.job.status,
+        createdAt: "Just now",
+        researchNotes: data.job.researchNotes,
+        script: data.job.script,
+        storyboard: data.job.storyboard,
+        visualPlan: data.job.visualPlan,
+        stage: data.job.stage,
+        progress: data.job.progress,
+        error: data.job.error,
+      };
+      setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)]);
+      setSelectedJobId(job.id);
+      setTopic("");
+      setNotice(data.note ?? "Research, script, storyboard and visual plan are ready. MP4 rendering is not part of this cloud planning step.");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Free Cloud production failed. Please try again.");
+      try {
+        const refreshTokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        if (refreshTokenResponse.ok) {
+          const refreshTokenData = await refreshTokenResponse.json() as { token?: string };
+          if (refreshTokenData.token) {
+            const projectsResponse = await fetch("/api/production", {
+              headers: { Authorization: `Bearer ${refreshTokenData.token}` },
+              cache: "no-store",
+            });
+            if (projectsResponse.ok) {
+              const projectsData = await projectsResponse.json() as { projects?: ProductionProject[] };
+              const refreshedJobs = (projectsData.projects ?? []).map(mapProject);
+              setJobs(refreshedJobs);
+              const latestFailedJob = refreshedJobs.find((job) => job.status === "failed");
+              if (latestFailedJob) setSelectedJobId(latestFailedJob.id);
+            }
+          }
+        }
+      } catch {
+        // Preserve the original provider error if the refresh also fails.
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <a className="brand" href="/">
+          <div className="brand-mark">F</div><div><strong>FRAMEFORGE</strong><span>CREATOR STUDIO</span></div>
+        </a>
+        <div className="workspace-label">WORKSPACE</div>
+        <nav className="sidebar-nav" aria-label="Workspace navigation">
+          <a className={`nav-item ${activeSection === "overview" ? "active" : ""}`} aria-current={activeSection === "overview" ? "page" : undefined} href="/"><span>◫</span> Overview</a>
+          <div className="nav-group-label">PRODUCTION</div>
+          <a className={`nav-item ${activeSection === "create" ? "active" : ""}` aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</a>
+          <a className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="/projects"><span>▤</span> Projects</a>
+          <a className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="/pipeline"><span>⌘</span> Production pipeline</a>
+          <div className="nav-group-label">SYSTEM</div>
+          <a className={`nav-item ${activeSection === "pc-tools" ? "active" : ""}`} aria-current={activeSection === "pc-tools" ? "page" : undefined} href="/settings/connections"><span>⌁</span> PC &amp; tools</a>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className={`local-card ${workerStatus === "connected" ? "local-card-connected" : ""}`}><span className="pulse"></span><div><b>{workerStatus === "connected" ? "PC connected" : "Free Cloud + Local"}</b><small>{workerStatus === "connected" ? "Local rendering is ready" : "Free hosted research · local rendering"}</small></div></div>
+          <div className="profile"><div className="avatar">F</div><div><b>Production workspace</b><small>Projects &amp; studio tools</small></div><span className="dots">•••</span></div>
+        </div>
+      </aside>
+
+      <section className="main">
+        <header className="topbar">
+          <div className="crumb">Workspace <span>/</span> {STUDIO_SECTION_TITLES[activeSection]}</div>
+          <div className="top-actions"><AccountPanel /><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div>
+        </header>
+        <div className={`content content-${activeSection}`}>
+          {activeSection === "overview" && <>
+            <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">Research, script, storyboard, animate and render with open-source tools running on your PC. Finish with a validated MP4.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
+            <div className="stats">
+            <div className="stat"><span>PROJECTS</span><b>{jobs.length.toString().padStart(2, "0")}</b><small>{loadingProjects ? "Loading saved projects…" : "Persisted in your workspace"}</small></div>
+            <div className="stat"><span>ACTIVE PLANNING</span><b>{activeCount.toString().padStart(2, "0")}</b><small>Research or planning in progress</small></div>
+            <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Ollama + Blender + Piper + FFmpeg</small></div>
+          </div>
+            <div className="overview-shortcuts">
+              <a className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></a>
+              <a className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></a>
+              <a className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></a>
+            </div>
+            <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
+          </>}
+          {activeSection === "create" && <>
+<div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
+          <form className="create-card" onSubmit={createJob}>
+            <label htmlFor="topic">What should we explain?</label>
+            <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
+            <div className="form-bottom">
+              <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
+              <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
+              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available || localRenderJob?.status === "queued" || localRenderJob?.status === "running"}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
+              <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
+            </div>
+            <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
+          </form>
+</>}
+          {activeSection === "projects" && <>
+<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
+          <div className="project-list">
+            {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No cloud projects yet. Start a Free Cloud production above."}</span></div>}
+            {jobs.map((job) => {
+              const label = job.videoReady ? "Video ready" : statusLabel[job.status];
+              const statusClass = job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
+              return <article className="project" key={job.id}><div className="project-thumb"><div className="thumb-ring"></div><span>AI</span></div><div className="project-info"><b>{job.topic}</b><small>{job.format} <span>·</span> {job.duration}</small></div><div className={"job-status " + statusClass}><i></i>{label}</div><div className="project-date">{job.createdAt}</div><button className="more" type="button" onClick={() => setSelectedJobId(selectedJobId === job.id ? null : job.id)}>{selectedJobId === job.id ? "Close" : "View plan"}</button></article>;
+            })}
+          </div>
+
+          {selectedJob && <section className="create-card" id="plan-preview">
+            <div className="eyebrow">PRODUCTION PLAN · {selectedJob.progress ?? (selectedJob.status === "ready_for_render" ? 100 : 0)}%</div>
+            <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
+            {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
+            <div className="pipeline-step" style={{ margin: "16px 0" }}>
+              <b>{selectedJob.videoReady ? "Validated MP4 generated" : "Render this plan to MP4 on your PC"}</b>
+              <small>{selectedJob.productionMode === "local" ? "This production was researched and planned with local Ollama, then rendered on your PC." : "Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams."}</small>
+              {selectedJob.videoReady && videoJobId !== selectedJob.id && <button className="primary" type="button" onClick={() => void loadExistingLocalVideo()} disabled={workerStatus !== "connected"}>Open saved MP4 <span>→</span></button>}
+              {selectedJob.status === "failed" && selectedJob.productionMode === "local" && <button className="primary" type="button" onClick={() => void retryFailedLocalProduction()} disabled={workerStatus !== "connected" || localAutoBusy}>Retry local production <span>→</span></button>}
+              {!selectedJob.videoReady && selectedJob.status !== "failed" && <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
+                {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "running" ? "Rendering on your PC…" : "Create MP4 on this PC"} <span>→</span>
+              </button>}
+              {localRenderJob?.cloudJobId === selectedJob.id && <p>Local job: {localRenderJob.stage} · {localRenderJob.progress}% · {localRenderJob.status}</p>}
+              {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.error && <p className="notice">{localRenderJob.error}</p>}
+              {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "failed" && <p className="notice">This render failed. Fix the reported local tool issue, then retry the render.</p>}
+              {videoUrl && videoJobId === selectedJob.id && <div style={{ marginTop: 16 }}>
+                <video src={videoUrl} controls playsInline style={{ width: "100%", maxHeight: 560, borderRadius: 12, background: "#05080d" }} />
+                <p><a href={videoUrl} download="frameforge-production.mp4">Download validated MP4</a></p>
+              </div>}
+            </div>
+            <div>
+              <h3>Research notes & sources</h3>
+              <p className="lead" style={{ whiteSpace: "pre-wrap" }}>{selectedJob.researchNotes ?? "Research notes will appear here when the research stage completes."}</p>
+            </div>
+            <div>
+              <h3>Narration script</h3>
+              <p style={{ whiteSpace: "pre-wrap" }}>{selectedJob.script?.narration ?? "The narration script is not available yet."}</p>
+            </div>
+            {selectedJob.script?.factCheck && <div>
+              <h3>Fact-check summary</h3>
+              {(selectedJob.script.factCheck.verified_claims ?? []).map((claim, index) => <p key={index}><b>{claim.claim}</b>{claim.caveat ? ` — ${claim.caveat}` : ""}{claim.evidence_quote ? <small> Evidence excerpt: “{claim.evidence_quote}”</small> : null}{claim.source_urls?.length ? <small> Sources: {claim.source_urls.join(" · ")}</small> : null}</p>)}
+              {(selectedJob.script.factCheck.open_questions ?? []).map((question, index) => <p key={`q-${index}`}>Open question: {question}</p>)}
+            </div>}
+            <div>
+              <h3>Storyboard</h3>
+              {(selectedJob.storyboard ?? []).map((scene) => <div className="pipeline-step" key={scene.scene}>
+                <b>Scene {scene.scene} · {scene.duration_seconds}s</b>
+                <p>{scene.narration}</p>
+                <small>{scene.visual_description}</small>
+                <small>Camera: {scene.camera} · Motion: {scene.motion} · Transition: {scene.transition}</small>
+              </div>)}
+              {!selectedJob.storyboard?.length && <p className="lead">Storyboard scenes are not available yet.</p>}
+            </div>
+            <div>
+              <h3>Visual production plan</h3>
+              {(selectedJob.visualPlan ?? []).map((item) => <div className="pipeline-step" key={item.scene}>
+                <b>Scene {item.scene} · {item.method}</b>
+                <small>Assets: {item.assets.join(", ")}</small>
+                <small>Accuracy checks: {item.accuracy_checks.join(" · ")}</small>
+              </div>)}
+              {!selectedJob.visualPlan?.length && <p className="lead">Visual planning details are not available yet.</p>}
+            </div>
+          </section>}
+</>}
+          {activeSection === "pipeline" && <>
+            <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
+            <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
+          </>}
+          {activeSection === "pc-tools" && <>
+<section className="create-card" id="local-worker">
+            <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
+            <p className="lead">Your PC performs Blender rendering, Piper narration and FFmpeg assembly. FrameForge hosting is not used for video rendering, and no paid cloud compute is required.</p>
+            <div className="form-bottom" style={{ alignItems: "end", flexWrap: "wrap" }}>
+              <div className="field" style={{ flex: "1 1 220px" }}>
+                <label htmlFor="worker-url">WORKER URL</label>
+                <input id="worker-url" value={workerUrl} onChange={(event) => setWorkerUrl(event.target.value)} style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>
+              {!credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label htmlFor="worker-token">WORKER TOKEN · ONE-TIME PAIRING</label>
+                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste your PC token once; FrameForge will save it securely" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>}
+              {credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label>ACCOUNT-SAVED PC CREDENTIAL</label>
+                <div className="notice">Encrypted in your account database · fingerprint {credentialFingerprint ?? "saved"}</div>
+              </div>}
+              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, true)} disabled={workerStatus === "connecting"}>
+                {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
+              </button>
+              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
+            </div>
+            <div className="notice" style={{ marginTop: 14 }}>
+              <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
+              <span>{workerMessage}</span>
+            </div>
+            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
+              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
+                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
+                <b>{tool}</b>
+                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
+              </div>)}
+            </div>}
+            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
+          </section>
+</>}
+          <div className="notice"><span>ⓘ</span><span>{notice}</span></div>
+          <footer>FRAMEFORGE STUDIO <span>Independent project · Saved production plans · Open-source local rendering</span></footer>
+        </div>
+      </section>
+
+      <nav className="mobile-nav" aria-label="Mobile workspace navigation">
+        <a className={activeSection === "overview" ? "active" : ""} href="/"><span>◫</span><small>Home</small></a>
+        <a className={activeSection === "create" ? "active" : ""} href="/production/new"><span>＋</span><small>Create</small></a>
+        <a className={activeSection === "projects" ? "active" : ""} href="/projects"><span>▤</span><small>Projects</small></a>
+        <a className={activeSection === "pipeline" ? "active" : ""} href="/pipeline"><span>⌘</span><small>Pipeline</small></a>
+        <a className={activeSection === "pc-tools" ? "active" : ""} href="/settings/connections"><span>⌁</span><small>PC tools</small></a>
+      </nav>
+    </main>
+  );
+}
+
+function mapLocalWorkerJob(job: StoredWorkerJob): Job {
+  const plan = job.payload?.plan;
+  const aspectRatio = job.payload?.aspect_ratio ?? "16:9";
+  const status: Job["status"] = job.status === "failed"
+    ? "failed"
+    : job.status === "completed" ? "ready_for_render" : "running";
+  return {
+    id: "local:" + job.id,
+    topic: job.payload?.topic ?? job.title,
+    format: aspectRatio + " · Local production",
+    duration: job.payload?.duration_label ?? "2–3 minutes",
+    status,
+    createdAt: Number.isFinite(job.created) ? new Date(job.created * 1000).toLocaleString() : "Local worker",
+    stage: job.stage,
+    progress: job.progress,
+    error: job.error,
+    researchNotes: plan?.research_notes ?? job.payload?.research_notes,
+    script: plan ? {
+      title: plan.title,
+      narration: plan.narration,
+      factCheck: plan.fact_check,
+    } : {
+      title: job.title,
+      narration: job.payload?.narration,
+    },
+    storyboard: plan?.storyboard ?? job.payload?.storyboard,
+    visualPlan: plan?.visual_plan ?? job.payload?.visual_plan,
+    videoReady: job.status === "completed" && job.video_available === true,
+    productionMode: plan || job.payload?.auto_plan ? "local" : "hosted-plan",
+  };
+}
+
+type AccountUser = { id: string; name?: string; email: string };
+type AccountWallet = { balance: number; lifetimeEarned: number; lifetimeSpent: number };
+
+function AccountPanel() {
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [awaitingVerification, setAwaitingVerification] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const refreshAccount = useCallback(async () => {
+    const sessionResponse = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
+    const sessionData = await sessionResponse.json() as { user?: AccountUser } | null;
+    if (!sessionResponse.ok) throw new Error("Could not check your FrameForge session.");
+    const currentUser = sessionData?.user;
+    if (!currentUser) { setUser(null); setBalance(null); return; }
+    const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+    const tokenData = await tokenResponse.json() as { token?: string; error?: string };
+    if (!tokenResponse.ok || typeof tokenData.token !== "string" || !tokenData.token) {
+      setUser(currentUser); setBalance(null);
+      throw new Error(tokenData.error ?? "Could not obtain a secure cloud session token. Please sign in again.");
+    }
+    setUser(currentUser);
+    const walletResponse = await fetch("/api/credits", { headers: { Authorization: `Bearer ${tokenData.token}` }, cache: "no-store" });
+    const walletData = await walletResponse.json() as { wallet?: AccountWallet; error?: string };
+    if (!walletResponse.ok || !walletData.wallet) { setBalance(null); throw new Error(walletData.error ?? "Could not load your credit wallet."); }
+    setBalance(walletData.wallet.balance);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    // Async session hydration mirrors the initial account state after the external auth request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refreshAccount().catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your account."); });
+    return () => { active = false; };
+  }, [refreshAccount]);
+
+  async function authRequest(path: string, payload: Record<string, unknown> = {}) {
+    const response = await fetch(`/api/auth/${path}`, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({})) as { message?: string; error?: string };
+    if (!response.ok || data.error) throw new Error(data.message ?? data.error ?? "Authentication request failed. Check your details and try again.");
+    return data;
+  }
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      if (awaitingVerification) {
+        await authRequest("email-otp/verify-email", { email, otp });
+        setAwaitingVerification(false); setOtp(""); await refreshAccount();
+        window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Email verified. Your account is ready.");
+      } else if (mode === "sign-up") {
+        await authRequest("sign-up/email", { email, name, password, callbackURL: window.location.origin });
+        setAwaitingVerification(true);
+        setMessage("A verification code was sent to your email. Enter it here to activate your account and receive 5,000 Free Cloud credits.");
+      } else {
+        await authRequest("sign-in/email", { email, password, callbackURL: window.location.origin });
+        await refreshAccount(); window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Signed in successfully.");
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Authentication failed. Check your details and try again."); }
+    finally { setBusy(false); }
+  }
+
+  async function signOut() {
+    setBusy(true); setError("");
+    try {
+      await authRequest("sign-out"); setUser(null); setBalance(null);
+      window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Signed out.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Sign-out failed."); }
+    finally { setBusy(false); }
+  }
+
+  if (user) return (
+    <details className="account-menu">
+      <summary className="account-summary"><span className="account-avatar">{user.name?.slice(0, 1).toUpperCase() || "F"}</span><span className="account-summary-copy"><b>{balance === null ? "Wallet" : `${balance.toLocaleString()} credits`}</b><small>{user.email}</small></span><span className="account-caret">⌄</span></summary>
+      <div className="account-popover"><b>{user.name || "FrameForge account"}</b><small>{user.email}</small><div className="account-balance"><span>FREE CLOUD BALANCE</span><strong>{balance === null ? "Loading…" : balance.toLocaleString()}</strong></div><button type="button" className="account-action" onClick={signOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>{error && <p className="account-error">{error}</p>}{message && <p className="account-message">{message}</p>}</div>
+    </details>
+  );
+
+  return (
+    <details className="account-menu">
+      <summary className="account-summary account-summary-guest"><span className="account-avatar">F</span><span className="account-summary-copy"><b>Sign in</b><small>Free Cloud · 5,000 credits</small></span><span className="account-caret">⌄</span></summary>
+      <div className="account-popover account-form-popover">
+        <div className="account-mode"><button type="button" className={mode === "sign-in" ? "selected" : ""} onClick={() => { setMode("sign-in"); setAwaitingVerification(false); setMessage(""); setError(""); }}>Sign in</button><button type="button" className={mode === "sign-up" ? "selected" : ""} onClick={() => { setMode("sign-up"); setAwaitingVerification(false); setMessage(""); setError(""); }}>Create account</button></div>
+        <form className="account-form" onSubmit={submitAuth}>
+          {mode === "sign-up" && !awaitingVerification && <label>Name<input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} /></label>}
+          <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} /></label>
+          {!awaitingVerification && <label>Password<input type="password" autoComplete={mode === "sign-up" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} maxLength={128} /></label>}
+          {awaitingVerification && <label>Email verification code<input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(event) => setOtp(event.target.value)} required minLength={6} maxLength={8} /></label>}
+          <button className="account-action" type="submit" disabled={busy}>{busy ? "Please wait…" : awaitingVerification ? "Verify email" : mode === "sign-up" ? "Create account" : "Sign in"}</button>
+        </form>
+        {message && <p className="account-message">{message}</p>}{error && <p className="account-error">{error}</p>}
+      </div>
+    </details>
+  );
+}
+

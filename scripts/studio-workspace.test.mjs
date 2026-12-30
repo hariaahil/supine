@@ -2,31 +2,63 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const page = readFileSync(new URL("../src/app/page.tsx", import.meta.url), "utf8");
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const dashboard = read("../src/components/studio-dashboard.tsx");
 
-test("workspace navigation has five categorized destinations", () => {
-  for (const section of ["overview", "create", "projects", "pipeline", "pc-tools"]) {
-    assert.match(page, new RegExp(`href="#${section}"`));
-    assert.match(page, new RegExp(`activeSection === "${section}"`));
+const routes = [
+  ["../src/app/page.tsx", "overview", "/"],
+  ["../src/app/production/new/page.tsx", "create", "/production/new"],
+  ["../src/app/projects/page.tsx", "projects", "/projects"],
+  ["../src/app/pipeline/page.tsx", "pipeline", "/pipeline"],
+  ["../src/app/settings/connections/page.tsx", "pc-tools", "/settings/connections"],
+];
+
+test("each workspace category has a dedicated route entry point", () => {
+  for (const [file, section, route] of routes) {
+    const page = read(file);
+    assert.match(page, new RegExp(`StudioDashboard section="${section}"`), file);
+    if (route !== "/") assert.ok(page.includes("StudioDashboard"), file);
   }
 });
 
-test("workspace renders only the selected category and supports browser history", () => {
-  for (const section of ["overview", "create", "projects", "pipeline", "pc-tools"]) {
-    assert.match(page, new RegExp(`activeSection === "${section}" && <>`));
+test("sidebar and mobile navigation use real routes instead of in-page hash tabs", () => {
+  for (const route of ["/", "/production/new", "/projects", "/pipeline", "/settings/connections"]) {
+    assert.ok(dashboard.includes(`href="${route}"`), `missing navigation route ${route}`);
   }
-  assert.match(page, /addEventListener\("hashchange"/);
-  assert.match(page, /addEventListener\("popstate"/);
+  assert.doesNotMatch(dashboard, /href="#(?:overview|create|projects|pipeline|pc-tools)"/);
+  assert.doesNotMatch(dashboard, /setActiveSection|sectionFromHash|addEventListener\("hashchange"/);
+  assert.match(dashboard, /nav-group-label">PRODUCTION/);
+  assert.match(dashboard, /nav-group-label">SYSTEM/);
 });
 
-test("account menu is embedded in the page entry and uses same-origin auth APIs", () => {
-  assert.doesNotMatch(page, /import\s+AccountPanel\s+from/);
-  assert.match(page, /function AccountPanel\(\)/);
-  assert.match(page, /\/api\/auth\/get-session/);
-  assert.match(page, /authRequest\("sign-in\/email"/);
+test("each route renders only its requested workspace category", () => {
+  for (const section of ["overview", "create", "projects", "pipeline", "pc-tools"]) {
+    assert.match(dashboard, new RegExp(`activeSection === "${section}" && <>`));
+  }
 });
 
-test("successful authentication refreshes projects and saved PC pairing", () => {
-  assert.match(page, /frameforge:auth-changed/);
-  assert.match(page, /window\.addEventListener\("frameforge:auth-changed"/);
+test("account menu uses same-origin auth endpoints without a lazy Neon client chunk", () => {
+  assert.match(dashboard, /function AccountPanel\(\)/);
+  assert.match(dashboard, /\/api\/auth\/get-session/);
+  assert.match(dashboard, /authRequest\("sign-in\/email"/);
+  assert.doesNotMatch(dashboard, /@neon\/auth\/next|import\(["']@neon\/auth/);
+});
+
+test("auth changes reload persisted projects and the saved PC pairing", () => {
+  assert.match(dashboard, /frameforge:auth-changed/);
+  assert.match(dashboard, /window\.addEventListener\("frameforge:auth-changed"/);
+  assert.match(dashboard, /local-worker\/credential/);
+  assert.match(dashboard, /Saved PC reconnected/);
+});
+
+test("the production and local render flows remain wired", () => {
+  for (const required of [
+    "startLocalAutomaticProduction",
+    "retryFailedLocalProduction",
+    "renderSelectedJob",
+    "loadExistingLocalVideo",
+    "createJob",
+    "connectLocalWorker",
+    "forgetSavedWorker",
+  ]) assert.ok(dashboard.includes(required), `missing workflow function ${required}`);
 });
