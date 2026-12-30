@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import LiveProductionMonitor from "@/components/live-production-monitor";
 import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
 type StudioSection = "overview" | "create" | "projects" | "pipeline" | "pc-tools";
@@ -226,6 +227,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
   const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
   const [workerSupportsStoryBibles, setWorkerSupportsStoryBibles] = useState(false);
+  const [workerSupportsLiveEvents, setWorkerSupportsLiveEvents] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
   const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
@@ -267,6 +269,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setSelectedStoryBibleId("");
             setWorkerSupportsJobSummary(false);
             setWorkerSupportsStoryBibles(false);
+      setWorkerSupportsLiveEvents(false);
+            setWorkerSupportsLiveEvents(false);
             setWorkerStatus("disconnected");
           }
           return;
@@ -480,6 +484,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       const supportsStoryBibles = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
         (major > 0 || (major === 0 && minor > 4) || (major === 0 && minor === 4 && patch >= 0));
       setWorkerSupportsStoryBibles(supportsStoryBibles);
+      const supportsLiveEvents = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
+        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 2))));
+      setWorkerSupportsLiveEvents(supportsLiveEvents);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
@@ -594,6 +601,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerTools(null);
       setWorkerSupportsJobSummary(false);
       setWorkerSupportsStoryBibles(false);
+      setWorkerSupportsLiveEvents(false);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
@@ -1168,6 +1176,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               job={jobs.find((item) => item.id === localRenderJob.cloudJobId)!}
               nowMs={progressClock}
             />
+            {workerSupportsLiveEvents && workerStatus === "connected" && (
+              <LiveProductionMonitor jobId={localRenderJob.id} workerUrl={workerUrl} workerToken={workerToken} />
+            )}
           )}
 </>}
           {activeSection === "projects" && <>
@@ -1183,6 +1194,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
 
           {selectedJob && <section className="create-card" id="plan-preview">
             {selectedJob.productionMode === "local" && <ProductionProgressPanel job={selectedJob} nowMs={progressClock} />}
+            {selectedJob.productionMode === "local" && selectedJob.id.startsWith("local:") && workerSupportsLiveEvents && workerStatus === "connected" && (
+              <LiveProductionMonitor jobId={selectedJob.id.slice(6)} workerUrl={workerUrl} workerToken={workerToken} />
+            )}
             <div className="eyebrow">PRODUCTION PLAN · {selectedJob.progress ?? (selectedJob.status === "ready_for_render" ? 100 : 0)}%</div>
             <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
             {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
@@ -1567,4 +1581,3 @@ function AccountPanel() {
     </details>
   );
 }
-
