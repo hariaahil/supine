@@ -221,6 +221,19 @@ def retry_job(
     return public_job(retry)
 
 
+@app.get("/jobs/{job_id}/events")
+def get_job_events(
+    job_id: str,
+    after: int = 0,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    return {"events": store.list_events(job_id, after=after, limit=limit)}
+
+
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, authorization: str | None = Header(default=None)):
     auth(authorization)
