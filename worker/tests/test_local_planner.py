@@ -26,7 +26,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         long_narration = " ".join([
             "A wing changes the airflow around it and creates a pressure distribution that contributes to aerodynamic lift."
-        ] * 16)
+        ] * 10)
         document = {
             "title": "How wings create lift",
             "narration": long_narration,
