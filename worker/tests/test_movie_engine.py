@@ -85,6 +85,11 @@ class ComfyUIEngineTests(unittest.TestCase):
                 {"filename": "shot.mp4", "subfolder": "../outside", "type": "output"},
                 Path(tempfile.gettempdir()) / "shot.mp4",
             )
+        with self.assertRaises(ValueError):
+            ComfyUIClient().download_output(
+                {"filename": "shot.mp4", "subfolder": r"..\\outside", "type": "output"},
+                Path(tempfile.gettempdir()) / "shot.mp4",
+            )
 
     def test_shot_seed_is_stable_for_retries_and_unique_per_scene(self):
         first = stable_shot_seed("job-1", 1)
