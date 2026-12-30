@@ -67,5 +67,49 @@ class StoryboardRendererTests(unittest.TestCase):
         self.assertEqual(resolution_for_aspect_ratio("unknown"), (1280, 720))
 
 
+    def test_narrative_scene_retains_character_ids_and_continuity(self):
+        bible = {
+            "characters": [
+                {"id": "rama", "name": "Rama"},
+                {"id": "sita", "name": "Sita"},
+                {"id": "lakshmana", "name": "Lakshmana"},
+            ],
+        }
+        scenes = normalize_storyboard({
+            "production_mode": "narrative",
+            "story_bible": bible,
+            "storyboard": [{
+                "scene": 1,
+                "narration": "The three continue along the forest path.",
+                "visual_description": "Rama, Sita and Lakshmana walking together.",
+                "characters": ["rama", "sita", "lakshmana", "unknown character"],
+                "continuity": "Keep the same costumes and carry the prior walking direction.",
+                "location": "Forest path",
+                "time_of_day": "Morning",
+            }],
+        })
+        self.assertEqual(scenes[0]["characters"], ["rama", "sita", "lakshmana", "unknowncharacter"])
+        self.assertEqual(scenes[0]["continuity"], "Keep the same costumes and carry the prior walking direction.")
+        self.assertEqual(scenes[0]["location"], "Forest path")
+        self.assertEqual(scenes[0]["render_mode"], "narrative")
+        self.assertEqual(scenes[0]["category"], "epic")
+
+    def test_blender_payload_includes_the_locked_story_bible(self):
+        from frameforge.storyboard_renderer import blender_payload
+
+        bible = {"universe": "ramayana", "characters": [{"id": "rama"}]}
+        scene = {
+            "scene": 1, "title": "Forest", "narration": "Continue.",
+            "visual_description": "Forest", "duration_seconds": 5,
+            "camera": "Wide", "motion": "Slow", "transition": "Cut",
+            "characters": ["rama"], "continuity": "Same costume",
+            "location": "Forest", "time_of_day": "Morning",
+            "render_mode": "narrative", "category": "epic",
+        }
+        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible)
+        self.assertEqual(payload["story_bible"], bible)
+        self.assertEqual(payload["scenes"][0]["characters"], ["rama"])
+
+
 if __name__ == "__main__":
     unittest.main()
