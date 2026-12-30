@@ -13,6 +13,7 @@ NARRATIVE_HINTS = (
     "ramayana", "ramayan", "mahabharata", "mythology", "mythological",
     "epic", "folklore", "legend", "fable", "fairy tale", "saga",
     "life story", "biography", "historical drama", "story of",
+    "rama", "sita", "lakshmana", "lakshman", "hanuman", "anjaneya", "ravana",
 )
 
 RAMAYANA_ALIASES = {
@@ -96,7 +97,11 @@ def detect_production_mode(topic: str) -> str:
 
 def detect_story_universe(topic: str) -> str | None:
     value = re.sub(r"[^a-z0-9]+", " ", str(topic or "").casefold())
-    return "ramayana" if "ramayana" in value or "ramayan" in value else None
+    if "ramayana" in value or "ramayan" in value:
+        return "ramayana"
+    # Recognize a Ramayana story brief even when the user omits the epic name.
+    named_characters = ("rama", "sita", "lakshmana", "lakshman", "hanuman", "anjaneya", "ravana", "raavana")
+    return "ramayana" if any(re.search(rf"\\b{re.escape(name)}\\b", value) for name in named_characters) else None
 
 
 def _clean(value: Any, limit: int, fallback: str = "") -> str:
