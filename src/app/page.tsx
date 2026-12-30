@@ -58,6 +58,10 @@ export default function Home() {
     let active = true;
     async function loadProjects() {
       try {
+        const sessionResponse = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
+        if (!sessionResponse.ok) return;
+        const sessionData = await sessionResponse.json() as { user?: unknown } | null;
+        if (!sessionData?.user) return;
         const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
         if (!tokenResponse.ok) return;
         const tokenData = await tokenResponse.json() as { token?: string };
