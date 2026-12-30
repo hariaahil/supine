@@ -93,6 +93,20 @@ type LocalPlanPayload = {
   research_notes?: string;
 };
 
+type StoredWorkerJobSummary = {
+  id: string;
+  title: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+  created: number;
+  topic?: string;
+  aspect_ratio?: string;
+  duration_label?: string | null;
+  video_available?: boolean;
+};
+
 type StoredWorkerJob = {
   id: string;
   title: string;
@@ -264,19 +278,42 @@ export default function StudioDashboard({ section }: { section: StudioSection })
 
     async function refreshLocalHistory() {
       try {
-        const baseUrl = workerUrl.replace(/\\/+$/, "");
-        const response = await fetchLocalWorker(baseUrl + "/jobs", {
+        const baseUrl = workerUrl.replace(/\/+$/, "");
+        const response = await fetchLocalWorker(baseUrl + "/jobs/summary", {
           headers: { Authorization: "Bearer " + workerToken.trim() },
           cache: "no-store",
         });
         if (!response.ok) return;
-        const data = await response.json() as { jobs?: StoredWorkerJob[] };
+        const data = await response.json() as { jobs?: StoredWorkerJobSummary[] };
         if (!active || !Array.isArray(data.jobs)) return;
 
-        const restored = data.jobs.map(mapLocalWorkerJob);
         setJobs((current) => {
           const byId = new Map(current.map((item) => [item.id, item]));
-          for (const item of restored) byId.set(item.id, item);
+          for (const summary of data.jobs ?? []) {
+            const id = "local:" + summary.id;
+            const previous = byId.get(id);
+            const status: Job["status"] = summary.status === "failed"
+              ? "failed"
+              : summary.status === "completed" ? "ready_for_render"
+              : summary.status === "queued" ? "queued" : "running";
+            byId.set(id, {
+              id,
+              topic: summary.topic ?? previous?.topic ?? summary.title,
+              format: (summary.aspect_ratio ?? "16:9") + " · Local production",
+              duration: summary.duration_label ?? previous?.duration ?? "2–3 minutes",
+              status,
+              createdAt: previous?.createdAt ?? (Number.isFinite(summary.created) ? new Date(summary.created * 1000).toLocaleString() : "Local worker"),
+              stage: summary.stage,
+              progress: summary.progress,
+              error: summary.error,
+              videoReady: summary.video_available ?? previous?.videoReady ?? false,
+              productionMode: "local",
+              researchNotes: previous?.researchNotes,
+              script: previous?.script,
+              storyboard: previous?.storyboard,
+              visualPlan: previous?.visualPlan,
+            });
+          }
           return Array.from(byId.values()).sort((a, b) => {
             const aDate = Date.parse(a.createdAt) || 0;
             const bDate = Date.parse(b.createdAt) || 0;
@@ -1028,7 +1065,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                     </div>
                     <div className={"job-status " + statusClass}><i></i>{label}</div>
                     <div className="project-date">{job.createdAt}</div>
-                    <Link className="more" href="/projects">Details &amp; retry</Link>
+                    <Link className="more" href="/projects">Project history</Link>
                   </article>;
                 })}
               </div>
