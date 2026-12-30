@@ -4,10 +4,13 @@ Independent workspace for planning realistic 3D educational and engineering vide
 
 ## Current status
 
-- Responsive production dashboard and brief form: implemented.
+- Responsive production dashboard, saved plans and local worker pairing: implemented.
 - Persistent local asset-cache foundation: implemented in `worker/frameforge/asset_cache.py`.
 - Cache metadata and integrity checks: SQLite + SHA-256.
-- Free Cloud research and planning API: implemented behind a server-side Groq Free-plan key; see [Free Cloud setup](docs/free-cloud-production.md).\n- Cloud MP4 rendering, hosted image/video generation and cloud narration: not implemented; final rendering still requires the separate local Blender/Piper/FFmpeg worker. The dashboard does not claim that videos have been rendered.
+- Free Cloud research and planning API: implemented behind a server-side Groq Free-plan key; see [Free Cloud setup](docs/free-cloud-production.md).
+- Storyboard-driven local MP4 rendering: implemented in the Windows worker using Blender, Piper, FFmpeg and FFprobe.
+- The hosted dashboard pairs with the worker through a permission-gated loopback connection; video rendering does not require paid cloud compute.
+- Local Ollama-based research and planning is not yet the default; the current planner is still the hosted Groq adapter.
 
 ## Local asset storage
 
@@ -28,13 +31,13 @@ npm run dev
 
 Open http://localhost:3000.
 
-## Planned local-first production adapters
+## Local-first production adapters
 
-- Blender: procedural 3D scene creation and rendering.
-- ComfyUI: optional image/video generation workflows.
-- Ollama: local language model for planning and scripts; research claims still need source verification.
-- Piper: local text-to-speech.
-- FFmpeg: final video, narration, captions and audio assembly.
+- Blender: storyboard-driven conceptual 3D scene rendering.
+- Piper: local scene-by-scene text-to-speech.
+- FFmpeg / FFprobe: MP4 assembly and stream/duration/resolution validation.
+- Ollama: optional local LLM adapter; replacing hosted research and planning is still in progress.
+- ComfyUI: optional image/video generation workflows, not required for the current MP4 render path.
 
 These tools have separate hardware, model-license and setup requirements. No paid hosted API is assumed to be free.
 
