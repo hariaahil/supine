@@ -74,7 +74,47 @@ class StoryContinuityTests(unittest.TestCase):
             [item["event_id"] for item in second["timeline"]],
             ["departure", "meeting"],
         )
+        self.assertEqual([item["sequence"] for item in second["timeline"]], [1, 2])
+        self.assertEqual([item["clip"] for item in second["timeline"]], [1, 2])
+        self.assertEqual(second["current_state"]["clip_number"], 2)
         self.assertEqual(second["current_state"]["location"], "Forest hermitage")
+
+
+    def test_duplicate_event_ids_with_different_summaries_are_not_dropped(self):
+        first = normalize_story_bible({
+            "timeline": [{"event_id": "scene-1", "summary": "The trio leaves the city.", "scene": 1}],
+            "current_state": {"location": "Forest path", "next_scene": "Continue."},
+        }, "Ramayana")
+        second = normalize_story_bible({
+            "timeline": [{"event_id": "scene-1", "summary": "The trio reaches a hermitage.", "scene": 1}],
+            "current_state": {"location": "Hermitage", "next_scene": "Continue."},
+        }, "Ramayana", first)
+
+        self.assertEqual(len(second["timeline"]), 2)
+        self.assertEqual(second["timeline"][1]["event_id"], "scene-1-2")
+        self.assertEqual(second["timeline"][1]["sequence"], 2)
+        self.assertEqual(second["timeline"][1]["clip"], 2)
+
+    def test_character_blocking_and_current_action_are_preserved(self):
+        first = normalize_story_bible({
+            "current_state": {
+                "characters_present": ["rama", "sita", "lakshmana"],
+                "character_positions": {"rama": "left foreground", "sita": "center", "lakshmana": "right"},
+                "current_action": "The trio walks toward the hermitage.",
+                "location": "Forest path",
+            },
+        }, "Ramayana")
+        continued = normalize_story_bible({
+            "current_state": {
+                "characters_present": ["rama", "sita", "lakshmana"],
+                "character_positions": {"rama": "left foreground", "sita": "center", "lakshmana": "right"},
+                "current_action": "The trio pauses beside a stream.",
+                "location": "Forest stream",
+            },
+        }, "Ramayana", first)
+        state = continued["current_state"]
+        self.assertEqual(state["character_positions"]["rama"], "left foreground")
+        self.assertEqual(state["current_action"], "The trio pauses beside a stream.")
 
 
 if __name__ == "__main__":
