@@ -63,6 +63,7 @@ class JobRequest(BaseModel):
     narration: str | None = Field(default=None, max_length=12_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] | None = None
+    visual_engine: Literal["blender", "wan22"] = "blender"
     storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=24)
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
 
@@ -71,6 +72,7 @@ class AutoProductionRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=2_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] = "2–3 minutes"
+    visual_engine: Literal["blender", "wan22"] = "blender"
     story_bible_id: str | None = Field(default=None, max_length=64)
 
 
@@ -170,6 +172,7 @@ def create_local_production(
         "topic": topic,
         "aspect_ratio": request.aspect_ratio,
         "duration_label": request.duration_label,
+        "visual_engine": request.visual_engine,
     }
     if request.story_bible_id:
         story_bible = store.get_story_bible(request.story_bible_id)
