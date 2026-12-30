@@ -131,6 +131,23 @@ args = sys.argv[sys.argv.index("--") + 1:]
 spec_path = Path(args[0])
 data = json.loads(spec_path.read_text(encoding="utf-8"))
 width, height = int(data["width"]), int(data["height"])
+progress_path = Path(data.get("progress_path", ""))
+
+def write_progress(completed, total, scene_title, status):
+    if not str(progress_path):
+        return
+    try:
+        progress_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = progress_path.with_suffix(progress_path.suffix + ".tmp")
+        temporary.write_text(json.dumps({
+            "completed": completed,
+            "total": total,
+            "scene_title": scene_title,
+            "status": status,
+        }), encoding="utf-8")
+        temporary.replace(progress_path)
+    except OSError:
+        pass
 portrait = height > width
 view_width = 18.0 if not portrait else 18.0 * width / height
 view_height = 18.0 if portrait else 18.0 * height / width
@@ -481,8 +498,11 @@ def build_scene(item):
     scene.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True)
 
-for scene_spec in data["scenes"]:
+total_scenes = len(data["scenes"])
+for scene_index, scene_spec in enumerate(data["scenes"], start=1):
+    write_progress(scene_index - 1, total_scenes, scene_spec.get("title", f"Scene {scene_index}"), "running")
     build_scene(scene_spec)
+    write_progress(scene_index, total_scenes, scene_spec.get("title", f"Scene {scene_index}"), "complete")
 '''
 
 
@@ -492,10 +512,12 @@ def blender_payload(
     height: int,
     image_paths: list[str],
     story_bible: dict[str, Any] | None = None,
+    progress_path: str | None = None,
 ) -> dict[str, Any]:
     return {
         "width": width,
         "height": height,
+        "progress_path": progress_path,
         "story_bible": story_bible or {},
         "scenes": [
             {**scene, "image_path": image_paths[index]}
