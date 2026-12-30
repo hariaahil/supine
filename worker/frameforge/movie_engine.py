@@ -5,6 +5,7 @@ files are operator-installed; this module never downloads models or spends money
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -210,6 +211,41 @@ class ComfyUIClient:
         temporary.write_bytes(data)
         temporary.replace(target)
         return target
+
+
+def stable_shot_seed(job_id: str, scene_number: int) -> int:
+    """Return the same generation seed when a failed shot is retried."""
+    digest = hashlib.sha256(f"{job_id}:{int(scene_number)}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big")
+
+
+def build_cinematic_shot_prompt(scene: dict[str, Any], story_bible: dict[str, Any] | None = None) -> str:
+    """Build a grounded cinematic prompt while retaining locked story-bible details."""
+    description = str(scene.get("visual_description", "")).strip()
+    if not description:
+        raise ValueError("Every Wan 2.2 shot needs a visual description.")
+    character_notes = ""
+    if isinstance(story_bible, dict):
+        characters = story_bible.get("characters", [])
+        by_id = {
+            str(item.get("id")): item
+            for item in characters
+            if isinstance(item, dict) and item.get("id")
+        } if isinstance(characters, list) else {}
+        selected = [by_id[item] for item in scene.get("characters", []) if item in by_id]
+        if selected:
+            character_notes = " Character continuity: " + "; ".join(
+                f"{item.get('name', item.get('id'))}: costume {item.get('costume', '')}; distinctive features: {item.get('distinctive_features', '')}"
+                for item in selected
+            )
+    return (
+        "Epic cinematic photorealistic movie shot, realistic materials, physically plausible lighting, "
+        "professional film cinematography. " + description +
+        " Camera: " + str(scene.get("camera") or "cinematic establishing shot") +
+        ". Motion: " + str(scene.get("motion") or "natural continuous movement") +
+        ". Continuity: " + str(scene.get("continuity") or "") + character_notes +
+        ". No captions, no text, no watermark. Maintain the same characters, costume, geography and lighting established by the story bible."
+    )
 
 
 def comfyui_status() -> dict[str, Any]:
