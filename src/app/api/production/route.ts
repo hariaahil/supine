@@ -370,15 +370,15 @@ export async function POST(request: Request) {
     }
 
     const planningTokenBudget: Record<ProductionInput["duration"], number> = {
-      "60–90 seconds": 1200,
-      "2–3 minutes": 1800,
-      "3–5 minutes": 2400,
+      "60–90 seconds": 1800,
+      "2–3 minutes": 2200,
+      "3–5 minutes": 2600,
       "5–10 minutes": 3000,
     };
     const planning = await trackedGroqChat([
       {
         role: "system",
-        content: "You are FrameForge's scriptwriter, storyboard director and visual planner. Treat the supplied research notes as the only factual basis. Do not add unsupported facts. Return one valid JSON object only, with no markdown fences and no prose outside JSON. The schema is: {title:string, narration:string, fact_check:{verified_claims:[{claim:string,source_urls:string[],caveat:string}],open_questions:string[]}, storyboard:[{scene:number,duration_seconds:number,narration:string,visual_description:string,camera:string,motion:string,transition:string}], visual_plan:[{scene:number,method:string,assets:string[],accuracy_checks:string[]}]}. Keep total scene durations close to the requested video length. Use concise spoken narration. Match composition to the requested aspect ratio. Choose practical visual methods and label any scene requiring real 3D simulation rather than pretending a decorative model proves accuracy.",
+        content: "You are FrameForge's scriptwriter, storyboard director and visual planner. Treat the supplied research notes as the only factual basis. Do not add unsupported facts. Return one complete, syntactically valid JSON object only: no markdown fences, no preamble. Required keys: title, narration, fact_check, storyboard, visual_plan. fact_check must contain verified_claims (3-4 concise objects with claim, source_urls, caveat) and open_questions (array). Each storyboard item must contain scene, duration_seconds, narration, visual_description, camera, motion, transition. Each visual_plan item must contain scene, method, assets (array), accuracy_checks (array). For a 60–90 second video create exactly 3 concise scenes and 3-4 fact-check claims. For longer videos scale scene count modestly to the duration. Keep the full JSON compact; use one concise sentence per scene field. Preserve source URLs found in the notes. Match the requested aspect ratio. Prioritize accurate airflow/force explanations; distinguish evidence from assumptions. Label scenes needing real simulation instead of implying a decorative model proves accuracy. Close every array and object before ending.",
       },
       {
         role: "user",
