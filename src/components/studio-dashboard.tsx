@@ -213,6 +213,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [topic, setTopic] = useState("");
   const [format, setFormat] = useState("16:9 · YouTube");
   const [duration, setDuration] = useState("3–5 minutes");
+  const [visualEngine, setVisualEngine] = useState<"blender" | "wan22">("blender");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [notice, setNotice] = useState("Connect your PC to start Local Automatic Production with open-source software, then receive a validated MP4.");
   const [busy, setBusy] = useState(false);
@@ -680,6 +681,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           topic: topic.trim(),
           aspect_ratio: aspectRatio,
           duration_label: duration,
+          visual_engine: visualEngine,
           story_bible_id: selectedStoryBibleId || undefined,
         }),
       });
@@ -1169,10 +1171,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="form-bottom">
               <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
               <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
+              <div className="field"><label htmlFor="visual-engine">VISUAL ENGINE</label><select id="visual-engine" value={visualEngine} onChange={(event) => setVisualEngine(event.target.value as "blender" | "wan22")}><option value="blender">Blender · procedural 3D</option><option value="wan22">Wan 2.2 · AI video (local GPU)</option></select></div>
               <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available || (requiresStoryContinuity && !workerSupportsStoryBibles) || localRenderJob?.status === "queued" || localRenderJob?.status === "running"}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
               <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
             </div>
-            <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
+            <p className="lead">Local Automatic Production uses DDGS source discovery, Ollama, the selected visual engine, Piper and FFmpeg on your PC. Wan 2.2 requires a manually installed ComfyUI workflow. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
           </form>
           {localRenderJob && jobs.find((item) => item.id === localRenderJob.cloudJobId) && (
             <>
