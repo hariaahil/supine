@@ -287,7 +287,7 @@ export async function POST(request: Request) {
        ON CONFLICT (provider, usage_date) DO UPDATE
          SET request_count = frameforge.free_provider_daily_usage.request_count + $3,
              updated_at = now()
-         WHERE frameforge.free_provider_daily_usage.request_count + 2 <= $2
+         WHERE frameforge.free_provider_daily_usage.request_count + $3 <= $2
        RETURNING request_count`,
       [PROVIDER, DAILY_REQUEST_CAP, reservedRequests],
     );
@@ -296,6 +296,7 @@ export async function POST(request: Request) {
       return jsonError("FrameForge has reached its conservative daily Free Cloud request cap. Try again tomorrow; no paid fallback will be used.", 429);
     }
 
+    const title = input.topic.length > 80 ? input.topic.slice(0, 77).trimEnd() + "..." : input.topic;
     if (input.retryJobId) {
       const retry = await client.query(
         `SELECT j.id, j.project_id, j.research_notes
@@ -322,7 +323,6 @@ export async function POST(request: Request) {
         [jobId, userId],
       );
     } else {
-      const title = input.topic.length > 80 ? input.topic.slice(0, 77).trimEnd() + "..." : input.topic;
       const project = await client.query(
         `INSERT INTO frameforge.cloud_projects
            (user_id, title, topic, aspect_ratio, duration_label)
