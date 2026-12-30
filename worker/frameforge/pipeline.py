@@ -321,6 +321,12 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 f"Piper is generating narration for scene {scene_number} of {total_scenes}: {scene['title']}.",
             )
             wav = work / f"narration_{index + 1:02d}.wav"
+            store.checkpoint(
+                jid,
+                f"piper_scene_{scene_number:02d}",
+                "running",
+                f"Piper is synthesizing voice audio for scene {scene_number} of {total_scenes}: {scene['title']}.",
+            )
             try:
                 tts = subprocess.run(
                     [piper, "--model", model, "--output_file", str(wav)],
@@ -336,6 +342,12 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 raise RuntimeError(f"Piper narration for scene {index + 1} failed: {detail}")
             audio_duration = _probe_duration(ffprobe, wav)
             audio_durations.append(audio_duration)
+            store.checkpoint(
+                jid,
+                f"piper_scene_{scene_number:02d}",
+                "complete",
+                f"Piper generated and FFprobe measured {audio_duration:.1f}s of narration for scene {scene_number}.",
+            )
             # The image loop is timed to the spoken audio. Do not stretch a short
             # narration to a model-invented scene duration with long silent padding.
             scene_duration = audio_duration + 0.25
@@ -346,6 +358,12 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"s={width}x{height}:fps=24,"
                 f"fade=t=in:st=0:d=0.25,fade=t=out:st={fade_start:.3f}:d=0.35"
+            )
+            store.checkpoint(
+                jid,
+                f"ffmpeg_scene_{scene_number:02d}",
+                "running",
+                f"FFmpeg is encoding scene {scene_number} of {total_scenes} with its rendered image and synchronized narration.",
             )
             _run(
                 [
@@ -362,6 +380,12 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 f"FFmpeg assembly for scene {index + 1}",
             )
             clip_paths.append(clip)
+            store.checkpoint(
+                jid,
+                f"ffmpeg_scene_{scene_number:02d}",
+                "complete",
+                f"FFmpeg encoded scene {scene_number} into {clip.name} ({clip.stat().st_size:,} bytes).",
+            )
             scene_progress = 55 + int(20 * (index + 1) / total_scenes)
             store.update(jid, stage="narration", progress=scene_progress)
             store.checkpoint(

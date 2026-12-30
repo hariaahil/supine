@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repository = "hariaahil/supine"
-$SourceCommit = "318794eb9dab685f3ac0c640f4a8392b09a22046"
+$SourceCommit = "f6dad62d19dbdc515da5c51f1d67382d5a965c0a"
 $RawBase = "https://raw.githubusercontent.com/$Repository/$SourceCommit"
 $WorkerRoot = $PSScriptRoot
 $RepoRoot = Split-Path -Parent $WorkerRoot
@@ -22,7 +22,7 @@ $DataRoot = if ($env:FRAMEFORGE_DATA_DIR) {
 }
 $TokenFile = Join-Path $DataRoot "worker.token"
 $LocalBase = "http://127.0.0.1:8765"
-$MinimumVersion = [version]"0.4.1"
+$MinimumVersion = [version]"0.4.2"
 $VenvPython = Join-Path $WorkerRoot ".venv\Scripts\python.exe"
 $StageRoot = Join-Path $env:TEMP ("FrameForgeProgressUpdate-" + [guid]::NewGuid().ToString("N"))
 $StageFrameForge = Join-Path $StageRoot "frameforge"
@@ -144,6 +144,9 @@ try {
     if ($newServer -notmatch '@app\.get\("/story-bibles"\)') {
         throw "Pinned source is missing the Director Mode Story Bible API."
     }
+    if ($newServer -notmatch '@app\.get\("/jobs/\{job_id\}/events"\)') {
+        throw "Pinned source is missing the authenticated Live Studio event API."
+    }
     $env:PYTHONPATH = $WorkerRoot
     & $VenvPython -m py_compile @(
         (Join-Path $StageFrameForge "server.py"),
@@ -240,6 +243,10 @@ try {
     $tools = Invoke-RestMethod -Uri "$LocalBase/tools" -Headers $headers -TimeoutSec 10
     if ($null -eq $stories.story_bibles -or $null -eq $tools.tools) {
         throw "Local worker started but a required authenticated API is missing. Backup: $BackupDir"
+    }
+    $openApi = Invoke-RestMethod -Uri "$LocalBase/openapi.json" -TimeoutSec 10
+    if ($openApi.paths.PSObject.Properties.Name -notcontains "/jobs/{job_id}/events") {
+        throw "Local worker started but its Live Studio event route is missing. Backup: $BackupDir"
     }
     $localCors = Test-DashboardCors -Url $LocalBase
 

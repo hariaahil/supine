@@ -174,8 +174,8 @@ try {
         throw "Could not read WORKER_VERSION from the downloaded worker."
     }
     $WorkerVersion = [version]$versionMatch.Groups["version"].Value
-    if ($WorkerVersion -lt [version]"0.4.1") {
-        throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.1 or newer."
+    if ($WorkerVersion -lt [version]"0.4.2") {
+        throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.2 or newer."
     }
     Write-Host "Downloaded worker version: $WorkerVersion ($($files.Count) files)"
 
@@ -194,7 +194,7 @@ try {
     }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-    Write-Step "Install worker 0.4.1+ without touching user data"
+    Write-Step "Install worker 0.4.2+ without touching user data"
     Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object { $_.Name -ne ".venv" } | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Recurse -Force
     }
@@ -250,8 +250,8 @@ try {
     if (-not $health -or $health.service -ne "frameforge-local-worker") {
         throw "The worker did not become healthy within 45 seconds. Check the new worker PowerShell window."
     }
-    if ([version]$health.version -lt [version]"0.4.1") {
-        throw "The running worker reports version $($health.version), not 0.4.1+."
+    if ([version]$health.version -lt [version]"0.4.2") {
+        throw "The running worker reports version $($health.version), not 0.4.2+."
     }
 
     $tokenPath = Join-Path $DataRoot "worker.token"
@@ -263,12 +263,17 @@ try {
     if (-not $storyResponse -or -not $storyResponse.PSObject.Properties["story_bibles"]) {
         throw "The worker health check passed, but the Director Mode story-bible endpoint did not return the expected response."
     }
+    $openApi = Invoke-RestMethod -Uri "http://127.0.0.1:8765/openapi.json" -TimeoutSec 8
+    if ($openApi.paths.PSObject.Properties.Name -notcontains "/jobs/{job_id}/events") {
+        throw "The worker started but its Live Studio event route is missing."
+    }
 
     Write-Host ""
     Write-Host "FrameForge Local Worker update completed successfully." -ForegroundColor Green
     Write-Host "Worker version: $($health.version)"
     Write-Host "Production commit: $CommitSha"
     Write-Host "Story-bible API: available"
+    Write-Host "Live Studio event API: available"
     Write-Host "Your existing jobs, MP4 files, cache, worker token and GPU applications remain in place."
     if ($BackupDir) {
         Write-Host "Code backup: $BackupDir"

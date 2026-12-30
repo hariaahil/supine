@@ -18,7 +18,7 @@ $DataRoot = if ($env:FRAMEFORGE_DATA_DIR) {
 }
 $TokenFile = Join-Path $DataRoot "worker.token"
 $LocalBase = "http://127.0.0.1:8765"
-$MinimumWorkerVersion = [version]"0.4.1"
+$MinimumWorkerVersion = [version]"0.4.2"
 
 function Write-Step([string]$Message) {
     Write-Host ""

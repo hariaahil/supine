@@ -33,7 +33,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.1"
+WORKER_VERSION = "0.4.2"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -219,6 +219,19 @@ def retry_job(
     retry = store.create(existing["title"], payload)
     background.add_task(run_job, retry["id"], store, cache)
     return public_job(retry)
+
+
+@app.get("/jobs/{job_id}/events")
+def get_job_events(
+    job_id: str,
+    after: int = 0,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    return {"events": store.list_events(job_id, after=after, limit=limit)}
 
 
 @app.get("/jobs/{job_id}")

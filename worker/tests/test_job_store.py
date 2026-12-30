@@ -15,6 +15,32 @@ class JobStoreTests(unittest.TestCase):
             self.assertEqual(reopened["payload"]["narration"], "test")
             self.assertEqual(reopened["checkpoints"][0]["detail"], "verified")
 
+    def test_production_events_are_append_only_and_resume_by_cursor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            job = store.create("Ramayana", {"topic": "Ramayana"})
+            store.checkpoint(job["id"], "ollama_planning", "running", "Ollama is drafting the storyboard.")
+            store.checkpoint(job["id"], "ollama_planning", "complete", "Ollama finished the storyboard.")
+            store.checkpoint(job["id"], "blender_scene_01", "running", "Blender is rendering scene 1.")
+
+            reopened = JobStore(Path(directory))
+            first_page = reopened.list_events(job["id"], after=0, limit=2)
+            next_page = reopened.list_events(job["id"], after=first_page[-1]["id"], limit=10)
+
+            self.assertEqual([event["status"] for event in first_page], ["running", "complete"])
+            self.assertEqual(first_page[0]["stage"], "ollama_planning")
+            self.assertEqual(len(next_page), 1)
+            self.assertEqual(next_page[0]["stage"], "blender_scene_01")
+            self.assertGreater(next_page[0]["id"], first_page[-1]["id"])
+
+    def test_event_cursor_is_scoped_to_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            first = store.create("First", {})
+            second = store.create("Second", {})
+            store.checkpoint(first["id"], "assembly", "running", "FFmpeg started.")
+            self.assertEqual(store.list_events(second["id"]), [])
+
     def test_generated_plan_payload_survives_update_and_reopen(self):
         with tempfile.TemporaryDirectory() as directory:
             store = JobStore(Path(directory))
