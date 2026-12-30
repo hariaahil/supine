@@ -17,6 +17,7 @@ type ProductionInput = {
   aspectRatio: "16:9" | "9:16" | "1:1";
   duration: "60–90 seconds" | "2–3 minutes" | "3–5 minutes" | "5–10 minutes";
   requestKey: string;
+  retryJobId?: string;
 };
 
 type GroqResult = {
@@ -181,10 +182,14 @@ export async function POST(request: Request) {
     const body = await request.json() as Record<string, unknown>;
     const topic = cleanText(body.topic, 2000);
     const requestKey = cleanText(body.requestKey, 160);
+    const retryJobId = body.retryJobId === undefined ? undefined : cleanText(body.retryJobId, 36);
     const aspectRatio = body.aspectRatio;
     const duration = body.duration;
     if (!topic || !requestKey || !/^[A-Za-z0-9_-]{8,160}$/.test(requestKey)) {
       return jsonError("Enter a topic and submit a valid production request.", 400);
+    }
+    if (body.retryJobId !== undefined && (!retryJobId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(retryJobId))) {
+      return jsonError("The retry job identifier is invalid.", 400);
     }
     if (aspectRatio !== "16:9" && aspectRatio !== "9:16" && aspectRatio !== "1:1") {
       return jsonError("Choose a supported video format.", 400);
@@ -192,7 +197,7 @@ export async function POST(request: Request) {
     if (duration !== "60–90 seconds" && duration !== "2–3 minutes" && duration !== "3–5 minutes" && duration !== "5–10 minutes") {
       return jsonError("Choose a supported target length.", 400);
     }
-    input = { topic, requestKey, aspectRatio, duration };
+    input = { topic, requestKey, aspectRatio, duration, ...(retryJobId ? { retryJobId } : {}) };
   } catch {
     return jsonError("The production request is invalid.", 400);
   }
@@ -207,6 +212,8 @@ export async function POST(request: Request) {
   let projectId = "";
   let providerRequestsUsed = 0;
   let extraRequestsRecorded = false;
+  const reservedRequests = input.retryJobId ? 1 : 2;
+  let retryResearchNotes = "";
 
   async function trackedGroqChat(
     messages: Array<{ role: "system" | "user"; content: string }>,
@@ -235,7 +242,7 @@ export async function POST(request: Request) {
 
   async function recordExtraProviderRequests() {
     if (extraRequestsRecorded) return;
-    const extra = Math.max(0, providerRequestsUsed - 2);
+    const extra = Math.max(0, providerRequestsUsed - reservedRequests);
     if (extra > 0) {
       await pool.query(
         `UPDATE frameforge.free_provider_daily_usage
@@ -276,61 +283,98 @@ export async function POST(request: Request) {
     const quota = await client.query(
       `INSERT INTO frameforge.free_provider_daily_usage
          (provider, usage_date, request_count)
-       VALUES ($1, CURRENT_DATE, 2)
+       VALUES ($1, CURRENT_DATE, $3)
        ON CONFLICT (provider, usage_date) DO UPDATE
-         SET request_count = frameforge.free_provider_daily_usage.request_count + 2,
+         SET request_count = frameforge.free_provider_daily_usage.request_count + $3,
              updated_at = now()
          WHERE frameforge.free_provider_daily_usage.request_count + 2 <= $2
        RETURNING request_count`,
-      [PROVIDER, DAILY_REQUEST_CAP],
+      [PROVIDER, DAILY_REQUEST_CAP, reservedRequests],
     );
     if (quota.rowCount !== 1) {
       await client.query("ROLLBACK");
       return jsonError("FrameForge has reached its conservative daily Free Cloud request cap. Try again tomorrow; no paid fallback will be used.", 429);
     }
 
-    const title = input.topic.length > 80 ? input.topic.slice(0, 77).trimEnd() + "..." : input.topic;
-    const project = await client.query(
-      `INSERT INTO frameforge.cloud_projects
-         (user_id, title, topic, aspect_ratio, duration_label)
-       VALUES ($1::uuid, $2, $3, $4, $5)
-       RETURNING id`,
-      [userId, title, input.topic, input.aspectRatio, input.duration],
-    );
-    projectId = String(project.rows[0].id);
+    if (input.retryJobId) {
+      const retry = await client.query(
+        `SELECT j.id, j.project_id, j.research_notes
+         FROM frameforge.cloud_production_jobs j
+         JOIN frameforge.cloud_projects p ON p.id = j.project_id AND p.user_id = j.user_id
+         WHERE j.id = $1::uuid AND j.user_id = $2::uuid
+           AND j.status = 'failed' AND j.research_notes IS NOT NULL
+           AND p.topic = $3 AND p.aspect_ratio = $4 AND p.duration_label = $5
+         FOR UPDATE OF j`,
+        [input.retryJobId, userId, input.topic, input.aspectRatio, input.duration],
+      );
+      if (retry.rowCount !== 1) {
+        await client.query("ROLLBACK");
+        return jsonError("This failed job has no saved research to resume, or it does not belong to this account.", 404);
+      }
+      jobId = String(retry.rows[0].id);
+      projectId = String(retry.rows[0].project_id);
+      retryResearchNotes = String(retry.rows[0].research_notes);
+      await client.query(
+        `UPDATE frameforge.cloud_production_jobs
+         SET status = 'running', stage = 'script_storyboard', progress = 55,
+             error = NULL, updated_at = now()
+         WHERE id = $1::uuid AND user_id = $2::uuid`,
+        [jobId, userId],
+      );
+    } else {
+      const title = input.topic.length > 80 ? input.topic.slice(0, 77).trimEnd() + "..." : input.topic;
+      const project = await client.query(
+        `INSERT INTO frameforge.cloud_projects
+           (user_id, title, topic, aspect_ratio, duration_label)
+         VALUES ($1::uuid, $2, $3, $4, $5)
+         RETURNING id`,
+        [userId, title, input.topic, input.aspectRatio, input.duration],
+      );
+      projectId = String(project.rows[0].id);
 
-    const job = await client.query(
-      `INSERT INTO frameforge.cloud_production_jobs
-         (user_id, project_id, request_key, status, stage, progress, provider, model)
-       VALUES ($1::uuid, $2::uuid, $3, 'running', 'research', 10, $4, $5)
-       RETURNING id`,
-      [userId, projectId, input.requestKey, PROVIDER, MODEL],
-    );
-    jobId = String(job.rows[0].id);
+      const job = await client.query(
+        `INSERT INTO frameforge.cloud_production_jobs
+           (user_id, project_id, request_key, status, stage, progress, provider, model)
+         VALUES ($1::uuid, $2::uuid, $3, 'running', 'research', 10, $4, $5)
+         RETURNING id`,
+        [userId, projectId, input.requestKey, PROVIDER, MODEL],
+      );
+      jobId = String(job.rows[0].id);
+    }
 
     await client.query("COMMIT");
     client.release();
     client = undefined;
 
-    const research = await trackedGroqChat([
-      {
-        role: "system",
-        content: "You are FrameForge's research and fact-checking agent. Use browser search. Prefer primary sources, official technical documentation, standards bodies, universities and peer-reviewed research. Separate verified facts from estimates and disputed claims. Include source titles and direct URLs in the notes. Never invent citations, dates, measurements or source links. If evidence is insufficient, say so.",
-      },
-      {
-        role: "user",
-        content: `Research this educational/engineering video topic for a ${input.duration} ${input.aspectRatio} production: ${input.topic}. Return concise, source-linked research notes with: core explanation, 5-10 verifiable claims, the evidence and source URL for each claim, important caveats, common misconceptions, and concepts that need careful visual treatment. Use current sources where relevant.`,
-      },
-    ], true, 1700);
+    const research: GroqResult = retryResearchNotes
+      ? { content: retryResearchNotes, inputTokens: 0, outputTokens: 0, requestCount: 0 }
+      : await trackedGroqChat([
+          {
+            role: "system",
+            content: "You are FrameForge's research and fact-checking agent. Use browser search. Prefer primary sources, official technical documentation, standards bodies, universities and peer-reviewed research. Separate verified facts from estimates and disputed claims. Include source titles and direct URLs in the notes. Never invent citations, dates, measurements or source links. If evidence is insufficient, say so.",
+          },
+          {
+            role: "user",
+            content: `Research this educational/engineering video topic for a ${input.duration} ${input.aspectRatio} production: ${input.topic}. Return concise, source-linked research notes with: core explanation, 5-10 verifiable claims, the evidence and source URL for each claim, important caveats, common misconceptions, and concepts that need careful visual treatment. Use current sources where relevant.`,
+          },
+        ], true, 1700);
 
-    await pool.query(
-      `UPDATE frameforge.cloud_production_jobs
-       SET stage = 'script_storyboard', progress = 55, research_notes = $2, updated_at = now()
-       WHERE id = $1::uuid AND user_id = $3::uuid`,
-      [jobId, research.content, userId],
-    );
-    await recordProviderTokens(research.inputTokens, research.outputTokens);
+    if (!retryResearchNotes) {
+      await pool.query(
+        `UPDATE frameforge.cloud_production_jobs
+         SET stage = 'script_storyboard', progress = 55, research_notes = $2, updated_at = now()
+         WHERE id = $1::uuid AND user_id = $3::uuid`,
+        [jobId, research.content, userId],
+      );
+      await recordProviderTokens(research.inputTokens, research.outputTokens);
+    }
 
+    const planningTokenBudget: Record<ProductionInput["duration"], number> = {
+      "60–90 seconds": 1200,
+      "2–3 minutes": 1800,
+      "3–5 minutes": 2400,
+      "5–10 minutes": 3000,
+    };
     const planning = await trackedGroqChat([
       {
         role: "system",
@@ -340,7 +384,7 @@ export async function POST(request: Request) {
         role: "user",
         content: `Topic: ${input.topic}\nTarget duration: ${input.duration}\nAspect ratio: ${input.aspectRatio}\n\nResearch notes and source evidence:\n${research.content}\n\nCreate the narration script, scene-by-scene storyboard, fact-check summary and visual production plan. Preserve source URLs from the research notes. Mark unsupported or uncertain points explicitly.`,
       },
-    ], false, 3000);
+    ], false, planningTokenBudget[input.duration]);
 
     await recordProviderTokens(planning.inputTokens, planning.outputTokens);
     await recordExtraProviderRequests();
