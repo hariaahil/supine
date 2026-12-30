@@ -1,11 +1,49 @@
+import io
 import json
 import unittest
+import urllib.error
 from unittest.mock import patch
 
-from frameforge.local_planner import generate_production_plan, search_sources
+from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
 
 
 class LocalPlannerTests(unittest.TestCase):
+    @patch("frameforge.local_planner.urllib.request.urlopen")
+    def test_ollama_chat_uses_rtx_3060_memory_safe_defaults(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "message": {"content": "{\\"ok\\": true}"}
+        }).encode("utf-8")
+
+        with patch.dict("os.environ", {}, clear=False):
+            for name in (
+                "FRAMEFORGE_OLLAMA_NUM_CTX",
+                "FRAMEFORGE_OLLAMA_NUM_GPU",
+                "FRAMEFORGE_OLLAMA_NUM_BATCH",
+            ):
+                import os
+                os.environ.pop(name, None)
+            result = _ollama_chat([{"role": "user", "content": "test"}])
+
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(result, "{\\"ok\\": true}")
+        self.assertEqual(payload["options"]["num_ctx"], 4096)
+        self.assertEqual(payload["options"]["num_gpu"], 20)
+        self.assertEqual(payload["options"]["num_batch"], 128)
+
+    @patch("frameforge.local_planner.urllib.request.urlopen")
+    def test_ollama_chat_reports_server_http_errors(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError(
+            "http://127.0.0.1:11434/api/chat",
+            500,
+            "Internal Server Error",
+            {},
+            io.BytesIO(b'{"error":"CUDA allocation failed"}'),
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 500.*CUDA allocation failed"):
+            _ollama_chat([{"role": "user", "content": "test"}])
+
     @patch("frameforge.local_planner.DDGS")
     def test_search_sources_normalizes_and_deduplicates_urls(self, ddgs_class):
         ddgs_class.return_value.text.return_value = [
