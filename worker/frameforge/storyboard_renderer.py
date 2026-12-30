@@ -105,6 +105,10 @@ args = sys.argv[sys.argv.index("--") + 1:]
 spec_path = Path(args[0])
 data = json.loads(spec_path.read_text(encoding="utf-8"))
 width, height = int(data["width"]), int(data["height"])
+portrait = height > width
+view_width = 18.0 if not portrait else 18.0 * width / height
+view_height = 18.0 if portrait else 18.0 * height / width
+LAYOUT_CX, LAYOUT_CY = ((0.0, -2.0) if portrait else (3.8, -0.2))
 
 def material(name, color, metallic=0.0, emission=0.0):
     mat = bpy.data.materials.new(name)
@@ -189,7 +193,7 @@ def wrap_text(value, max_chars=40, max_lines=3):
     return "\n".join(lines)
 
 def make_motif(category, metal, blue, cyan, orange):
-    cx, cy = 3.8, -0.2
+    cx, cy = LAYOUT_CX, LAYOUT_CY
     if category == "aircraft":
         cylinder("Fuselage", (cx, cy, 0.7), 0.34, 5.4, metal, (0, math.pi / 2, 0))
         cube("Main wing", (cx, cy, 0.65), (1.0, 5.4, 0.13), blue, 0.04)
@@ -291,17 +295,23 @@ def build_scene(item):
     white = material("White type", (0.92, 0.96, 1.0), 0, 0.35)
     muted = material("Muted type", (0.43, 0.62, 0.77), 0, 0.25)
 
-    cube("Backdrop", (0, 0, -0.9), (18.0, 10.5, 0.25), navy, 0.2)
-    # Subtle horizontal accent bars anchor the composition.
-    cube("Header rule", (-4.0, 3.85, -0.68), (7.5, 0.035, 0.025), cyan, 0.01)
-    text_obj("FRAMEFORGE  /  TECHNICAL EXPLAINER", (-7.9, 4.15, -0.55), 0.22, muted, "Brand")
-    title = item["title"][:58]
-    text_obj(title, (-7.9, 2.85, -0.55), 0.54, white, "Scene title")
-    description = wrap_text(item["visual_description"][:220], 39, 4)
-    text_obj(description, (-7.9, 0.65, -0.55), 0.29, muted, "Visual description")
-    text_obj("CONCEPTUAL 3D ILLUSTRATION  /  NOT A PHYSICS SIMULATION",
-             (-7.9, -3.95, -0.55), 0.16, muted, "Accuracy note")
-    text_obj("SCENE " + str(item["scene"]).zfill(2), (-7.9, -4.45, -0.55), 0.20, cyan, "Scene number")
+    cube("Backdrop", (0, 0, -0.9), (view_width + 0.5, view_height + 0.5, 0.25), navy, 0.2)
+    if portrait:
+        cube("Header rule", (-2.2, 7.55, -0.68), (4.2, 0.035, 0.025), cyan, 0.01)
+        text_obj("FRAMEFORGE  /  TECHNICAL EXPLAINER", (-4.45, 7.9, -0.55), 0.17, muted, "Brand")
+        text_obj(wrap_text(item["title"][:100], 19, 3), (-4.45, 5.9, -0.55), 0.43, white, "Scene title")
+        text_obj(wrap_text(item["visual_description"][:220], 26, 5), (-4.45, 3.55, -0.55), 0.24, muted, "Visual description")
+        text_obj("CONCEPTUAL 3D ILLUSTRATION  /  NOT A PHYSICS SIMULATION",
+                 (-4.45, -7.35, -0.55), 0.12, muted, "Accuracy note")
+        text_obj("SCENE " + str(item["scene"]).zfill(2), (-4.45, -8.05, -0.55), 0.16, cyan, "Scene number")
+    else:
+        cube("Header rule", (-4.0, 3.85, -0.68), (7.5, 0.035, 0.025), cyan, 0.01)
+        text_obj("FRAMEFORGE  /  TECHNICAL EXPLAINER", (-7.9, 4.15, -0.55), 0.22, muted, "Brand")
+        text_obj(wrap_text(item["title"][:100], 25, 2), (-7.9, 2.9, -0.55), 0.48, white, "Scene title")
+        text_obj(wrap_text(item["visual_description"][:220], 37, 4), (-7.9, 0.35, -0.55), 0.26, muted, "Visual description")
+        text_obj("CONCEPTUAL 3D ILLUSTRATION  /  NOT A PHYSICS SIMULATION",
+                 (-7.9, -3.95, -0.55), 0.14, muted, "Accuracy note")
+        text_obj("SCENE " + str(item["scene"]).zfill(2), (-7.9, -4.45, -0.55), 0.18, cyan, "Scene number")
 
     # Render a reusable, data-selected visual motif. No model-generated code is executed.
     make_motif(item["category"], metal, blue, cyan, orange)
