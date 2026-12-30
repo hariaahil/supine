@@ -1104,6 +1104,8 @@ function AccountPanel() {
 
   useEffect(() => {
     let active = true;
+    // Async session hydration mirrors the initial account state after the external auth request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshAccount().catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your account."); });
     return () => { active = false; };
   }, [refreshAccount]);
