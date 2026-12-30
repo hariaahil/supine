@@ -527,7 +527,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           }
           setCredentialSaved(true);
           setCredentialFingerprint(saveData.credential?.tokenFingerprint ?? null);
-          setWorkerMessage("PC connected and securely saved to your FrameForge account. It will reconnect automatically next time you sign in with this PC online.");
+          setWorkerMessage(supportsStoryBibles
+            ? "PC connected and securely saved to your FrameForge account. Story continuity is ready."
+            : "PC paired and saved, but the worker is older than 0.4.0. Update and restart it to enable Director Mode story continuity.");
         } catch (reason) {
           setCredentialSaved(false);
           setWorkerMessage(
