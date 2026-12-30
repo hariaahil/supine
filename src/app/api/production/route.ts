@@ -70,7 +70,7 @@ async function groqChat(
   jsonMode = false,
 ): Promise<GroqResult> {
   const key = process.env.GROQ_API_KEY;
-  if (!key) throw new ProviderError("Free Cloud is not configured yet. Add GROQ_API_KEY to the Vercel project environment, then redeploy the preview.", 503);
+  if (!key) throw new ProviderError("Hosted Free Cloud planning is not configured. Add GROQ_API_KEY as a secret on the frameforge-studio Cloudflare Worker. Local Automatic Production does not require this key.", 503);
 
   const response = await fetch(GROQ_URL, {
     method: "POST",
@@ -205,7 +205,7 @@ export async function POST(request: Request) {
   }
 
   if (!process.env.GROQ_API_KEY) {
-    return jsonError("Free Cloud provider setup is incomplete. Configure GROQ_API_KEY in Vercel before starting a production.", 503);
+    return jsonError("Hosted Free Cloud planning is not configured. Add the GROQ_API_KEY secret to the frameforge-studio Cloudflare Worker. Local Automatic Production does not require this key.", 503);
   }
 
   const pool = getFrameForgePool();

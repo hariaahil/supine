@@ -19,7 +19,7 @@ The initial adapter uses Groq's OpenAI-compatible Chat Completions API with mode
 - Groq documents a Free plan with model-specific request and token limits. Limits can change and are shared by the provider account/organization.
 - FrameForge applies an additional conservative cap of 60 model requests per day for the shared Groq key. Each production uses two requests.
 - Provider 429 responses are reported; the application does not switch to a paid provider.
-- `GROQ_API_KEY` must be configured as a server-side Vercel environment variable for Preview and Production. Never use a `NEXT_PUBLIC_` prefix and never commit the key.
+- `GROQ_API_KEY` is optional and must be configured as a secret on the `frameforge-studio` Cloudflare Worker for the hosted planner. Add it under Cloudflare Dashboard → Workers & Pages → frameforge-studio → Settings → Variables and Secrets. Never use a `NEXT_PUBLIC_` prefix and never commit the key.
 - Do not switch the Groq account to a paid tier unless the user explicitly authorizes that change.
 
 Official references:
@@ -30,10 +30,10 @@ Official references:
 ## Setup
 
 1. Create a Groq Free-plan API key at https://console.groq.com/keys.
-2. Add it to the Vercel project's Preview environment as `GROQ_API_KEY`.
-3. Deploy a Preview build from `feature/3d-video-creator-studio`.
-4. Apply `database/migrations/0003_free_cloud_production.sql` to the FrameForge Neon branch.
-5. Sign in to the Preview deployment and start a small test production. Confirm the job is saved and the research, script, storyboard and visual plan are returned.
+2. Add it to the Cloudflare Worker as the `GROQ_API_KEY` secret.
+3. Confirm the latest branch has been deployed by Cloudflare Workers Builds.
+4. Confirm `database/migrations/0003_free_cloud_production.sql` has been applied to the FrameForge Neon branch.
+5. Sign in to the Cloudflare deployment and start a small test production. Confirm the job is saved and the research, script, storyboard and visual plan are returned.
 
 Production requires the same server-side variable and migration before enabling the feature on the production domain.
 
