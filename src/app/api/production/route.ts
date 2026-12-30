@@ -43,7 +43,7 @@ function cleanText(value: unknown, max: number): string | null {
 }
 
 function retryDelayMs(message: string): number | null {
-  const match = message.match(/try again in\\s+(\\d+(?:\\.\\d+)?)\\s*s/i);
+  const match = message.match(/try again in\s+(\d+(?:\.\d+)?)\s*s/i);
   if (!match) return null;
   const seconds = Number(match[1]);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 18) return null;
