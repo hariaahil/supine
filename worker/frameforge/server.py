@@ -71,6 +71,12 @@ class JobRequest(BaseModel):
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
 
 
+class AutoProductionRequest(BaseModel):
+    topic: str = Field(min_length=3, max_length=2_000)
+    aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] = "2–3 minutes"
+
+
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str = Field(min_length=1, max_length=12_000)
@@ -142,6 +148,25 @@ def assets(authorization: str | None = Header(default=None)):
 def create_job(request: JobRequest, background: BackgroundTasks, authorization: str | None = Header(default=None)):
     auth(authorization)
     job = store.create(request.title, request.model_dump(exclude_none=True))
+    background.add_task(run_job, job["id"], store, cache)
+    return public_job(job)
+
+
+@app.post("/productions", status_code=202)
+def create_local_production(
+    request: AutoProductionRequest,
+    background: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    topic = " ".join(request.topic.split()).strip()
+    title = topic if len(topic) <= 160 else topic[:157].rstrip() + "..."
+    job = store.create(title, {
+        "auto_plan": True,
+        "topic": topic,
+        "aspect_ratio": request.aspect_ratio,
+        "duration_label": request.duration_label,
+    })
     background.add_task(run_job, job["id"], store, cache)
     return public_job(job)
 
