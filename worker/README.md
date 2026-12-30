@@ -86,7 +86,7 @@ Authenticated endpoints:
 - `GET /assets/stats` — local content-addressed cache statistics.
 - `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
 - `GET /jobs` and `GET /jobs/{id}` — persistent job state, full saved plan and stage checkpoints.
-- `GET /jobs/{id}/events?after=0&limit=100` — authenticated append-only production events with a monotonically increasing event ID. Pass the last received ID as `after` to resume without replaying the full stream. The dashboard polls this cursor-based feed and shows live Ollama, Blender, Piper, FFmpeg and FFprobe activity.
+- `GET /jobs/{id}/events?after=0&limit=100` — authenticated append-only production events with a monotonically increasing event ID. Pass the last received ID as `after` to resume without replaying the full stream. The dashboard polls this cursor-based feed every 1.2 seconds and shows live Ollama, Blender, Piper, FFmpeg and FFprobe activity. If the connection drops, it reconnects and resumes from the last received event ID.
 - `GET /jobs/summary` — lightweight authenticated local-job status for dashboard polling; omits full plan payloads and local output paths.
 
 Example chat request:
