@@ -117,5 +117,12 @@ class StoryContinuityTests(unittest.TestCase):
         self.assertEqual(state["current_action"], "The trio pauses beside a stream.")
 
 
+    def test_character_name_routing_does_not_match_inside_technical_words(self):
+        self.assertEqual(
+            detect_production_mode("How paramagnetic materials respond to magnetic fields"),
+            "educational",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
