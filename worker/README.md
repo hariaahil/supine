@@ -14,19 +14,13 @@ The installer downloads the worker from one pinned production commit, verifies t
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
-## Update an existing worker for Live Studio process monitoring
+## One-click Windows worker update
 
-If your PC already runs worker 0.4.0 from the extracted repository, run this one-time updater from the repository root. It downloads only the five progress-related Python modules from a pinned commit, compiles them before stopping the old worker, checks for active jobs, backs up the previous modules, then starts and verifies worker 0.4.2. It preserves the current `.venv`, jobs, MP4s, SQLite database, cache, token, Piper voice model and GPU applications. It does not restart or kill unrelated tunnel processes.
+From the FrameForge dashboard, open **PC & tools**, download **One-click worker update**, and double-click `Update-FrameForge-Worker.bat` on your Windows PC. No token copy/paste or manual PowerShell command is needed after the PC has been paired.
 
-~~~powershell
-$repo = (Get-Location).Path
-$script = Join-Path $repo 'worker\update-progress-worker.ps1'
-$sha = '9bcf7a8efc4dabdac4743be122e22640acb194e6'
-Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/hariaahil/supine/$sha/worker/update-progress-worker.ps1" -OutFile $script
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
-~~~
+The launcher downloads the current `worker/install-worker.ps1` from the production branch and runs it. The installer resolves the latest branch commit, downloads and validates the worker in a temporary staging folder, refuses to stop a worker with queued/running jobs or an unidentified process, backs up the existing worker code, preserves the Python virtual environment and persistent data, then starts and verifies the updated worker. It checks the authenticated Story Bible API and Live Studio event route. The existing Cloudflare Tunnel can remain running; it continues forwarding to local port 8765.
 
-If the Piper model path is not set in the current PowerShell session and is outside the standard FrameForge voice folders, pass it explicitly with `-PiperModelPath 'FULL_PATH_TO_YOUR_VOICE.onnx'`. The updater stops before interrupting the old worker if it cannot verify the voice model or finds an active production job.
+The updater preserves jobs, MP4s, SQLite data, cache, worker token, Piper voice model and installed GPU applications. It does not expose the bearer token to the dashboard or the download. If the update is refused because a job is active, let the job finish and run the updater again. When the worker restarts, return to **PC & tools** and click **Reconnect saved PC** if it does not reconnect automatically.
 
 ## Start worker and Cloudflare Tunnel together
 

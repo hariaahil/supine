@@ -1308,6 +1308,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                 {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
               </button>
               {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
+              <a className="primary" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href="/downloads/Update-FrameForge-Worker.bat" download="Update-FrameForge-Worker.bat">
+                {workerSupportsLiveEvents ? "Download worker updater" : "Download one-click worker update"} <span>↓</span>
+              </a>
             </div>
             <div className="notice" style={{ marginTop: 14 }}>
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
@@ -1320,7 +1323,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                 <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
               </div>)}
             </div>}
-            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
+            <p className="lead"><b>Easy worker updates:</b> download the updater above and double-click the .bat file on Windows. It fetches the latest worker from the production branch, checks for active jobs, backs up worker code, updates the runtime and verifies the required APIs. If a production is running, the updater refuses to interrupt it; rerun after it finishes. Your saved jobs, MP4s, cache, SQLite data, worker token, Piper voice model and GPU applications are preserved. Keep this page open; the PC worker may disconnect briefly and then reconnect. Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
           </section>
 </>}
           <div className="notice"><span>ⓘ</span><span>{notice}</span></div>
