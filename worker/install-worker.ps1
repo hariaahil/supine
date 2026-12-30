@@ -7,7 +7,6 @@ $ErrorActionPreference = "Stop"
 $Repository = "hariaahil/supine"
 $Branch = "feature/3d-video-creator-studio"
 $ApiBase = "https://api.github.com/repos/$Repository"
-$RawBase = "https://raw.githubusercontent.com/$Repository"
 $Headers = @{
     Accept = "application/vnd.github+json"
     "User-Agent" = "FrameForge-Worker-Installer"
@@ -107,58 +106,34 @@ try {
     Write-Step "Download worker source into a temporary staging folder"
     New-Item -ItemType Directory -Path $StageWorker -Force | Out-Null
 
-    # Use the GitHub Contents API instead of the Git Trees API. This avoids
-    # inconsistent 404 responses from the tree endpoint on some Windows networks.
-    function Add-GitHubDirectoryFiles {
-        param(
-            [Parameter(Mandatory = $true)][string]$RepositoryPath,
-            [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[object]]$Results
-        )
-
-        $encodedPath = ($RepositoryPath -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }
-        $contentsPath = $encodedPath -join "/"
-        $contentsUri = "$ApiBase/contents/$contentsPath" + "?ref=$CommitSha"
-        $listing = @(Invoke-RestMethod -Uri $contentsUri -Headers $Headers -TimeoutSec 30)
-
-        if ($listing.Count -eq 0) {
-            throw "GitHub returned an empty directory listing for $RepositoryPath."
-        }
-
-        foreach ($item in $listing) {
-            if ($item.type -eq "dir") {
-                Add-GitHubDirectoryFiles -RepositoryPath ([string]$item.path) -Results $Results
-            } elseif ($item.type -eq "file" -and $item.download_url) {
-                if (-not ([string]$item.path).StartsWith("worker/")) {
-                    throw "GitHub returned a path outside worker/: $($item.path)"
-                }
-                [void]$Results.Add($item)
-            }
-        }
+    Write-Step "Download the worker archive pinned to the production commit"
+    $ArchivePath = Join-Path $StageRoot "source.zip"
+    $ArchiveUri = "https://codeload.github.com/$Repository/zip/$CommitSha"
+    try {
+        Invoke-WebRequest -Uri $ArchiveUri -OutFile $ArchivePath -UseBasicParsing -TimeoutSec 120 -Headers @{ "User-Agent" = "FrameForge-Worker-Installer" }
+    } catch {
+        throw "Could not download the pinned GitHub source archive ($ArchiveUri): $($_.Exception.Message)"
+    }
+    if (-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf) -or (Get-Item -LiteralPath $ArchivePath).Length -lt 1024) {
+        throw "GitHub returned an empty or incomplete source archive. The existing worker was not changed."
     }
 
-    Write-Step "List worker source files from the pinned GitHub commit"
-    $files = New-Object 'System.Collections.Generic.List[object]'
-    Add-GitHubDirectoryFiles -RepositoryPath "worker" -Results $files
-    if ($files.Count -lt 5) {
-        throw "GitHub returned only $($files.Count) worker files; refusing a partial install."
+    Write-Step "Extract and validate worker source files"
+    Expand-Archive -LiteralPath $ArchivePath -DestinationPath $StageRoot -Force
+    $archiveRoots = @(Get-ChildItem -LiteralPath $StageRoot -Directory | Where-Object {
+        $_.Name -ne "worker" -and (Test-Path -LiteralPath (Join-Path $_.FullName "worker") -PathType Container)
+    })
+    if ($archiveRoots.Count -ne 1) {
+        throw "The pinned GitHub archive did not contain exactly one repository root with a worker directory."
     }
 
-    foreach ($entry in $files) {
-        $relative = ([string]$entry.path).Substring(7).Replace("/", [System.IO.Path]::DirectorySeparatorChar)
-        if ([System.IO.Path]::IsPathRooted($relative) -or $relative -match "(^|[\\/])\.\.([\\/]|$)") {
-            throw "Unsafe path returned by GitHub: $($entry.path)"
-        }
-
-        $destination = Join-Path $StageWorker $relative
-        $parent = Split-Path -Parent $destination
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-
-        $expectedRawPrefix = "$RawBase/$CommitSha/"
-        $downloadUri = [string]$entry.download_url
-        if (-not $downloadUri.StartsWith($expectedRawPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "GitHub returned an unexpected or unpinned download URL for $($entry.path)."
-        }
-        Invoke-WebRequest -Uri $downloadUri -OutFile $destination -UseBasicParsing -TimeoutSec 60 -Headers @{ "User-Agent" = "FrameForge-Worker-Installer" }
+    $archiveWorker = Join-Path $archiveRoots[0].FullName "worker"
+    $sourceFiles = @(Get-ChildItem -LiteralPath $archiveWorker -File -Recurse)
+    if ($sourceFiles.Count -lt 5) {
+        throw "The pinned GitHub archive contained only $($sourceFiles.Count) worker files; refusing a partial install."
+    }
+    Get-ChildItem -LiteralPath $archiveWorker -Force | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $StageWorker -Recurse -Force
     }
 
     $required = @("run-worker.ps1", "requirements.txt", "frameforge/server.py", "frameforge/story_continuity.py")
