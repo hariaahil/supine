@@ -6,6 +6,7 @@ import urllib.error
 from unittest.mock import patch
 
 from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
+from frameforge.story_continuity import default_story_bible
 
 
 class LocalPlannerTests(unittest.TestCase):
@@ -233,6 +234,155 @@ class LocalPlannerTests(unittest.TestCase):
         self.assertGreaterEqual(plan["narration_word_count"], 117)
         self.assertLessEqual(plan["narration_word_count"], 205)
         self.assertEqual(plan["narration"], revised_narration)
+
+
+    @patch("frameforge.local_planner.DDGS")
+    def test_narrative_search_uses_valmiki_queries_and_fallback(self, ddgs_class):
+        source = {
+            "title": "Valmiki Ramayana text",
+            "href": "https://example.org/valmiki-ramayana",
+            "body": "A source excerpt describing the forest journey in the Ramayana.",
+        }
+        ddgs_class.return_value.text.side_effect = [[], [source]]
+        result = search_sources("Rama Sita Lakshmana forest journey", production_mode="narrative")
+        self.assertEqual(result[0]["url"], "https://example.org/valmiki-ramayana")
+        calls = ddgs_class.return_value.text.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertIn("Valmiki Ramayana", calls[0].kwargs["query"])
+        self.assertEqual(calls[0].kwargs["region"], "wt-wt")
+        self.assertNotIn("official technical explanation", calls[0].kwargs["query"])
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_narrative_plan_creates_story_bible_and_scene_continuity(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [{
+            "title": "Valmiki Ramayana source",
+            "href": "https://example.org/ramayana",
+            "body": "The Ramayana recounts Rama's exile with Sita and Lakshmana accompanying him.",
+        }]
+        narration = " ".join([
+            "Rama walked along the forest path while Sita and Lakshmana continued beside him."
+        ] * 12)
+        document = {
+            "title": "Rama, Sita and Lakshmana enter the forest",
+            "narration": narration,
+            "fact_check": {"verified_claims": [], "open_questions": ["Regional retellings may differ."]},
+            "storyboard": [{
+                "scene": 1,
+                "duration_seconds": 75,
+                "narration": narration,
+                "visual_description": "Rama, Sita and Lakshmana walk together along a forest path.",
+                "camera": "Wide tracking composition",
+                "motion": "The trio walks in the same direction.",
+                "transition": "Continue into the next shot",
+                "characters": ["rama", "sita", "lakshmana"],
+                "continuity": "Keep the same costumes, carried bows and relative positions.",
+                "location": "Forest path",
+                "time_of_day": "Morning",
+            }],
+            "visual_plan": [{
+                "scene": 1,
+                "method": "Stylized procedural Blender 3D epic scene",
+                "assets": ["Rama", "Sita", "Lakshmana", "forest path"],
+                "accuracy_checks": ["Use the locked character bible."],
+            }],
+            "story_bible": {
+                "source_tradition": "Valmiki Ramayana-oriented retelling",
+                "characters": [{"id": "rama", "costume_color": "#FFFFFF"}],
+                "timeline": [{"event_id": "forest-entry", "summary": "The trio enters the forest.", "scene": 1}],
+                "current_state": {
+                    "chronology": "After leaving Ayodhya",
+                    "location": "Forest path",
+                    "time_of_day": "Morning",
+                    "characters_present": ["rama", "sita", "lakshmana"],
+                    "carried_props": {"rama": ["bow", "quiver"]},
+                    "unresolved_actions": ["Continue along the path"],
+                    "next_scene": "Continue the forest journey.",
+                },
+            },
+        }
+        ollama_chat.return_value = json.dumps(document)
+
+        plan = generate_production_plan(
+            "Ramayana: Rama, Sita and Lakshmana leave Ayodhya and continue into the forest",
+            "16:9",
+            "60–90 seconds",
+        )
+
+        self.assertEqual(plan["production_mode"], "narrative")
+        self.assertEqual(plan["story_bible"]["universe"], "ramayana")
+        self.assertEqual(len(plan["story_bible"]["characters"]), 5)
+        self.assertEqual(plan["story_bible"]["timeline"][0]["event_id"], "forest-entry")
+        self.assertEqual(plan["story_bible"]["current_state"]["location"], "Forest path")
+        self.assertEqual(plan["storyboard"][0]["characters"], ["rama", "sita", "lakshmana"])
+        self.assertEqual(plan["storyboard"][0]["render_mode"], "narrative")
+        self.assertIn("character visual identities", ollama_chat.call_args.args[0][1]["content"].lower())
+
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.search_sources")
+    def test_saved_ramayana_bible_forces_narrative_continuation(self, search, ollama_chat):
+        search.return_value = [{
+            "title": "Valmiki Ramayana source",
+            "url": "https://example.org/ramayana",
+            "snippet": "A source excerpt about the Ramayana forest journey.",
+        }]
+        narration = " ".join([
+            "Rama, Sita and Lakshmana continue their journey along the quiet forest path."
+        ] * 14)
+        ollama_chat.return_value = json.dumps({
+            "title": "The journey continues",
+            "narration": narration,
+            "fact_check": {"verified_claims": [], "open_questions": ["Some regional details vary."]},
+            "storyboard": [{
+                "scene": 1,
+                "duration_seconds": 75,
+                "narration": narration,
+                "visual_description": "The same trio continue along the same forest path.",
+                "characters": ["rama", "sita", "lakshmana"],
+                "continuity": "Preserve their saved costumes, props and walking direction.",
+                "location": "Forest path",
+                "time_of_day": "Morning",
+            }],
+            "visual_plan": [{
+                "scene": 1,
+                "method": "Stylized procedural Blender 3D epic scene",
+                "assets": ["Rama", "Sita", "Lakshmana", "forest path"],
+                "accuracy_checks": ["Use the saved character bible."],
+            }],
+            "story_bible": {
+                "timeline": [{
+                    "event_id": "continuation",
+                    "summary": "The trio continue the forest journey.",
+                    "scene": 1,
+                }],
+                "current_state": {
+                    "chronology": "Continuing after the previous clip",
+                    "location": "Forest path",
+                    "time_of_day": "Morning",
+                    "characters_present": ["rama", "sita", "lakshmana"],
+                    "carried_props": {"rama": ["bow", "quiver"]},
+                    "unresolved_actions": ["Continue along the path"],
+                    "next_scene": "Continue the forest journey.",
+                },
+            },
+        })
+        previous_bible = default_story_bible("Ramayana")
+
+        plan = generate_production_plan(
+            "Continue the next scene",
+            "16:9",
+            "60–90 seconds",
+            story_bible=previous_bible,
+        )
+
+        self.assertEqual(plan["production_mode"], "narrative")
+        self.assertEqual(plan["story_bible"]["universe"], "ramayana")
+        self.assertEqual(plan["story_bible"]["characters"][0]["id"], "rama")
+        self.assertEqual(plan["storyboard"][0]["render_mode"], "narrative")
+        self.assertEqual(search.call_args.args[0], "Continue the next scene Ramayana")
+        self.assertEqual(search.call_args.kwargs["production_mode"], "narrative")
+        self.assertIn("Existing persistent story bible", ollama_chat.call_args.args[0][1]["content"])
 
 
 if __name__ == "__main__":

@@ -114,10 +114,17 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 raise RuntimeError("Ollama is not installed or not available in PATH. Install Ollama, pull the configured local model, then restart FrameForge.")
             store.update(jid, stage="local_research", progress=5)
             store.checkpoint(jid, "local_research", "running", "Searching public web sources locally and planning with Ollama.")
+            previous_story_bible = payload.get("story_bible")
+            if not isinstance(previous_story_bible, dict) and payload.get("story_bible_id"):
+                saved_bible = store.get_story_bible(str(payload["story_bible_id"]))
+                if not saved_bible:
+                    raise RuntimeError("The selected story bible no longer exists. Refresh saved stories and retry.")
+                previous_story_bible = saved_bible["payload"]
             plan = generate_production_plan(
                 topic=str(payload.get("topic", title)),
                 aspect_ratio=str(payload.get("aspect_ratio", "16:9")),
                 duration_label=str(payload.get("duration_label", "2–3 minutes")),
+                story_bible=previous_story_bible if isinstance(previous_story_bible, dict) else None,
             )
             title = plan["title"]
             payload.update({
@@ -128,13 +135,24 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 "research_notes": plan["research_notes"],
                 "plan": plan,
                 "planner": plan["planner"],
+                "production_mode": plan.get("production_mode", "educational"),
             })
+            if isinstance(plan.get("story_bible"), dict):
+                saved_bible = store.save_story_bible(
+                    str(payload.get("story_bible_id") or "") or None,
+                    title,
+                    plan["story_bible"],
+                )
+                payload["story_bible_id"] = saved_bible["id"]
+                payload["story_bible"] = saved_bible["payload"]
             store.update_payload(jid, payload)
             store.update(jid, title=title, stage="script_storyboard", progress=14)
             store.checkpoint(jid, "local_research", "complete", json.dumps({
                 "model": plan["planner"]["model"],
                 "sources": len(plan["sources"]),
                 "scenes": len(plan["storyboard"]),
+                "story_bible_id": payload.get("story_bible_id"),
+                "story_characters": len((payload.get("story_bible") or {}).get("characters", [])),
             }))
 
         current_stage = "preflight"
@@ -154,7 +172,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
         spec_path = work / "storyboard_render.json"
         spec_path.write_text(
-            json.dumps(blender_payload(scenes, width, height, image_paths), ensure_ascii=False),
+            json.dumps(blender_payload(scenes, width, height, image_paths, payload.get("story_bible")), ensure_ascii=False),
             encoding="utf-8",
         )
         blender_script = work / "render_storyboard.py"

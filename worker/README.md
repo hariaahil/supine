@@ -61,6 +61,22 @@ Example chat request:
 }
 ~~~
 
+## Narrative Director Mode
+
+The local worker detects narrative productions such as the Ramayana and uses a narrative-specific research route instead of appending technical-explainer search terms. Research still uses public DDGS results; excerpts are evidence to review, not complete source texts.
+
+For a Ramayana production, FrameForge creates a persistent story bible with a locked five-character principal cast (Rama, Sita, Lakshmana, Hanuman and Ravana), stable visual palettes, costumes, hair, signature props, continuity rules, chronology and current story state. The bible is stored in the worker's SQLite database and versioned as later clips continue the same story. The dashboard's **Story Continuity** selector lets a later production reuse a saved bible. New productions create a bible automatically when narrative mode is detected.
+
+Narrative scenes retain character IDs, location, time of day and explicit continuity notes. Blender receives the same saved bible for every scene and renders deterministic, stylized procedural 3D character figures and recurring forest set dressing. This provides consistent illustrated character designs across scene cards.
+
+Authenticated continuity endpoints:
+
+- `GET /story-bibles` — list saved story bibles and their current location/next-scene summaries.
+- `GET /story-bibles/{story_bible_id}` — retrieve a saved story bible.
+- `POST /productions` accepts optional `story_bible_id` to continue a saved narrative.
+
+**Current visual limitation:** these are stylized procedural 3D storyboard frames assembled into a video with the existing FFmpeg motion treatment. This stage does not yet include production-quality sculpted character meshes, facial performance, skeletal character animation, crowd simulation or fully animated action choreography. Character continuity is implemented in the stored story data and repeatable procedural scene designs; detailed rigging and animation remain a later stage. The chosen Ramayana appearance is a consistent production interpretation, not a claim that all traditions depict every character identically.
+
 ## Current local production path
 
 The production dashboard can pair with this worker over the browser's permission-gated loopback connection. The worker remains bound to `127.0.0.1`; it is not exposed to the LAN or public internet. Only the dashboard origin listed in `FRAMEFORGE_ALLOWED_ORIGINS` is allowed by CORS.

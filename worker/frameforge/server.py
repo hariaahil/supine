@@ -33,7 +33,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.3.1"
+WORKER_VERSION = "0.4.0"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -70,6 +70,7 @@ class AutoProductionRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=2_000)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] = "2–3 minutes"
+    story_bible_id: str | None = Field(default=None, max_length=64)
 
 
 class ChatMessage(BaseModel):
@@ -156,14 +157,36 @@ def create_local_production(
     auth(authorization)
     topic = " ".join(request.topic.split()).strip()
     title = topic if len(topic) <= 160 else topic[:157].rstrip() + "..."
-    job = store.create(title, {
+    payload = {
         "auto_plan": True,
         "topic": topic,
         "aspect_ratio": request.aspect_ratio,
         "duration_label": request.duration_label,
-    })
+    }
+    if request.story_bible_id:
+        story_bible = store.get_story_bible(request.story_bible_id)
+        if not story_bible:
+            raise HTTPException(404, "Selected story bible was not found. Refresh the saved story list.")
+        payload["story_bible_id"] = request.story_bible_id
+        payload["story_bible"] = story_bible["payload"]
+    job = store.create(title, payload)
     background.add_task(run_job, job["id"], store, cache)
     return public_job(job)
+
+
+@app.get("/story-bibles")
+def list_story_bibles(authorization: str | None = Header(default=None)):
+    auth(authorization)
+    return {"story_bibles": store.list_story_bibles()}
+
+
+@app.get("/story-bibles/{story_bible_id}")
+def get_story_bible(story_bible_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    story_bible = store.get_story_bible(story_bible_id)
+    if not story_bible:
+        raise HTTPException(404, "Story bible not found")
+    return {"story_bible": story_bible}
 
 
 @app.get("/jobs")

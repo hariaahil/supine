@@ -1,6 +1,7 @@
 import unittest
 
 from frameforge.storyboard_renderer import (
+    BLENDER_SCRIPT,
     normalize_storyboard,
     resolution_for_aspect_ratio,
 )
@@ -65,6 +66,74 @@ class StoryboardRendererTests(unittest.TestCase):
         self.assertEqual(resolution_for_aspect_ratio("9:16"), (720, 1280))
         self.assertEqual(resolution_for_aspect_ratio("1:1"), (960, 960))
         self.assertEqual(resolution_for_aspect_ratio("unknown"), (1280, 720))
+
+
+    def test_narrative_scene_retains_character_ids_and_continuity(self):
+        bible = {
+            "characters": [
+                {"id": "rama", "name": "Rama"},
+                {"id": "sita", "name": "Sita"},
+                {"id": "lakshmana", "name": "Lakshmana"},
+            ],
+        }
+        scenes = normalize_storyboard({
+            "production_mode": "narrative",
+            "story_bible": bible,
+            "storyboard": [{
+                "scene": 1,
+                "narration": "The three continue along the forest path.",
+                "visual_description": "Rama, Sita and Lakshmana walking together.",
+                "characters": ["rama", "sita", "lakshmana", "unknown character"],
+                "continuity": "Keep the same costumes and carry the prior walking direction.",
+                "location": "Forest path",
+                "time_of_day": "Morning",
+            }],
+        })
+        self.assertEqual(scenes[0]["characters"], ["rama", "sita", "lakshmana", "unknowncharacter"])
+        self.assertEqual(scenes[0]["continuity"], "Keep the same costumes and carry the prior walking direction.")
+        self.assertEqual(scenes[0]["location"], "Forest path")
+        self.assertEqual(scenes[0]["render_mode"], "narrative")
+        self.assertEqual(scenes[0]["category"], "epic")
+
+    def test_blender_payload_includes_the_locked_story_bible(self):
+        from frameforge.storyboard_renderer import blender_payload
+
+        bible = {"universe": "ramayana", "characters": [{"id": "rama"}]}
+        scene = {
+            "scene": 1, "title": "Forest", "narration": "Continue.",
+            "visual_description": "Forest", "duration_seconds": 5,
+            "camera": "Wide", "motion": "Slow", "transition": "Cut",
+            "characters": ["rama"], "continuity": "Same costume",
+            "location": "Forest", "time_of_day": "Morning",
+            "render_mode": "narrative", "category": "epic",
+        }
+        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible)
+        self.assertEqual(payload["story_bible"], bible)
+        self.assertEqual(payload["scenes"][0]["characters"], ["rama"])
+
+
+    def test_embedded_blender_script_compiles(self):
+        compile(BLENDER_SCRIPT, "frameforge_storyboard_renderer.py", "exec")
+
+
+    def test_scene_keeps_character_blocking_and_action_end_state(self):
+        scenes = normalize_storyboard({
+            "production_mode": "narrative",
+            "storyboard": [{
+                "scene": 1,
+                "narration": "The trio stops beside the stream.",
+                "visual_description": "Rama, Sita and Lakshmana pause at a forest stream.",
+                "characters": ["rama", "sita", "lakshmana"],
+                "character_positions": {
+                    "rama": "left foreground",
+                    "sita": "center",
+                    "lakshmana": "right foreground",
+                },
+                "action_end_state": "The trio is stationary and faces the stream.",
+            }],
+        })
+        self.assertEqual(scenes[0]["character_positions"]["rama"], "left foreground")
+        self.assertEqual(scenes[0]["action_end_state"], "The trio is stationary and faces the stream.")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,11 @@ class JobStore:
                 "job_id TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL, "
                 "detail TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(job_id,stage))"
             )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS story_bibles ("
+                "id TEXT PRIMARY KEY, title TEXT NOT NULL, version INTEGER NOT NULL, "
+                "payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)"
+            )
 
     def connect(self):
         connection = sqlite3.connect(self.db, timeout=30)
@@ -131,3 +136,57 @@ class JobStore:
                 "status=excluded.status,detail=excluded.detail,updated=excluded.updated",
                 (job_id, stage, status, detail, time.time()),
             )
+
+    def save_story_bible(
+        self,
+        story_bible_id: str | None,
+        title: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Create or version a persistent production bible for a continuing film."""
+        now = time.time()
+        bible_id = story_bible_id or str(uuid.uuid4())
+        with self.connect() as connection:
+            existing = connection.execute("SELECT version,created FROM story_bibles WHERE id=?", (bible_id,)).fetchone()
+            version = int(existing['version']) + 1 if existing else 1
+            created = float(existing['created']) if existing else now
+            connection.execute(
+                "INSERT INTO story_bibles (id,title,version,payload,created,updated) "
+                "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                "title=excluded.title,version=excluded.version,payload=excluded.payload,updated=excluded.updated",
+                (bible_id, title[:160], version, json.dumps(payload, ensure_ascii=False), created, now),
+            )
+        return self.get_story_bible(bible_id)
+
+    def get_story_bible(self, story_bible_id: str) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM story_bibles WHERE id=?", (story_bible_id,)
+            ).fetchone()
+            if not row:
+                return None
+            result = dict(row)
+            result["payload"] = json.loads(result["payload"])
+            return result
+
+    def list_story_bibles(self) -> list[dict[str, Any]]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id,title,version,payload,created,updated FROM story_bibles ORDER BY updated DESC LIMIT 100"
+            ).fetchall()
+        output: list[dict[str, Any]] = []
+        for row in rows:
+            payload = json.loads(row["payload"])
+            characters = payload.get("characters", []) if isinstance(payload, dict) else []
+            state = payload.get("current_state", {}) if isinstance(payload, dict) else {}
+            output.append({
+                "id": row["id"],
+                "title": row["title"],
+                "version": row["version"],
+                "created": row["created"],
+                "updated": row["updated"],
+                "characters": [{"id": item.get("id"), "name": item.get("name")} for item in characters if isinstance(item, dict)],
+                "current_location": state.get("location") if isinstance(state, dict) else None,
+                "next_scene": state.get("next_scene") if isinstance(state, dict) else None,
+            })
+        return output
