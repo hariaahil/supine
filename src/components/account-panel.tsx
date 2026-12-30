@@ -73,6 +73,8 @@ export default function AccountPanel() {
 
   useEffect(() => {
     let active = true;
+    // Initial asynchronous session hydration intentionally updates the account UI after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshAccount().catch((reason: unknown) => {
       if (active) {
         setError(reason instanceof Error ? reason.message : "Could not load your account.");
