@@ -469,6 +469,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             "2–3 minutes": (120, 180),
             "3–5 minutes": (180, 300),
             "5–10 minutes": (300, 600),
+            "Story-determined (90 seconds minimum)": (90, 3_600),
         }.get(duration_label)
         spoken_seconds = sum(audio_durations)
         if duration_bounds and not duration_bounds[0] <= spoken_seconds <= duration_bounds[1]:
