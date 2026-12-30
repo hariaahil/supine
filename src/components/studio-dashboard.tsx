@@ -93,6 +93,20 @@ type LocalPlanPayload = {
   research_notes?: string;
 };
 
+type StoredWorkerJobSummary = {
+  id: string;
+  title: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+  created: number;
+  topic?: string;
+  aspect_ratio?: string;
+  duration_label?: string | null;
+  video_available?: boolean;
+};
+
 type StoredWorkerJob = {
   id: string;
   title: string;
@@ -257,6 +271,67 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       window.removeEventListener("frameforge:auth-changed", handleAuthChanged);
     };
   }, []);
+
+  useEffect(() => {
+    if (workerStatus !== "connected" || !workerToken.trim()) return;
+    let active = true;
+
+    async function refreshLocalHistory() {
+      try {
+        const baseUrl = workerUrl.replace(/\/+$/, "");
+        const response = await fetchLocalWorker(baseUrl + "/jobs/summary", {
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await response.json() as { jobs?: StoredWorkerJobSummary[] };
+        if (!active || !Array.isArray(data.jobs)) return;
+
+        setJobs((current) => {
+          const byId = new Map(current.map((item) => [item.id, item]));
+          for (const summary of data.jobs ?? []) {
+            const id = "local:" + summary.id;
+            const previous = byId.get(id);
+            const status: Job["status"] = summary.status === "failed"
+              ? "failed"
+              : summary.status === "completed" ? "ready_for_render"
+              : summary.status === "queued" ? "queued" : "running";
+            byId.set(id, {
+              id,
+              topic: summary.topic ?? previous?.topic ?? summary.title,
+              format: (summary.aspect_ratio ?? "16:9") + " · Local production",
+              duration: summary.duration_label ?? previous?.duration ?? "2–3 minutes",
+              status,
+              createdAt: previous?.createdAt ?? (Number.isFinite(summary.created) ? new Date(summary.created * 1000).toLocaleString() : "Local worker"),
+              stage: summary.stage,
+              progress: summary.progress,
+              error: summary.error,
+              videoReady: summary.video_available ?? previous?.videoReady ?? false,
+              productionMode: "local",
+              researchNotes: previous?.researchNotes,
+              script: previous?.script,
+              storyboard: previous?.storyboard,
+              visualPlan: previous?.visualPlan,
+            });
+          }
+          return Array.from(byId.values()).sort((a, b) => {
+            const aDate = Date.parse(a.createdAt) || 0;
+            const bDate = Date.parse(b.createdAt) || 0;
+            return bDate - aDate;
+          });
+        });
+      } catch {
+        // A transient history poll must not mark a healthy worker disconnected.
+      }
+    }
+
+    const timer = window.setInterval(() => { void refreshLocalHistory(); }, 3000);
+    void refreshLocalHistory();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [workerStatus, workerUrl, workerToken]);
 
   useEffect(() => {
     if (!busy) return;
@@ -900,9 +975,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           </form>
 </>}
           {activeSection === "projects" && <>
-<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
+<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved productions</h2></div><span className="muted-link">{jobs.length} projects</span></div>
           <div className="project-list">
-            {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No cloud projects yet. Start a Free Cloud production above."}</span></div>}
+            {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No productions yet. Start a local or Free Cloud production above."}</span></div>}
             {jobs.map((job) => {
               const label = job.videoReady ? "Video ready" : statusLabel[job.status];
               const statusClass = job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
@@ -967,6 +1042,34 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           {activeSection === "pipeline" && <>
             <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
             <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
+            <section className="create-card" id="production-activity">
+              <div className="section-heading">
+                <div><div className="eyebrow">LIVE JOB HISTORY</div><h2>Production activity</h2></div>
+                <Link className="muted-link" href="/projects">All productions →</Link>
+              </div>
+              {jobs.length === 0 && <p className="lead">{loadingProjects ? "Loading saved productions…" : "No productions yet. Start a production to see its stages and results here."}</p>}
+              <div className="project-list">
+                {jobs.slice(0, 10).map((job) => {
+                  const label = job.videoReady ? "Video ready" : statusLabel[job.status];
+                  const statusClass = job.videoReady || job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
+                  const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
+                  return <article className="project" key={job.id}>
+                    <div className="project-thumb"><div className="thumb-ring"></div><span>{job.productionMode === "local" ? "PC" : "AI"}</span></div>
+                    <div className="project-info">
+                      <b>{job.topic}</b>
+                      <small>{job.format} · {job.duration} · {job.stage ?? "saved"}</small>
+                      <div role="progressbar" aria-label={job.topic + " progress"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} style={{ height: 5, width: "100%", maxWidth: 260, marginTop: 8, borderRadius: 99, background: "rgba(128, 150, 170, .22)", overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: progress + "%", background: job.status === "failed" ? "#d45e5e" : "#3eae8c", borderRadius: 99 }} />
+                      </div>
+                      {job.error && <small className="notice" style={{ marginTop: 8, whiteSpace: "normal" }}>{job.error}</small>}
+                    </div>
+                    <div className={"job-status " + statusClass}><i></i>{label}</div>
+                    <div className="project-date">{job.createdAt}</div>
+                    <Link className="more" href="/projects">Project history</Link>
+                  </article>;
+                })}
+              </div>
+            </section>
           </>}
           {activeSection === "pc-tools" && <>
 <section className="create-card" id="local-worker">
@@ -1025,7 +1128,8 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
   const aspectRatio = job.payload?.aspect_ratio ?? "16:9";
   const status: Job["status"] = job.status === "failed"
     ? "failed"
-    : job.status === "completed" ? "ready_for_render" : "running";
+    : job.status === "completed" ? "ready_for_render"
+    : job.status === "queued" ? "queued" : "running";
   return {
     id: "local:" + job.id,
     topic: job.payload?.topic ?? job.title,

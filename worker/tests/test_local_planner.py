@@ -1,11 +1,49 @@
+import io
 import json
+import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
-from frameforge.local_planner import generate_production_plan, search_sources
+from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
 
 
 class LocalPlannerTests(unittest.TestCase):
+    @patch("frameforge.local_planner.urllib.request.urlopen")
+    def test_ollama_chat_uses_rtx_3060_memory_safe_defaults(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "message": {"content": json.dumps({"ok": True})}
+        }).encode("utf-8")
+
+        with patch.dict("os.environ", {}, clear=False):
+            for name in (
+                "FRAMEFORGE_OLLAMA_NUM_CTX",
+                "FRAMEFORGE_OLLAMA_NUM_GPU",
+                "FRAMEFORGE_OLLAMA_NUM_BATCH",
+            ):
+                os.environ.pop(name, None)
+            result = _ollama_chat([{"role": "user", "content": "test"}])
+
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(result, json.dumps({"ok": True}))
+        self.assertEqual(payload["options"]["num_ctx"], 4096)
+        self.assertEqual(payload["options"]["num_gpu"], 20)
+        self.assertEqual(payload["options"]["num_batch"], 128)
+
+    @patch("frameforge.local_planner.urllib.request.urlopen")
+    def test_ollama_chat_reports_server_http_errors(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError(
+            "http://127.0.0.1:11434/api/chat",
+            500,
+            "Internal Server Error",
+            {},
+            io.BytesIO(b'{"error":"CUDA allocation failed"}'),
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 500.*CUDA allocation failed"):
+            _ollama_chat([{"role": "user", "content": "test"}])
+
     @patch("frameforge.local_planner.DDGS")
     def test_search_sources_normalizes_and_deduplicates_urls(self, ddgs_class):
         ddgs_class.return_value.text.return_value = [
@@ -102,13 +140,8 @@ class LocalPlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "incomplete visual plan"):
             generate_production_plan("a topic", "16:9", "60–90 seconds")
 
-    @patch("frameforge.local_planner._ollama_chat")
-    @patch("frameforge.local_planner.DDGS")
-    def test_underlength_script_is_rejected_before_rendering(self, ddgs_class, ollama_chat):
-        ddgs_class.return_value.text.return_value = [
-            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
-        ]
-        ollama_chat.return_value = json.dumps({
+    def _short_plan_document(self):
+        return {
             "title": "A topic",
             "narration": "This narration is too short.",
             "fact_check": {"verified_claims": [], "open_questions": []},
@@ -117,16 +150,89 @@ class LocalPlannerTests(unittest.TestCase):
                 "duration_seconds": 75,
                 "narration": "This narration is too short.",
                 "visual_description": "First diagram.",
+                "camera": "Slow orbit",
+                "motion": "Airflow markers move forward",
+                "transition": "Soft fade",
             }],
             "visual_plan": [{
                 "scene": 1,
                 "method": "Diagram",
                 "assets": [],
-                "accuracy_checks": [],
+                "accuracy_checks": ["Keep flow direction accurate."],
             }],
-        })
-        with self.assertRaisesRegex(RuntimeError, "requires 117"):
+        }
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_underlength_script_is_revised_to_requested_duration(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
+        ]
+        revised_narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 11)
+        ollama_chat.side_effect = [
+            json.dumps(self._short_plan_document()),
+            json.dumps({"scene_narration": [revised_narration]}),
+        ]
+
+        plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertEqual(ollama_chat.call_count, 2)
+        self.assertGreaterEqual(plan["narration_word_count"], 117)
+        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertEqual(plan["narration"], revised_narration)
+        self.assertEqual(len(plan["storyboard"]), 1)
+        self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
+        self.assertEqual(
+            plan["visual_plan"][0]["accuracy_checks"],
+            ["Keep flow direction accurate."],
+        )
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_underlength_script_fails_after_bounded_revisions(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
+        ]
+        still_short = "The engine draws air inward."
+        ollama_chat.side_effect = [
+            json.dumps(self._short_plan_document()),
+            json.dumps({"scene_narration": [still_short]}),
+            json.dumps({"scene_narration": [still_short]}),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, "after 2 correction attempts"):
             generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertEqual(ollama_chat.call_count, 3)
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_overlength_script_is_revised_to_requested_duration(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
+        ]
+        long_narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 18)
+        revised_narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 11)
+        document = self._short_plan_document()
+        document["narration"] = long_narration
+        document["storyboard"][0]["narration"] = long_narration
+        ollama_chat.side_effect = [
+            json.dumps(document),
+            json.dumps({"scene_narration": [revised_narration]}),
+        ]
+
+        plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertEqual(ollama_chat.call_count, 2)
+        self.assertGreaterEqual(plan["narration_word_count"], 117)
+        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertEqual(plan["narration"], revised_narration)
 
 
 if __name__ == "__main__":
