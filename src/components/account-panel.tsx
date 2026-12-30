@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { authClient } from "@/lib/neon-auth-client";
+import { createFrameForgeAuthClient } from "@/lib/neon-auth-client";
 
 type AccountUser = {
   id: string;
@@ -33,6 +33,7 @@ export default function AccountPanel() {
   const [error, setError] = useState("");
 
   const refreshAccount = useCallback(async () => {
+    const authClient = createFrameForgeAuthClient();
     const { data, error: sessionError } = await authClient.getSession();
     if (sessionError) throw sessionError;
 
@@ -92,6 +93,7 @@ export default function AccountPanel() {
     setMessage("");
 
     try {
+      const authClient = createFrameForgeAuthClient();
       if (awaitingVerification) {
         const result = await authClient.emailOtp.verifyEmail({ email, otp });
         if (result.error) throw result.error;
@@ -121,6 +123,7 @@ export default function AccountPanel() {
     setBusy(true);
     setError("");
     try {
+      const authClient = createFrameForgeAuthClient();
       const result = await authClient.signOut();
       if (result.error) throw result.error;
       setUser(null);
