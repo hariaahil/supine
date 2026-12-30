@@ -1,0 +1,81 @@
+import unittest
+from unittest.mock import patch
+
+from frameforge.local_planner import generate_production_plan, search_sources
+
+
+class LocalPlannerTests(unittest.TestCase):
+    @patch("frameforge.local_planner.DDGS")
+    def test_search_sources_normalizes_and_deduplicates_urls(self, ddgs_class):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Wing Lift", "href": "https://nasa.gov/lift", "body": "Pressure and airflow"},
+            {"title": "Duplicate", "href": "https://nasa.gov/lift", "body": "Same URL"},
+            {"title": "Bad URL", "href": "javascript:alert(1)", "body": "Ignore"},
+        ]
+        result = search_sources("aircraft wing lift")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["url"], "https://nasa.gov/lift")
+        self.assertEqual(result[0]["snippet"], "Pressure and airflow")
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_local_plan_uses_only_returned_source_urls(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
+        ]
+        ollama_chat.return_value = """{
+          "title":"How wings create lift",
+          "narration":"A wing changes the airflow around it.",
+          "fact_check":{
+            "verified_claims":[
+              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"caveat":"Conceptual explanation."}
+            ],
+            "open_questions":["Exact force distribution depends on wing design."]
+          },
+          "storyboard":[
+            {"scene":1,"duration_seconds":8,"narration":"A wing meets oncoming air.","visual_description":"Airflow over a wing."}
+          ],
+          "visual_plan":[
+            {"scene":1,"method":"Conceptual Blender 3D","assets":["wing"],"accuracy_checks":["Do not imply a CFD simulation."]}
+          ]
+        }"""
+        plan = generate_production_plan("aircraft wing lift", "16:9", "60–90 seconds")
+        self.assertEqual(plan["planner"]["name"], "Ollama")
+        self.assertEqual(plan["storyboard"][0]["category"], "aircraft")
+        self.assertEqual(
+            plan["fact_check"]["verified_claims"][0]["source_urls"],
+            ["https://nasa.gov/lift"],
+        )
+        self.assertIn("not been independently verified", plan["research_notes"])
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_no_search_results_do_not_fabricate_a_plan(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = []
+        with self.assertRaisesRegex(RuntimeError, "found no source results"):
+            generate_production_plan("topic without search evidence", "16:9", "2–3 minutes")
+        ollama_chat.assert_not_called()
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_incomplete_visual_plan_is_rejected(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "Source", "href": "https://example.org/source", "body": "Evidence excerpt."},
+        ]
+        ollama_chat.return_value = """{
+          "title":"A topic","narration":"One narration.",
+          "fact_check":{"verified_claims":[],"open_questions":[]},
+          "storyboard":[
+            {"scene":1,"duration_seconds":4,"narration":"One.","visual_description":"First diagram."},
+            {"scene":2,"duration_seconds":4,"narration":"Two.","visual_description":"Second diagram."}
+          ],
+          "visual_plan":[
+            {"scene":1,"method":"Diagram","assets":[],"accuracy_checks":[]}
+          ]
+        }"""
+        with self.assertRaisesRegex(RuntimeError, "incomplete visual plan"):
+            generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+
+if __name__ == "__main__":
+    unittest.main()
