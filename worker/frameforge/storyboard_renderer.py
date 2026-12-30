@@ -5,10 +5,11 @@ storyboard scene into a small reusable 3D explainer composition.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
-MAX_SCENES = 24
+MAX_SCENES = max(24, min(2_000, int(os.environ.get("FRAMEFORGE_MAX_SCENES", "500"))))
 MAX_NARRATION_CHARS = 12_000
 MAX_DESCRIPTION_CHARS = 700
 
