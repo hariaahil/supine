@@ -1308,6 +1308,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                 {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
               </button>
               {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
+              <a className="primary" href="/downloads/Update-FrameForge-Worker.bat" download="Update-FrameForge-Worker.bat">
+                {workerSupportsLiveEvents ? "Download worker updater" : "Download one-click worker update"} <span>↓</span>
+              </a>
             </div>
             <div className="notice" style={{ marginTop: 14 }}>
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
