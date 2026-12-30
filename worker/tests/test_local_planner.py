@@ -6,6 +6,7 @@ import urllib.error
 from unittest.mock import patch
 
 from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
+from frameforge.story_continuity import default_story_bible
 
 
 class LocalPlannerTests(unittest.TestCase):
@@ -316,6 +317,72 @@ class LocalPlannerTests(unittest.TestCase):
         self.assertEqual(plan["storyboard"][0]["characters"], ["rama", "sita", "lakshmana"])
         self.assertEqual(plan["storyboard"][0]["render_mode"], "narrative")
         self.assertIn("character visual identities", ollama_chat.call_args.args[0][1]["content"].lower())
+
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.search_sources")
+    def test_saved_ramayana_bible_forces_narrative_continuation(self, search, ollama_chat):
+        search.return_value = [{
+            "title": "Valmiki Ramayana source",
+            "url": "https://example.org/ramayana",
+            "snippet": "A source excerpt about the Ramayana forest journey.",
+        }]
+        narration = " ".join([
+            "Rama, Sita and Lakshmana continue their journey along the quiet forest path."
+        ] * 14)
+        ollama_chat.return_value = json.dumps({
+            "title": "The journey continues",
+            "narration": narration,
+            "fact_check": {"verified_claims": [], "open_questions": ["Some regional details vary."]},
+            "storyboard": [{
+                "scene": 1,
+                "duration_seconds": 75,
+                "narration": narration,
+                "visual_description": "The same trio continue along the same forest path.",
+                "characters": ["rama", "sita", "lakshmana"],
+                "continuity": "Preserve their saved costumes, props and walking direction.",
+                "location": "Forest path",
+                "time_of_day": "Morning",
+            }],
+            "visual_plan": [{
+                "scene": 1,
+                "method": "Stylized procedural Blender 3D epic scene",
+                "assets": ["Rama", "Sita", "Lakshmana", "forest path"],
+                "accuracy_checks": ["Use the saved character bible."],
+            }],
+            "story_bible": {
+                "timeline": [{
+                    "event_id": "continuation",
+                    "summary": "The trio continue the forest journey.",
+                    "scene": 1,
+                }],
+                "current_state": {
+                    "chronology": "Continuing after the previous clip",
+                    "location": "Forest path",
+                    "time_of_day": "Morning",
+                    "characters_present": ["rama", "sita", "lakshmana"],
+                    "carried_props": {"rama": ["bow", "quiver"]},
+                    "unresolved_actions": ["Continue along the path"],
+                    "next_scene": "Continue the forest journey.",
+                },
+            },
+        })
+        previous_bible = default_story_bible("Ramayana")
+
+        plan = generate_production_plan(
+            "Continue the next scene",
+            "16:9",
+            "60–90 seconds",
+            story_bible=previous_bible,
+        )
+
+        self.assertEqual(plan["production_mode"], "narrative")
+        self.assertEqual(plan["story_bible"]["universe"], "ramayana")
+        self.assertEqual(plan["story_bible"]["characters"][0]["id"], "rama")
+        self.assertEqual(plan["storyboard"][0]["render_mode"], "narrative")
+        self.assertEqual(search.call_args.args[0], "Continue the next scene Ramayana")
+        self.assertEqual(search.call_args.kwargs["production_mode"], "narrative")
+        self.assertIn("Existing persistent story bible", ollama_chat.call_args.args[0][1]["content"])
 
 
 if __name__ == "__main__":
