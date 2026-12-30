@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .job_store import JobStore
@@ -25,6 +26,72 @@ def _run(command: list[str], timeout: int, label: str) -> subprocess.CompletedPr
         detail = (result.stderr or result.stdout or "No diagnostic output.")[-3000:]
         raise RuntimeError(f"{label} failed: {detail}")
     return result
+
+
+def _run_blender_with_progress(
+    command: list[str],
+    timeout: int,
+    log_path: Path,
+    progress_path: Path,
+    job_id: str,
+    scenes: list[dict],
+    store: JobStore,
+) -> None:
+    """Run Blender while converting its per-scene progress file into durable checkpoints."""
+    started = time.monotonic()
+    completed_scenes = 0
+    active_scene = 0
+    with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
+        process = subprocess.Popen(command, stdout=log_file, stderr=subprocess.STDOUT, text=True)
+        try:
+            while process.poll() is None:
+                if time.monotonic() - started > timeout:
+                    process.kill()
+                    process.wait()
+                    raise RuntimeError(f"Blender storyboard rendering timed out after {timeout} seconds.")
+
+                if progress_path.is_file():
+                    try:
+                        progress = json.loads(progress_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        progress = {}
+                    total = max(1, int(progress.get("total", len(scenes))))
+                    count = max(0, min(total, int(progress.get("completed", 0))))
+                    if progress.get("status") == "running" and count < total and active_scene != count + 1:
+                        active_scene = count + 1
+                        scene_title = str(scenes[count].get("title") or f"Scene {active_scene}")
+                        store.checkpoint(
+                            job_id,
+                            f"blender_scene_{active_scene:02d}",
+                            "running",
+                            f"Blender is building and rendering scene {active_scene} of {total}: {scene_title}.",
+                        )
+                    if count > completed_scenes:
+                        for scene_number in range(completed_scenes + 1, count + 1):
+                            scene_title = str(scenes[scene_number - 1].get("title") or f"Scene {scene_number}")
+                            store.checkpoint(
+                                job_id,
+                                f"blender_scene_{scene_number:02d}",
+                                "complete",
+                                f"Rendered scene {scene_number} of {total}: {scene_title}.",
+                            )
+                        completed_scenes = count
+                        active_scene = count + 1
+                        store.update(
+                            job_id,
+                            stage="3d_render",
+                            progress=25 + int(25 * completed_scenes / total),
+                        )
+                time.sleep(0.5)
+
+            if process.returncode != 0:
+                log_file.flush()
+                log_contents = log_path.read_text(encoding="utf-8", errors="replace")
+                raise RuntimeError("Blender storyboard rendering failed: " + log_contents[-3000:])
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 def _probe_duration(ffprobe: str, path: Path) -> float:
@@ -93,7 +160,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
 
     try:
         store.update(jid, status="running", stage="preflight", progress=2, error=None)
-        store.checkpoint(jid, "preflight", "running")
+        store.checkpoint(jid, "preflight", "running", "Checking the local worker, Blender, Piper, FFmpeg, FFprobe and configured voice model.")
 
         blender = find_tool("blender")
         ffmpeg = find_tool("ffmpeg")
@@ -106,6 +173,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         model = os.environ.get("FRAMEFORGE_PIPER_MODEL")
         if not model or not Path(model).is_file():
             raise RuntimeError("Set FRAMEFORGE_PIPER_MODEL to a downloaded Piper voice .onnx model before production.")
+        store.checkpoint(jid, "preflight", "complete", "All required local tools and the Piper voice model are available.")
 
         if payload.get("auto_plan") is True:
             current_stage = "local_research"
@@ -113,18 +181,33 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             if not ollama:
                 raise RuntimeError("Ollama is not installed or not available in PATH. Install Ollama, pull the configured local model, then restart FrameForge.")
             store.update(jid, stage="local_research", progress=5)
-            store.checkpoint(jid, "local_research", "running", "Searching public web sources locally and planning with Ollama.")
+            store.checkpoint(jid, "local_research", "running", "Director Mode is researching the story and preparing a source-grounded production brief.")
             previous_story_bible = payload.get("story_bible")
             if not isinstance(previous_story_bible, dict) and payload.get("story_bible_id"):
                 saved_bible = store.get_story_bible(str(payload["story_bible_id"]))
                 if not saved_bible:
                     raise RuntimeError("The selected story bible no longer exists. Refresh saved stories and retry.")
                 previous_story_bible = saved_bible["payload"]
+            def planner_progress(activity_stage: str, activity_status: str, detail: str) -> None:
+                store.checkpoint(jid, activity_stage, activity_status, detail)
+                if activity_stage == "research_sources":
+                    progress = 7 if activity_status == "complete" else 5
+                elif activity_stage == "ollama_planning":
+                    progress = 12 if activity_status == "complete" else 9
+                elif activity_stage == "narration_validation":
+                    progress = 14
+                elif activity_stage == "script_storyboard":
+                    progress = 18
+                else:
+                    progress = 5
+                store.update(jid, stage="local_research", progress=progress)
+
             plan = generate_production_plan(
                 topic=str(payload.get("topic", title)),
                 aspect_ratio=str(payload.get("aspect_ratio", "16:9")),
                 duration_label=str(payload.get("duration_label", "2–3 minutes")),
                 story_bible=previous_story_bible if isinstance(previous_story_bible, dict) else None,
+                progress_callback=planner_progress,
             )
             title = plan["title"]
             payload.update({
@@ -145,8 +228,20 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 )
                 payload["story_bible_id"] = saved_bible["id"]
                 payload["story_bible"] = saved_bible["payload"]
+                store.checkpoint(
+                    jid,
+                    "story_bible",
+                    "complete",
+                    f"Saved story bible version {saved_bible['version']} with {len(saved_bible['payload'].get('characters', []))} locked character identities.",
+                )
             store.update_payload(jid, payload)
-            store.update(jid, title=title, stage="script_storyboard", progress=14)
+            store.update(jid, title=title, stage="script_storyboard", progress=18)
+            store.checkpoint(
+                jid,
+                "script_storyboard",
+                "complete",
+                f"Production plan ready: {len(plan['storyboard'])} scenes, {plan['narration_word_count']} spoken words, and {len(plan['sources'])} source references.",
+            )
             store.checkpoint(jid, "local_research", "complete", json.dumps({
                 "model": plan["planner"]["model"],
                 "sources": len(plan["sources"]),
@@ -166,34 +261,50 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
 
         current_stage = "scene_design"
         store.update(jid, stage="scene_design", progress=18 if payload.get("planner") else 10)
-        store.checkpoint(jid, "scene_design", "running")
+        store.checkpoint(jid, "scene_design", "running", f"Preparing {len(scenes)} Blender scene layouts at {width}×{height}.")
         scene_dir = work / "scenes"
         scene_dir.mkdir(parents=True, exist_ok=True)
         image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
         spec_path = work / "storyboard_render.json"
+        progress_path = work / "blender-progress.json"
         spec_path.write_text(
-            json.dumps(blender_payload(scenes, width, height, image_paths, payload.get("story_bible")), ensure_ascii=False),
+            json.dumps(
+                blender_payload(
+                    scenes,
+                    width,
+                    height,
+                    image_paths,
+                    payload.get("story_bible"),
+                    str(progress_path),
+                ),
+                ensure_ascii=False,
+            ),
             encoding="utf-8",
         )
         blender_script = work / "render_storyboard.py"
         blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
-        store.checkpoint(jid, "scene_design", "complete", str(spec_path))
+        store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Blender render specification saved.")
 
         current_stage = "3d_render"
-        store.update(jid, stage="3d_render", progress=25 if payload.get("planner") else 15)
-        store.checkpoint(jid, "3d_render", "running")
-        _run(
+        store.update(jid, stage="3d_render", progress=25)
+        store.checkpoint(jid, "3d_render", "running", f"Blender is rendering {len(scenes)} scene images. The dashboard will update after each scene.")
+        _run_blender_with_progress(
             [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
             7200,
-            "Blender storyboard rendering",
+            work / "blender-render.log",
+            progress_path,
+            jid,
+            scenes,
+            store,
         )
         missing_images = [path for path in image_paths if not Path(path).is_file()]
         if missing_images:
             raise RuntimeError("Blender did not produce every scene image: " + ", ".join(Path(path).name for path in missing_images))
-        store.checkpoint(jid, "3d_render", "complete", f"Rendered {len(image_paths)} scene images at {width}x{height}.")
+        store.update(jid, stage="3d_render", progress=50)
+        store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified all {len(image_paths)} scene images at {width}×{height}.")
         current_stage = "narration"
         store.update(jid, stage="narration", progress=55)
-        store.checkpoint(jid, "narration", "running")
+        store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg packages each scene.")
 
         clips_dir = work / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
@@ -201,6 +312,14 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         audio_durations: list[float] = []
         total_scenes = len(scenes)
         for index, scene in enumerate(scenes):
+            scene_number = index + 1
+            activity_key = f"narration_scene_{scene_number:02d}"
+            store.checkpoint(
+                jid,
+                activity_key,
+                "running",
+                f"Piper is generating narration for scene {scene_number} of {total_scenes}: {scene['title']}.",
+            )
             wav = work / f"narration_{index + 1:02d}.wav"
             try:
                 tts = subprocess.run(
@@ -245,6 +364,12 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             clip_paths.append(clip)
             scene_progress = 55 + int(20 * (index + 1) / total_scenes)
             store.update(jid, stage="narration", progress=scene_progress)
+            store.checkpoint(
+                jid,
+                activity_key,
+                "complete",
+                f"Finished voice track ({audio_duration:.1f}s) and FFmpeg scene clip for scene {scene_number} of {total_scenes}.",
+            )
 
         duration_label = payload.get("duration_label")
         duration_bounds = {
@@ -264,7 +389,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         store.checkpoint(jid, "narration", "complete", f"Generated {len(scenes)} scene-aligned narration tracks ({spoken_seconds:.1f}s spoken audio).")
         current_stage = "assembly"
         store.update(jid, stage="assembly", progress=80)
-        store.checkpoint(jid, "assembly", "running")
+        store.checkpoint(jid, "assembly", "running", f"FFmpeg is joining {len(clip_paths)} scene clips and synchronizing their audio into the final MP4.")
         concat_file = work / "clips.txt"
         concat_file.write_text(
             "".join("file '" + str(path.resolve()).replace("\\", "/").replace("'", r"'\''") + "'\n" for path in clip_paths),
@@ -282,11 +407,11 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             3600,
             "Final MP4 assembly",
         )
-        store.checkpoint(jid, "assembly", "complete", str(output))
+        store.checkpoint(jid, "assembly", "complete", "Final MP4 assembly finished. FFprobe validation is next.")
 
         current_stage = "validation"
         store.update(jid, stage="validation", progress=96)
-        store.checkpoint(jid, "validation", "running")
+        store.checkpoint(jid, "validation", "running", "FFprobe is checking duration, resolution, frame rate, and audio/video streams.")
         metadata = _validate_mp4(ffprobe, output, (width, height))
         if duration_bounds:
             allowed_output_max = duration_bounds[1] + len(scenes) * 0.4
@@ -301,6 +426,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         if payload.get("plan") is not None:
             payload["render_metadata"] = metadata
             store.update_payload(jid, payload)
+        store.checkpoint(jid, "completed", "complete", f"MP4 passed validation: {metadata['duration_seconds']:.1f}s, {metadata['width']}×{metadata['height']}, audio and video present.")
         store.update(
             jid,
             status="completed",
@@ -311,6 +437,18 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         )
     except Exception as exc:
         detail = str(exc)[:3000]
+        try:
+            latest = store.get(jid) or {}
+            for checkpoint in latest.get("checkpoints", []):
+                if checkpoint.get("status") == "running":
+                    store.checkpoint(
+                        jid,
+                        str(checkpoint.get("stage") or current_stage),
+                        "failed",
+                        detail if checkpoint.get("stage") == current_stage else "Stopped because the production failed: " + detail,
+                    )
+        except Exception:
+            pass
         store.checkpoint(jid, current_stage, "failed", detail)
         store.update(jid, status="failed", stage="failed", error=detail)
 
