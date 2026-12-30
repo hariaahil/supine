@@ -180,6 +180,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         clips_dir = work / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
         clip_paths: list[Path] = []
+        audio_durations: list[float] = []
         total_scenes = len(scenes)
         for index, scene in enumerate(scenes):
             wav = work / f"narration_{index + 1:02d}.wav"
@@ -197,7 +198,10 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 detail = (tts.stderr or tts.stdout or "No diagnostic output.")[-2000:]
                 raise RuntimeError(f"Piper narration for scene {index + 1} failed: {detail}")
             audio_duration = _probe_duration(ffprobe, wav)
-            scene_duration = max(float(scene["duration_seconds"]), audio_duration + 0.25)
+            audio_durations.append(audio_duration)
+            # The image loop is timed to the spoken audio. Do not stretch a short
+            # narration to a model-invented scene duration with long silent padding.
+            scene_duration = audio_duration + 0.25
             clip = clips_dir / f"clip_{index + 1:02d}.mp4"
             fade_start = max(0.0, scene_duration - 0.35)
             zoom = (
@@ -224,7 +228,22 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             scene_progress = 55 + int(20 * (index + 1) / total_scenes)
             store.update(jid, stage="narration", progress=scene_progress)
 
-        store.checkpoint(jid, "narration", "complete", f"Generated {len(scenes)} scene-aligned narration tracks.")
+        duration_label = payload.get("duration_label")
+        duration_bounds = {
+            "60–90 seconds": (60, 90),
+            "2–3 minutes": (120, 180),
+            "3–5 minutes": (180, 300),
+            "5–10 minutes": (300, 600),
+        }.get(duration_label)
+        spoken_seconds = sum(audio_durations)
+        if duration_bounds and not duration_bounds[0] <= spoken_seconds <= duration_bounds[1]:
+            raise RuntimeError(
+                f"The generated voice track is {spoken_seconds:.1f} seconds, outside the requested "
+                f"{duration_label} range ({duration_bounds[0]}–{duration_bounds[1]} seconds). "
+                "The project and scene outputs were preserved; revise the narration and retry."
+            )
+
+        store.checkpoint(jid, "narration", "complete", f"Generated {len(scenes)} scene-aligned narration tracks ({spoken_seconds:.1f}s spoken audio).")
         current_stage = "assembly"
         store.update(jid, stage="assembly", progress=80)
         store.checkpoint(jid, "assembly", "running")
@@ -251,6 +270,15 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         store.update(jid, stage="validation", progress=96)
         store.checkpoint(jid, "validation", "running")
         metadata = _validate_mp4(ffprobe, output, (width, height))
+        if duration_bounds:
+            allowed_output_max = duration_bounds[1] + len(scenes) * 0.4
+            if not duration_bounds[0] <= metadata["duration_seconds"] <= allowed_output_max:
+                raise RuntimeError(
+                    f"The final MP4 duration is {metadata['duration_seconds']:.1f}s, outside the requested "
+                    f"{duration_label} range after scene transitions."
+                )
+        metadata["spoken_audio_seconds"] = round(spoken_seconds, 3)
+        metadata["requested_duration"] = duration_label
         store.checkpoint(jid, "validation", "complete", json.dumps(metadata))
         if payload.get("plan") is not None:
             payload["render_metadata"] = metadata
