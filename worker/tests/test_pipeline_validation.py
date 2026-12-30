@@ -1,0 +1,56 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
+
+from frameforge.pipeline import _probe_duration, _validate_mp4
+
+
+class PipelineValidationTests(unittest.TestCase):
+    def test_final_mp4_requires_video_and_audio_streams_and_expected_dimensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "render.mp4"
+            output.write_bytes(b"x" * 60_000)
+            metadata = {
+                "format": {"duration": "12.5"},
+                "streams": [
+                    {"codec_type": "video", "width": 1280, "height": 720, "avg_frame_rate": "24/1"},
+                    {"codec_type": "audio"},
+                ],
+            }
+            mocked = CompletedProcess(args=[], returncode=0, stdout=json.dumps(metadata), stderr="")
+            with patch("frameforge.pipeline._run", return_value=mocked):
+                result = _validate_mp4("ffprobe", output, (1280, 720))
+            self.assertEqual(result["duration_seconds"], 12.5)
+            self.assertEqual(result["width"], 1280)
+            self.assertTrue(result["has_audio"])
+            self.assertTrue(result["has_video"])
+
+    def test_final_mp4_rejects_missing_audio_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "render.mp4"
+            output.write_bytes(b"x" * 60_000)
+            metadata = {
+                "format": {"duration": "12.5"},
+                "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+            }
+            mocked = CompletedProcess(args=[], returncode=0, stdout=json.dumps(metadata), stderr="")
+            with patch("frameforge.pipeline._run", return_value=mocked):
+                with self.assertRaisesRegex(RuntimeError, "both video and audio"):
+                    _validate_mp4("ffprobe", output, (1280, 720))
+
+    def test_audio_probe_reads_positive_duration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wav = Path(directory) / "voice.wav"
+            wav.write_bytes(b"audio")
+            mocked = CompletedProcess(
+                args=[], returncode=0, stdout=json.dumps({"format": {"duration": "3.75"}}), stderr=""
+            )
+            with patch("frameforge.pipeline._run", return_value=mocked):
+                self.assertEqual(_probe_duration("ffprobe", wav), 3.75)
+
+
+if __name__ == "__main__":
+    unittest.main()
