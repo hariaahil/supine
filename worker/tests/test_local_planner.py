@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -23,32 +24,54 @@ class LocalPlannerTests(unittest.TestCase):
         ddgs_class.return_value.text.return_value = [
             {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
         ]
-        ollama_chat.return_value = """{
-          "title":"How wings create lift",
-          "narration":"A wing changes the airflow around it.",
-          "fact_check":{
-            "verified_claims":[
-              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"evidence_quote":"Wing airflow changes pressure.","caveat":"Conceptual explanation."},
-              {"claim":"This uncited claim must not be verified.","source_urls":[],"caveat":""}
-            ],
-            "open_questions":["Exact force distribution depends on wing design."]
-          },
-          "storyboard":[
-            {"scene":1,"duration_seconds":8,"narration":"A wing meets oncoming air.","visual_description":"Airflow over a wing."}
-          ],
-          "visual_plan":[
-            {"scene":1,"method":"Conceptual Blender 3D","assets":["wing"],"accuracy_checks":["Do not imply a CFD simulation."]}
-          ]
-        }"""
+        long_narration = " ".join([
+            "A wing changes the airflow around it and creates a pressure distribution that contributes to aerodynamic lift."
+        ] * 16)
+        document = {
+            "title": "How wings create lift",
+            "narration": long_narration,
+            "fact_check": {
+                "verified_claims": [
+                    {
+                        "claim": "The wing changes airflow.",
+                        "source_urls": ["https://nasa.gov/lift", "https://fake.example/claim"],
+                        "evidence_quote": "Wing airflow changes pressure.",
+                        "caveat": "Conceptual explanation.",
+                    },
+                    {"claim": "This uncited claim must not be verified.", "source_urls": [], "caveat": ""},
+                ],
+                "open_questions": ["Exact force distribution depends on wing design."],
+            },
+            "storyboard": [{
+                "scene": 1,
+                "duration_seconds": 75,
+                "narration": long_narration,
+                "visual_description": "Airflow around a conceptual wing model.",
+                "camera": "Slow orbit",
+                "motion": "Flow markers move around the wing",
+                "transition": "Soft fade",
+            }],
+            "visual_plan": [{
+                "scene": 1,
+                "method": "Conceptual Blender 3D",
+                "assets": ["wing"],
+                "accuracy_checks": ["Do not imply a CFD simulation."],
+            }],
+        }
+        ollama_chat.return_value = json.dumps(document)
         plan = generate_production_plan("aircraft wing lift", "16:9", "60–90 seconds")
         self.assertEqual(plan["planner"]["name"], "Ollama")
         self.assertEqual(plan["storyboard"][0]["category"], "aircraft")
+        self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
         self.assertEqual(
             plan["fact_check"]["verified_claims"][0]["source_urls"],
             ["https://nasa.gov/lift"],
         )
         self.assertIn("Needs source verification: This uncited claim must not be verified.", plan["fact_check"]["open_questions"])
         self.assertIn("Only search excerpts were used", plan["research_notes"])
+        self.assertGreaterEqual(plan["narration_word_count"], 117)
+        self.assertGreater(plan["estimated_narration_seconds"], 60)
+        self.assertEqual(plan["narration"], long_narration)
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
@@ -64,18 +87,45 @@ class LocalPlannerTests(unittest.TestCase):
         ddgs_class.return_value.text.return_value = [
             {"title": "Source", "href": "https://example.org/source", "body": "This source contains a useful evidence excerpt."},
         ]
-        ollama_chat.return_value = """{
-          "title":"A topic","narration":"One narration.",
-          "fact_check":{"verified_claims":[],"open_questions":[]},
-          "storyboard":[
-            {"scene":1,"duration_seconds":4,"narration":"One.","visual_description":"First diagram."},
-            {"scene":2,"duration_seconds":4,"narration":"Two.","visual_description":"Second diagram."}
-          ],
-          "visual_plan":[
-            {"scene":1,"method":"Diagram","assets":[],"accuracy_checks":[]}
-          ]
-        }"""
+        ollama_chat.return_value = json.dumps({
+            "title": "A topic",
+            "narration": "One narration.",
+            "fact_check": {"verified_claims": [], "open_questions": []},
+            "storyboard": [
+                {"scene": 1, "duration_seconds": 4, "narration": "One.", "visual_description": "First diagram."},
+                {"scene": 2, "duration_seconds": 4, "narration": "Two.", "visual_description": "Second diagram."},
+            ],
+            "visual_plan": [
+                {"scene": 1, "method": "Diagram", "assets": [], "accuracy_checks": []},
+            ],
+        })
         with self.assertRaisesRegex(RuntimeError, "incomplete visual plan"):
+            generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_underlength_script_is_rejected_before_rendering(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
+        ]
+        ollama_chat.return_value = json.dumps({
+            "title": "A topic",
+            "narration": "This narration is too short.",
+            "fact_check": {"verified_claims": [], "open_questions": []},
+            "storyboard": [{
+                "scene": 1,
+                "duration_seconds": 75,
+                "narration": "This narration is too short.",
+                "visual_description": "First diagram.",
+            }],
+            "visual_plan": [{
+                "scene": 1,
+                "method": "Diagram",
+                "assets": [],
+                "accuracy_checks": [],
+            }],
+        })
+        with self.assertRaisesRegex(RuntimeError, "requires 117"):
             generate_production_plan("a topic", "16:9", "60–90 seconds")
 
 
