@@ -1,0 +1,183 @@
+[CmdletBinding()]
+param(
+    [string]$DashboardOrigin = "https://frameforge-studio.thari6262.workers.dev",
+    [string]$TunnelUrl = "https://frameforge-worker.targetbud.com",
+    [string]$TunnelTokenFile = (Join-Path $HOME ".cloudflared\ai-token.txt")
+)
+
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$WorkerRoot = $PSScriptRoot
+$StartWorkerScript = Join-Path $WorkerRoot "run-worker.ps1"
+$ServerFile = Join-Path $WorkerRoot "frameforge\server.py"
+$DataRoot = if ($env:FRAMEFORGE_DATA_DIR) {
+    [System.IO.Path]::GetFullPath($env:FRAMEFORGE_DATA_DIR)
+} else {
+    Join-Path $HOME ".frameforge"
+}
+$TokenFile = Join-Path $DataRoot "worker.token"
+$LocalBase = "http://127.0.0.1:8765"
+
+function Write-Step([string]$Message) {
+    Write-Host ""
+    Write-Host "==> $Message" -ForegroundColor Cyan
+}
+
+function Get-Health([string]$Url) {
+    try {
+        return Invoke-RestMethod -Uri "$Url/health" -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 4
+    } catch {
+        return $null
+    }
+}
+
+function Get-ActiveWorkerJobs {
+    if (-not (Test-Path -LiteralPath $TokenFile -PathType Leaf)) {
+        throw "The worker token file is missing: $TokenFile"
+    }
+    $token = (Get-Content -LiteralPath $TokenFile -Raw).Trim()
+    if (-not $token) {
+        throw "The worker token file is empty."
+    }
+    $headers = @{ Authorization = "Bearer $token" }
+    $response = Invoke-RestMethod -Uri "$LocalBase/jobs" -Headers $headers -TimeoutSec 8
+    return @($response.jobs | Where-Object { $_.status -in @("queued", "running") })
+}
+
+Write-Host "FrameForge Studio startup and tunnel verification" -ForegroundColor Green
+Write-Host "Worker source: $WorkerRoot"
+Write-Host "Data directory: $DataRoot"
+Write-Host "Dashboard origin: $DashboardOrigin"
+Write-Host "Tunnel URL: $TunnelUrl"
+
+Write-Step "Validate worker source"
+if (-not (Test-Path -LiteralPath $StartWorkerScript -PathType Leaf)) {
+    throw "Missing run-worker.ps1 in $WorkerRoot"
+}
+if (-not (Test-Path -LiteralPath $ServerFile -PathType Leaf)) {
+    throw "Missing frameforge\server.py in $WorkerRoot"
+}
+$serverSource = Get-Content -LiteralPath $ServerFile -Raw
+$versionMatch = [regex]::Match($serverSource, 'WORKER_VERSION\s*=\s*"(?<version>\d+\.\d+\.\d+)"')
+if (-not $versionMatch.Success) {
+    throw "Could not read WORKER_VERSION from frameforge\server.py."
+}
+$SourceVersion = [version]$versionMatch.Groups["version"].Value
+if ($SourceVersion -lt [version]"0.4.0") {
+    throw "This source is worker $SourceVersion. Director Mode requires 0.4.0 or newer."
+}
+Write-Host "Source worker version: $SourceVersion" -ForegroundColor Green
+
+Write-Step "Start or verify the local worker"
+$localHealth = Get-Health $LocalBase
+if (-not $localHealth) {
+    $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
+    if ($listeners.Count -gt 0) {
+        throw "Port 8765 is occupied, but it did not return a healthy FrameForge worker. No process was stopped."
+    }
+    $powerShellPath = (Get-Process -Id $PID).Path
+    if (-not $powerShellPath) { $powerShellPath = Join-Path $PSHOME "powershell.exe" }
+    $argumentLine = '-NoExit -NoProfile -ExecutionPolicy Bypass -File "' + $StartWorkerScript + '"'
+    Start-Process -FilePath $powerShellPath -ArgumentList $argumentLine -WorkingDirectory $WorkerRoot | Out-Null
+
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Seconds 2
+        $localHealth = Get-Health $LocalBase
+    } while (-not $localHealth -and (Get-Date) -lt $deadline)
+}
+if (-not $localHealth -or $localHealth.service -ne "frameforge-local-worker") {
+    throw "The local FrameForge worker did not become healthy. Check the worker PowerShell window."
+}
+if ([version]$localHealth.version -lt [version]"0.4.0") {
+    throw "The local port 8765 still reports worker $($localHealth.version). Check which process owns that port."
+}
+Write-Host "Local worker: $($localHealth.version)" -ForegroundColor Green
+
+Write-Step "Verify local CORS for the production dashboard"
+$localCors = Invoke-WebRequest -Uri "$LocalBase/health" -Headers @{ Origin = $DashboardOrigin } -UseBasicParsing -TimeoutSec 8
+$localAllowOrigin = [string]$localCors.Headers["Access-Control-Allow-Origin"]
+if ($localAllowOrigin -ne $DashboardOrigin) {
+    throw "Local worker CORS is missing the dashboard origin '$DashboardOrigin'. Received: '$localAllowOrigin'."
+}
+Write-Host "Local CORS allows $localAllowOrigin" -ForegroundColor Green
+
+Write-Step "Locate Cloudflare Tunnel"
+if (-not (Test-Path -LiteralPath $TunnelTokenFile -PathType Leaf)) {
+    throw "Tunnel token file not found at $TunnelTokenFile. The worker is running locally, but the tunnel was not changed."
+}
+$cloudflaredCommand = Get-Command cloudflared -ErrorAction SilentlyContinue
+if ($env:FRAMEFORGE_CLOUDFLARED_PATH -and (Test-Path -LiteralPath $env:FRAMEFORGE_CLOUDFLARED_PATH -PathType Leaf)) {
+    $CloudflaredPath = $env:FRAMEFORGE_CLOUDFLARED_PATH
+} elseif ($cloudflaredCommand) {
+    $CloudflaredPath = $cloudflaredCommand.Source
+} else {
+    throw "cloudflared.exe was not found in PATH. The local worker is healthy, but the tunnel was not changed."
+}
+
+Write-Step "Restart only the connector using this tunnel token file"
+$tokenNeedle = [System.IO.Path]::GetFullPath($TunnelTokenFile)
+$matchingConnectors = @(
+    Get-CimInstance Win32_Process -Filter "Name = 'cloudflared.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.CommandLine -and
+            $_.CommandLine.IndexOf($tokenNeedle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+        }
+)
+foreach ($connector in $matchingConnectors) {
+    Write-Host "Stopping existing FrameForge tunnel connector PID $($connector.ProcessId)..."
+    Stop-Process -Id $connector.ProcessId -ErrorAction Stop
+}
+Start-Sleep -Seconds 2
+$tunnelArguments = 'tunnel run --token-file "' + $TunnelTokenFile + '"'
+Start-Process -FilePath $CloudflaredPath -ArgumentList $tunnelArguments -WorkingDirectory $HOME | Out-Null
+Write-Host "Cloudflare Tunnel started in a separate window. Keep that window open." -ForegroundColor Green
+
+Write-Step "Verify the public tunnel reaches the same worker"
+$remoteHealth = $null
+$deadline = (Get-Date).AddSeconds(75)
+do {
+    Start-Sleep -Seconds 3
+    $remoteHealth = Get-Health $TunnelUrl
+} while (
+    (-not $remoteHealth -or $remoteHealth.service -ne "frameforge-local-worker" -or [version]$remoteHealth.version -lt [version]"0.4.0") -and
+    (Get-Date) -lt $deadline
+)
+if (-not $remoteHealth -or $remoteHealth.service -ne "frameforge-local-worker") {
+    throw "The tunnel did not return a healthy FrameForge worker within 75 seconds. Local worker remains available."
+}
+if ([version]$remoteHealth.version -lt [version]"0.4.0") {
+    throw "The tunnel still reports worker $($remoteHealth.version), while local worker reports $($localHealth.version). Check the Cloudflare Tunnel ingress target."
+}
+if ([version]$remoteHealth.version -ne [version]$localHealth.version) {
+    throw "Local and tunnel worker versions do not match."
+}
+
+$remoteCors = Invoke-WebRequest -Uri "$TunnelUrl/health" -Headers @{ Origin = $DashboardOrigin } -UseBasicParsing -TimeoutSec 10
+$remoteAllowOrigin = [string]$remoteCors.Headers["Access-Control-Allow-Origin"]
+if ($remoteAllowOrigin -ne $DashboardOrigin) {
+    throw "The tunnel worker does not allow dashboard origin '$DashboardOrigin'. Received: '$remoteAllowOrigin'."
+}
+
+Write-Step "Verify Director Mode API and GPU tools"
+$token = (Get-Content -LiteralPath $TokenFile -Raw).Trim()
+$headers = @{ Authorization = "Bearer $token" }
+$storyResponse = Invoke-RestMethod -Uri "$TunnelUrl/story-bibles" -Headers $headers -TimeoutSec 10
+if ($null -eq $storyResponse.story_bibles) {
+    throw "The tunnel worker responded, but the Story Bible API is unavailable."
+}
+$toolResponse = Invoke-RestMethod -Uri "$TunnelUrl/tools" -Headers $headers -TimeoutSec 10
+
+Write-Host ""
+Write-Host "FrameForge Studio is ready." -ForegroundColor Green
+Write-Host "Local worker version:  $($localHealth.version)"
+Write-Host "Tunnel worker version: $($remoteHealth.version)"
+Write-Host "Dashboard CORS:        $remoteAllowOrigin"
+Write-Host "Saved story bibles:    $($storyResponse.story_bibles.Count)"
+foreach ($name in @("ollama", "blender", "piper", "ffmpeg", "ffprobe")) {
+    $entry = $toolResponse.tools.$name
+    $state = if ($entry.available) { "OK" } else { "NOT AVAILABLE" }
+    Write-Host ("{0}: {1} ({2})" -f $name, $state, $entry.version)
+}
+Write-Host "Worker and Cloudflare Tunnel windows must remain open."
