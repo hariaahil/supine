@@ -39,7 +39,7 @@ type Script = {
 
 type WorkerCheckpoint = {
   stage: string;
-  status: "queued" | "running" | "complete" | "completed" | "failed";
+  status: "queued" | "running" | "complete" | "completed" | "failed" | "stopped";
   detail?: string | null;
   updated?: number;
 };
@@ -1442,18 +1442,21 @@ function ProductionProgressPanel({ job, nowMs }: { job: Job; nowMs: number }) {
         <div className="production-activity-title">Production steps</div>
         {visibleCheckpoints.length === 0 ? (
           <p className="production-activity-empty">The worker has accepted the job. The first checkpoint will appear as preflight begins.</p>
-        ) : visibleCheckpoints.map((checkpoint) => (
-          <div className="production-activity-row" key={checkpoint.stage}>
-            <span className={`activity-state activity-state-${checkpoint.status}`}>
-              {checkpoint.status === "complete" || checkpoint.status === "completed" ? "✓" : checkpoint.status === "failed" ? "!" : checkpoint.status === "running" ? "●" : "·"}
-            </span>
-            <div className="production-activity-copy">
-              <b>{checkpointLabel(checkpoint.stage)}</b>
-              {checkpoint.detail && <small>{checkpoint.detail}</small>}
+        ) : visibleCheckpoints.map((checkpoint) => {
+          const displayStatus = stopped && checkpoint.status === "running" ? "stopped" : checkpoint.status;
+          return (
+            <div className="production-activity-row" key={checkpoint.stage}>
+              <span className={`activity-state activity-state-${displayStatus}`}>
+                {displayStatus === "complete" || displayStatus === "completed" ? "✓" : displayStatus === "failed" ? "!" : displayStatus === "stopped" ? "–" : displayStatus === "running" ? "●" : "·"}
+              </span>
+              <div className="production-activity-copy">
+                <b>{checkpointLabel(checkpoint.stage)}</b>
+                {checkpoint.detail && <small>{checkpoint.detail}</small>}
+              </div>
+              <span className="production-activity-status">{displayStatus}</span>
             </div>
-            <span className="production-activity-status">{checkpoint.status}</span>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <p className="production-progress-foot">Updates come from saved worker checkpoints. Remaining percentage reflects pipeline progress, not a time estimate; no ETA is shown until real render timing is measured.</p>
     </section>
