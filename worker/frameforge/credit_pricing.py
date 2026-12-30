@@ -20,6 +20,8 @@ class ModelPrice:
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "ModelPrice":
+        if not isinstance(value, dict):
+            raise ValueError("Each model price must be an object.")
         provider, model = value.get("provider"), value.get("model")
         if not all(isinstance(x, str) and x.strip() for x in (provider, model)):
             raise ValueError("Each model price requires provider and model names.")
@@ -59,6 +61,8 @@ class CreditPricing:
         return cls([ModelPrice.from_dict(item) for item in config["models"]], credits_per_usd)
 
     def quote_chat(self, provider: str, model: str, input_tokens: int, output_tokens: int) -> dict[str, Any]:
+        if not all(isinstance(value, str) and value.strip() for value in (provider, model)):
+            raise ValueError("provider and model must be non-empty strings.")
         for name, value in (("input_tokens", input_tokens), ("output_tokens", output_tokens)):
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer.")
