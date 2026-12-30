@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from frameforge.storyboard_renderer import MAX_SCENES, normalize_storyboard
+from frameforge.local_planner import DURATION_SECONDS
 
 
 class LongFormStoryboardTests(unittest.TestCase):
@@ -19,6 +20,12 @@ class LongFormStoryboardTests(unittest.TestCase):
         result = normalize_storyboard({"storyboard": storyboard, "production_mode": "narrative"})
         self.assertEqual(len(result), 25)
         self.assertEqual(result[-1]["scene"], 25)
+
+    def test_story_determined_duration_has_90_second_minimum(self):
+        target, minimum, maximum = DURATION_SECONDS["Story-determined (90 seconds minimum)"]
+        self.assertGreaterEqual(minimum, 90)
+        self.assertGreaterEqual(target, minimum)
+        self.assertGreater(maximum, target)
 
     def test_configured_scene_limit_is_respected(self):
         storyboard = [
