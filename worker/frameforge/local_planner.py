@@ -202,15 +202,22 @@ Requirements:
     if not isinstance(claims, list):
         claims = []
     sanitized_claims = []
+    uncited_claims = []
     for claim in claims[:12]:
         if not isinstance(claim, dict):
+            continue
+        claim_text = _clean(claim.get("claim"), 500)
+        if not claim_text:
             continue
         urls = claim.get("source_urls", [])
         if not isinstance(urls, list):
             urls = []
         urls = [url for url in urls if isinstance(url, str) and url in allowed_urls]
+        if not urls:
+            uncited_claims.append("Needs source verification: " + claim_text)
+            continue
         sanitized_claims.append({
-            "claim": _clean(claim.get("claim"), 500),
+            "claim": claim_text,
             "source_urls": urls,
             "caveat": _clean(claim.get("caveat"), 500),
         })
@@ -228,7 +235,10 @@ Requirements:
         "narration": narration,
         "fact_check": {
             "verified_claims": sanitized_claims,
-            "open_questions": [_clean(item, 500) for item in open_questions[:12] if isinstance(item, str)],
+            "open_questions": (
+                [_clean(item, 500) for item in open_questions[:12] if isinstance(item, str)]
+                + uncited_claims
+            )[:24],
         },
         "storyboard": storyboard,
         "visual_plan": visual_plan,
