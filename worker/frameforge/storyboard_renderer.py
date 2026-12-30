@@ -91,6 +91,9 @@ def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "narration": narration,
             "visual_description": description,
             "duration_seconds": duration,
+            "camera": _text(item.get("camera"), 300, "Slow, clear establishing view"),
+            "motion": _text(item.get("motion"), 300, "Subtle camera movement with clearly labeled visual emphasis"),
+            "transition": _text(item.get("transition"), 200, "Clean cut"),
             "category": _category(" ".join((title, description, narration))),
         })
     return scenes
