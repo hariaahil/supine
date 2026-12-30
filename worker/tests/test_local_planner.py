@@ -28,7 +28,7 @@ class LocalPlannerTests(unittest.TestCase):
           "narration":"A wing changes the airflow around it.",
           "fact_check":{
             "verified_claims":[
-              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"caveat":"Conceptual explanation."},
+              {"claim":"The wing changes airflow.","source_urls":["https://nasa.gov/lift","https://fake.example/claim"],"evidence_quote":"Wing airflow changes pressure.","caveat":"Conceptual explanation."},
               {"claim":"This uncited claim must not be verified.","source_urls":[],"caveat":""}
             ],
             "open_questions":["Exact force distribution depends on wing design."]
