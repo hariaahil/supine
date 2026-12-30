@@ -2,7 +2,6 @@ import { Pool } from "pg";
 
 declare global {
   // Reuse a single pool across Next.js development reloads and warm Vercel instances.
-  // eslint-disable-next-line no-var
   var frameForgePgPool: Pool | undefined;
 }
 
