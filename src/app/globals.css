@@ -31,3 +31,38 @@
 .account-message{color:#badb9a}
 .account-error{color:#ff9d92}
 @media(max-width:650px){.account-summary{min-width:0;padding:4px 6px}.account-summary-copy small{display:none}.account-popover{position:fixed;top:62px;right:12px;width:min(280px,calc(100vw - 24px))}}
+
+
+/* Categorized FrameForge workspace navigation */
+.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{text-decoration:none;color:inherit}
+.sidebar-nav{display:grid;gap:5px}
+.nav-group-label{padding:18px 10px 7px;color:#60707e;font:9px 'DM Mono';letter-spacing:1.5px}
+.nav-item{display:flex;align-items:center;gap:2px;min-height:42px;border:1px solid transparent;transition:background .16s ease,color .16s ease,border-color .16s ease}
+.nav-item:hover{background:#141e27;color:#dfe8ed}
+.nav-item.active{background:#18242b;color:var(--lime);border-color:#293a32}
+.local-card-connected{border-color:#3a5637;background:#141e18}
+.overview-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:30px 0 12px}
+.shortcut-card{display:flex;align-items:center;gap:12px;min-width:0;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:9px;text-decoration:none;color:var(--text);transition:border-color .16s ease,transform .16s ease}
+.shortcut-card:hover{border-color:#526b44;transform:translateY(-1px)}
+.shortcut-icon{width:35px;height:35px;display:grid;place-items:center;flex-shrink:0;background:#1c2924;color:var(--lime);border-radius:8px;font-size:17px}
+.shortcut-card>span:nth-child(2){display:grid;gap:5px;min-width:0;flex:1}
+.shortcut-card b{font-size:12px}
+.shortcut-card small{font-size:10px;line-height:1.5;color:var(--muted)}
+.shortcut-card>strong{color:var(--lime)}
+.overview-footer-line{display:flex;justify-content:space-between;gap:10px;margin-top:28px;padding:14px 2px;border-top:1px solid var(--line);color:#6f7d89;font:9px 'DM Mono';letter-spacing:1px}
+.pipeline-note{margin-top:18px;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.pipeline-note b{font:600 13px 'Space Grotesk'}
+.pipeline-note p{max-width:760px;margin:7px 0 0;color:var(--muted);font-size:11px;line-height:1.7}
+.mobile-nav{display:none}
+@media(max-width:850px){.sidebar{width:214px;padding:22px 13px}.brand{padding-bottom:34px}.topbar{padding:0 24px}.overview-shortcuts{grid-template-columns:1fr}}
+@media(max-width:650px){
+ .sidebar{display:none}.topbar{height:58px;padding:0 14px}.crumb{font-size:10px}.top-actions{gap:9px}.status-pill{display:none}
+ .content{padding:25px 15px 100px}
+ .mobile-nav{position:fixed;z-index:50;left:10px;right:10px;bottom:10px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:7px;background:#111922f2;border:1px solid #34424b;border-radius:13px;box-shadow:0 12px 35px #0009;backdrop-filter:blur(16px);padding-bottom:max(7px,env(safe-area-inset-bottom))}
+ .mobile-nav a{display:grid;justify-items:center;gap:4px;padding:6px 2px;border-radius:7px;text-decoration:none;color:#81909d}
+ .mobile-nav a span{font-size:16px;line-height:1}.mobile-nav a small{font-size:9px}.mobile-nav a.active{color:var(--lime);background:#223028}
+ .overview-shortcuts{grid-template-columns:1fr;margin-top:20px}.overview-footer-line{font-size:8px;flex-direction:column}
+ .content-projects .project{align-items:flex-start;flex-wrap:wrap}.content-projects .job-status{margin-left:58px}.content-projects .more{margin-left:auto}
+ .content-pipeline .pipeline-steps{display:grid;grid-template-columns:1fr 1fr}.content-pipeline .pipeline-step{padding:9px;background:#131c24;border:1px solid var(--line);border-radius:7px}.content-pipeline .pipeline-line{display:none}
+}

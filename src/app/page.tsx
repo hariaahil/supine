@@ -1,8 +1,19 @@
 "use client";
 
-import AccountPanel from "@/components/account-panel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
+
+type StudioSection = "overview" | "create" | "projects" | "pipeline" | "pc-tools";
+const STUDIO_SECTION_TITLES: Record<StudioSection, string> = {
+  overview: "Overview", create: "New production", projects: "Projects",
+  pipeline: "Production pipeline", "pc-tools": "PC & tools",
+};
+function sectionFromHash(hash: string): StudioSection {
+  const value = hash.replace(/^#/, "");
+  if (value === "new-project") return "create";
+  if (value === "local-worker") return "pc-tools";
+  return ["overview", "create", "projects", "pipeline", "pc-tools"].includes(value) ? value as StudioSection : "overview";
+}
 
 type Scene = {
   scene: number;
@@ -157,6 +168,7 @@ function mapProject(project: ProductionProject): Job {
 }
 
 export default function Home() {
+  const [activeSection, setActiveSection] = useState<StudioSection>("overview");
   const [topic, setTopic] = useState("");
   const [format, setFormat] = useState("16:9 · YouTube");
   const [duration, setDuration] = useState("3–5 minutes");
@@ -183,13 +195,34 @@ export default function Home() {
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
 
   useEffect(() => {
+    const syncSection = () => setActiveSection(sectionFromHash(window.location.hash));
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    window.addEventListener("popstate", syncSection);
+    return () => {
+      window.removeEventListener("hashchange", syncSection);
+      window.removeEventListener("popstate", syncSection);
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
     async function loadProjects() {
       try {
         const sessionResponse = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
         if (!sessionResponse.ok) return;
         const sessionData = await sessionResponse.json() as { user?: unknown } | null;
-        if (!sessionData?.user) return;
+        if (!sessionData?.user) {
+          if (active) {
+            setJobs([]);
+            setCredentialSaved(false);
+            setCredentialFingerprint(null);
+            setWorkerToken("");
+            setWorkerTools(null);
+            setWorkerStatus("disconnected");
+          }
+          return;
+        }
         const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
         if (!tokenResponse.ok) return;
         const tokenData = await tokenResponse.json() as { token?: string };
@@ -232,8 +265,13 @@ export default function Home() {
         if (active) setLoadingProjects(false);
       }
     }
+    const handleAuthChanged = () => { void loadProjects(); };
+    window.addEventListener("frameforge:auth-changed", handleAuthChanged);
     void loadProjects();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener("frameforge:auth-changed", handleAuthChanged);
+    };
   }, []);
 
   useEffect(() => {
@@ -824,67 +862,45 @@ export default function Home() {
   return (
     <main className="shell">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">F</div><div><strong>FRAMEFORGE</strong><span>CREATOR STUDIO</span></div></div>
+        <a className="brand" href="#overview" onClick={() => setActiveSection("overview")}>
+          <div className="brand-mark">F</div><div><strong>FRAMEFORGE</strong><span>CREATOR STUDIO</span></div>
+        </a>
         <div className="workspace-label">WORKSPACE</div>
-        <nav>
-          <a className="nav-item active" href="#overview"><span>◫</span> Overview</a>
-          <a className="nav-item" href="#new-project"><span>＋</span> New production</a>
-          <a className="nav-item" href="#projects"><span>▤</span> Projects</a>
-          <a className="nav-item" href="#pipeline"><span>⌘</span> Production pipeline</a>
+        <nav className="sidebar-nav" aria-label="Workspace navigation">
+          <a className={`nav-item ${activeSection === "overview" ? "active" : ""}`} aria-current={activeSection === "overview" ? "page" : undefined} href="#overview" onClick={() => setActiveSection("overview")}><span>◫</span> Overview</a>
+          <a className={`nav-item ${activeSection === "create" ? "active" : ""}`} aria-current={activeSection === "create" ? "page" : undefined} href="#create" onClick={() => setActiveSection("create")}><span>＋</span> New production</a>
+          <a className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="#projects" onClick={() => setActiveSection("projects")}><span>▤</span> Projects</a>
+          <a className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="#pipeline" onClick={() => setActiveSection("pipeline")}><span>⌘</span> Production pipeline</a>
+          <div className="nav-group-label">SYSTEM</div>
+          <a className={`nav-item ${activeSection === "pc-tools" ? "active" : ""}`} aria-current={activeSection === "pc-tools" ? "page" : undefined} href="#pc-tools" onClick={() => setActiveSection("pc-tools")}><span>⌁</span> PC &amp; tools</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="local-card"><span className="pulse"></span><div><b>Free Cloud + Local</b><small>Free hosted research · local rendering</small></div></div>
-          <div className="profile"><div className="avatar">H</div><div><b>Studio owner</b><small>Personal workspace</small></div><span className="dots">•••</span></div>
+          <div className={`local-card ${workerStatus === "connected" ? "local-card-connected" : ""}`}><span className="pulse"></span><div><b>{workerStatus === "connected" ? "PC connected" : "Free Cloud + Local"}</b><small>{workerStatus === "connected" ? "Local rendering is ready" : "Free hosted research · local rendering"}</small></div></div>
+          <div className="profile"><div className="avatar">F</div><div><b>Production workspace</b><small>Projects &amp; studio tools</small></div><span className="dots">•••</span></div>
         </div>
       </aside>
 
       <section className="main">
-        <header className="topbar"><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><AccountPanel /><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div></header>
-        <div className="content" id="overview">
-          <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">Research, script, storyboard, animate and render with open-source tools running on your PC. Finish with a validated MP4.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
-
-          <div className="stats">
+        <header className="topbar">
+          <div className="crumb">Workspace <span>/</span> {STUDIO_SECTION_TITLES[activeSection]}</div>
+          <div className="top-actions"><AccountPanel /><span className="status-pill"><i></i> SYSTEM READY</span><button className="icon-button" aria-label="Notifications">♧</button></div>
+        </header>
+        <div className={`content content-${activeSection}`}>
+          {activeSection === "overview" && <>
+            <div className="hero-row"><div><div className="eyebrow">AI-POWERED PRODUCTION WORKSPACE</div><h1>Bring complex ideas<br/><em>to life in 3D.</em></h1><p className="lead">Research, script, storyboard, animate and render with open-source tools running on your PC. Finish with a validated MP4.</p></div><div className="hero-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="core">3D</div><div className="float-tag tag-a">✦ VISUALS</div><div className="float-tag tag-b">◉ STORY</div><div className="float-tag tag-c">⌁ MOTION</div></div></div>
+            <div className="stats">
             <div className="stat"><span>PROJECTS</span><b>{jobs.length.toString().padStart(2, "0")}</b><small>{loadingProjects ? "Loading saved projects…" : "Persisted in your workspace"}</small></div>
             <div className="stat"><span>ACTIVE PLANNING</span><b>{activeCount.toString().padStart(2, "0")}</b><small>Research or planning in progress</small></div>
             <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Ollama + Blender + Piper + FFmpeg</small></div>
           </div>
-
-          <section className="create-card" id="local-worker">
-            <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
-            <p className="lead">Your PC performs Blender rendering, Piper narration and FFmpeg assembly. FrameForge hosting is not used for video rendering, and no paid cloud compute is required.</p>
-            <div className="form-bottom" style={{ alignItems: "end", flexWrap: "wrap" }}>
-              <div className="field" style={{ flex: "1 1 220px" }}>
-                <label htmlFor="worker-url">WORKER URL</label>
-                <input id="worker-url" value={workerUrl} onChange={(event) => setWorkerUrl(event.target.value)} style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
-              </div>
-              {!credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
-                <label htmlFor="worker-token">WORKER TOKEN · ONE-TIME PAIRING</label>
-                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste your PC token once; FrameForge will save it securely" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
-              </div>}
-              {credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
-                <label>ACCOUNT-SAVED PC CREDENTIAL</label>
-                <div className="notice">Encrypted in your account database · fingerprint {credentialFingerprint ?? "saved"}</div>
-              </div>}
-              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, true)} disabled={workerStatus === "connecting"}>
-                {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
-              </button>
-              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
+            <div className="overview-shortcuts">
+              <a className="shortcut-card" href="#create" onClick={() => setActiveSection("create")}><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></a>
+              <a className="shortcut-card" href="#projects" onClick={() => setActiveSection("projects")}><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></a>
+              <a className="shortcut-card" href="#pc-tools" onClick={() => setActiveSection("pc-tools")}><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></a>
             </div>
-            <div className="notice" style={{ marginTop: 14 }}>
-              <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
-              <span>{workerMessage}</span>
-            </div>
-            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
-              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
-                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
-                <b>{tool}</b>
-                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
-              </div>)}
-            </div>}
-            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
-          </section>
-
-          <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
+            <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
+          </>}
+          {activeSection === "create" && <>{`<div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
           <form className="create-card" onSubmit={createJob}>
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
@@ -895,9 +911,8 @@ export default function Home() {
               <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
             </div>
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
-          </form>
-
-          <div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
+          </form>`}</>}
+          {activeSection === "projects" && <>{`<div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
           <div className="project-list">
             {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No cloud projects yet. Start a Free Cloud production above."}</span></div>}
             {jobs.map((job) => {
@@ -959,16 +974,59 @@ export default function Home() {
               </div>)}
               {!selectedJob.visualPlan?.length && <p className="lead">Visual planning details are not available yet.</p>}
             </div>
-          </section>}
-
-          <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
-          <div className="notice">ⓘ <span>{notice}</span></div>
+          </section>}`}</>}
+          {activeSection === "pipeline" && <>
+            <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
+            <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
+          </>}
+          {activeSection === "pc-tools" && <>{`<section className="create-card" id="local-worker">
+            <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
+            <p className="lead">Your PC performs Blender rendering, Piper narration and FFmpeg assembly. FrameForge hosting is not used for video rendering, and no paid cloud compute is required.</p>
+            <div className="form-bottom" style={{ alignItems: "end", flexWrap: "wrap" }}>
+              <div className="field" style={{ flex: "1 1 220px" }}>
+                <label htmlFor="worker-url">WORKER URL</label>
+                <input id="worker-url" value={workerUrl} onChange={(event) => setWorkerUrl(event.target.value)} style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>
+              {!credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label htmlFor="worker-token">WORKER TOKEN · ONE-TIME PAIRING</label>
+                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste your PC token once; FrameForge will save it securely" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>}
+              {credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label>ACCOUNT-SAVED PC CREDENTIAL</label>
+                <div className="notice">Encrypted in your account database · fingerprint {credentialFingerprint ?? "saved"}</div>
+              </div>}
+              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, true)} disabled={workerStatus === "connecting"}>
+                {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
+              </button>
+              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Remove saved connection"}</button>}
+            </div>
+            <div className="notice" style={{ marginTop: 14 }}>
+              <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
+              <span>{workerMessage}</span>
+            </div>
+            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
+              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
+                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
+                <b>{tool}</b>
+                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
+              </div>)}
+            </div>}
+            <p className="lead">Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
+          </section>`}</>}
+          <div className="notice"><span>ⓘ</span><span>{notice}</span></div>
           <footer>FRAMEFORGE STUDIO <span>Independent project · Saved production plans · Open-source local rendering</span></footer>
         </div>
       </section>
+
+      <nav className="mobile-nav" aria-label="Mobile workspace navigation">
+        <a className={activeSection === "overview" ? "active" : ""} href="#overview" onClick={() => setActiveSection("overview")}><span>◫</span><small>Home</small></a>
+        <a className={activeSection === "create" ? "active" : ""} href="#create" onClick={() => setActiveSection("create")}><span>＋</span><small>Create</small></a>
+        <a className={activeSection === "projects" ? "active" : ""} href="#projects" onClick={() => setActiveSection("projects")}><span>▤</span><small>Projects</small></a>
+        <a className={activeSection === "pipeline" ? "active" : ""} href="#pipeline" onClick={() => setActiveSection("pipeline")}><span>⌘</span><small>Pipeline</small></a>
+        <a className={activeSection === "pc-tools" ? "active" : ""} href="#pc-tools" onClick={() => setActiveSection("pc-tools")}><span>⌁</span><small>PC tools</small></a>
+      </nav>
     </main>
   );
-}
 function mapLocalWorkerJob(job: StoredWorkerJob): Job {
   const plan = job.payload?.plan;
   const aspectRatio = job.payload?.aspect_ratio ?? "16:9";
@@ -1001,4 +1059,106 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
   };
 }
 
+type AccountUser = { id: string; name?: string; email: string };
+type AccountWallet = { balance: number; lifetimeEarned: number; lifetimeSpent: number };
+
+function AccountPanel() {
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [awaitingVerification, setAwaitingVerification] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const refreshAccount = useCallback(async () => {
+    const sessionResponse = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
+    const sessionData = await sessionResponse.json() as { user?: AccountUser } | null;
+    if (!sessionResponse.ok) throw new Error("Could not check your FrameForge session.");
+    const currentUser = sessionData?.user;
+    if (!currentUser) { setUser(null); setBalance(null); return; }
+    const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+    const tokenData = await tokenResponse.json() as { token?: string; error?: string };
+    if (!tokenResponse.ok || typeof tokenData.token !== "string" || !tokenData.token) {
+      setUser(currentUser); setBalance(null);
+      throw new Error(tokenData.error ?? "Could not obtain a secure cloud session token. Please sign in again.");
+    }
+    setUser(currentUser);
+    const walletResponse = await fetch("/api/credits", { headers: { Authorization: `Bearer ${tokenData.token}` }, cache: "no-store" });
+    const walletData = await walletResponse.json() as { wallet?: AccountWallet; error?: string };
+    if (!walletResponse.ok || !walletData.wallet) { setBalance(null); throw new Error(walletData.error ?? "Could not load your credit wallet."); }
+    setBalance(walletData.wallet.balance);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void refreshAccount().catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your account."); });
+    return () => { active = false; };
+  }, [refreshAccount]);
+
+  async function authRequest(path: string, payload: Record<string, unknown> = {}) {
+    const response = await fetch(`/api/auth/${path}`, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({})) as { message?: string; error?: string };
+    if (!response.ok || data.error) throw new Error(data.message ?? data.error ?? "Authentication request failed. Check your details and try again.");
+    return data;
+  }
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    try {
+      if (awaitingVerification) {
+        await authRequest("email-otp/verify-email", { email, otp });
+        setAwaitingVerification(false); setOtp(""); await refreshAccount();
+        window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Email verified. Your account is ready.");
+      } else if (mode === "sign-up") {
+        await authRequest("sign-up/email", { email, name, password, callbackURL: window.location.origin });
+        setAwaitingVerification(true);
+        setMessage("A verification code was sent to your email. Enter it here to activate your account and receive 5,000 Free Cloud credits.");
+      } else {
+        await authRequest("sign-in/email", { email, password, callbackURL: window.location.origin });
+        await refreshAccount(); window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Signed in successfully.");
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Authentication failed. Check your details and try again."); }
+    finally { setBusy(false); }
+  }
+
+  async function signOut() {
+    setBusy(true); setError("");
+    try {
+      await authRequest("sign-out"); setUser(null); setBalance(null);
+      window.dispatchEvent(new Event("frameforge:auth-changed")); setMessage("Signed out.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Sign-out failed."); }
+    finally { setBusy(false); }
+  }
+
+  if (user) return (
+    <details className="account-menu">
+      <summary className="account-summary"><span className="account-avatar">{user.name?.slice(0, 1).toUpperCase() || "F"}</span><span className="account-summary-copy"><b>{balance === null ? "Wallet" : `${balance.toLocaleString()} credits`}</b><small>{user.email}</small></span><span className="account-caret">⌄</span></summary>
+      <div className="account-popover"><b>{user.name || "FrameForge account"}</b><small>{user.email}</small><div className="account-balance"><span>FREE CLOUD BALANCE</span><strong>{balance === null ? "Loading…" : balance.toLocaleString()}</strong></div><button type="button" className="account-action" onClick={signOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>{error && <p className="account-error">{error}</p>}{message && <p className="account-message">{message}</p>}</div>
+    </details>
+  );
+
+  return (
+    <details className="account-menu">
+      <summary className="account-summary account-summary-guest"><span className="account-avatar">F</span><span className="account-summary-copy"><b>Sign in</b><small>Free Cloud · 5,000 credits</small></span><span className="account-caret">⌄</span></summary>
+      <div className="account-popover account-form-popover">
+        <div className="account-mode"><button type="button" className={mode === "sign-in" ? "selected" : ""} onClick={() => { setMode("sign-in"); setAwaitingVerification(false); setMessage(""); setError(""); }}>Sign in</button><button type="button" className={mode === "sign-up" ? "selected" : ""} onClick={() => { setMode("sign-up"); setAwaitingVerification(false); setMessage(""); setError(""); }}>Create account</button></div>
+        <form className="account-form" onSubmit={submitAuth}>
+          {mode === "sign-up" && !awaitingVerification && <label>Name<input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} /></label>}
+          <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} /></label>
+          {!awaitingVerification && <label>Password<input type="password" autoComplete={mode === "sign-up" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} maxLength={128} /></label>}
+          {awaitingVerification && <label>Email verification code<input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(event) => setOtp(event.target.value)} required minLength={6} maxLength={8} /></label>}
+          <button className="account-action" type="submit" disabled={busy}>{busy ? "Please wait…" : awaitingVerification ? "Verify email" : mode === "sign-up" ? "Create account" : "Sign in"}</button>
+        </form>
+        {message && <p className="account-message">{message}</p>}{error && <p className="account-error">{error}</p>}
+      </div>
+    </details>
+  );
+}
 
