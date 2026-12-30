@@ -7,7 +7,7 @@ Independent workspace for planning realistic 3D educational and engineering vide
 - Responsive production dashboard and brief form: implemented.
 - Persistent local asset-cache foundation: implemented in `worker/frameforge/asset_cache.py`.
 - Cache metadata and integrity checks: SQLite + SHA-256.
-- Production adapters that call the cache (Blender, ComfyUI and TTS), autonomous orchestration, persistent job queue and downloadable MP4 pipeline: still to be connected. The dashboard does not claim that videos have been rendered.
+- Free Cloud research and planning API: implemented behind a server-side Groq Free-plan key; see [Free Cloud setup](docs/free-cloud-production.md).\n- Cloud MP4 rendering, hosted image/video generation and cloud narration: not implemented; final rendering still requires the separate local Blender/Piper/FFmpeg worker. The dashboard does not claim that videos have been rendered.
 
 ## Local asset storage
 
@@ -50,3 +50,4 @@ The cloud account database is a dedicated Neon PostgreSQL project. Its migration
 - The existing local worker and SQLite job store remain local-only and do not consume cloud wallet credits.
 
 This is the account/wallet foundation, not yet a complete paid billing or model-usage metering integration. No paid provider is enabled by this migration.
+\n\n## Free Cloud production\n\nThe dashboard now connects to an authenticated, persistent cloud planning API. It uses Groq's free-plan `openai/gpt-oss-20b` model with built-in browser search to prepare source-linked research notes, a fact-check summary, narration script, storyboard and visual plan. Configure the server-only `GROQ_API_KEY` and apply `database/migrations/0003_free_cloud_production.sql` before using it. Free-tier requests do not deduct the FrameForge wallet, and there is no paid fallback. See [docs/free-cloud-production.md](docs/free-cloud-production.md) for setup and limitations.\n
