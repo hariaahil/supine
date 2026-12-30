@@ -206,6 +206,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [forgetBusy, setForgetBusy] = useState(false);
   const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
   const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
+  const [workerSupportsStoryBibles, setWorkerSupportsStoryBibles] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
   const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
@@ -217,6 +218,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
 
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+  const narrativeBrief = /\b(ramayana|ramayan|mahabharata|mythology|mythological|folklore|legend|epic|saga)\b/i.test(topic);
+  const requiresStoryContinuity = narrativeBrief || Boolean(selectedStoryBibleId);
 
 
   useEffect(() => {
@@ -443,6 +446,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       const supportsJobSummary = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
         (major > 0 || (major === 0 && (minor > 3 || (minor === 3 && patch >= 1))));
       setWorkerSupportsJobSummary(supportsJobSummary);
+      const supportsStoryBibles = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
+        (major > 0 || (major === 0 && minor > 4) || (major === 0 && minor === 4 && patch >= 0));
+      setWorkerSupportsStoryBibles(supportsStoryBibles);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
@@ -531,11 +537,14 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           );
         }
       } else {
-        setWorkerMessage("Saved PC reconnected. Local job history has been restored.");
+        setWorkerMessage(supportsStoryBibles
+          ? "Saved PC reconnected. Job history and story continuity are ready."
+          : "PC reconnected, but its worker is older than 0.4.0. Update and restart the local worker to enable Director Mode story continuity.");
       }
     } catch (reason) {
       setWorkerTools(null);
       setWorkerSupportsJobSummary(false);
+      setWorkerSupportsStoryBibles(false);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
@@ -571,6 +580,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setStoryBibles([]);
       setSelectedStoryBibleId("");
       setWorkerSupportsJobSummary(false);
+      setWorkerSupportsStoryBibles(false);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
     } catch (reason) {
@@ -1052,11 +1062,14 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                 ))}
               </select>
               <small>{storyBibles.length ? "Choose a saved story to continue with its locked cast and latest scene state." : "Saved story bibles appear here after the first narrative production completes."}</small>
+              {workerStatus === "connected" && !workerSupportsStoryBibles && (
+                <small className="notice">Director Mode requires local worker 0.4.0 or newer. Update and restart the PC worker before starting a Ramayana or continuing a saved story.</small>
+              )}
             </div>
             <div className="form-bottom">
               <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
               <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
-              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available || localRenderJob?.status === "queued" || localRenderJob?.status === "running"}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
+              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available || (requiresStoryContinuity && !workerSupportsStoryBibles) || localRenderJob?.status === "queued" || localRenderJob?.status === "running"}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
               <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
             </div>
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
