@@ -69,11 +69,11 @@ The web research provider is the internet's public metasearch backends accessed 
 
 The storyboard renderer accepts scene narration, visual descriptions, duration and aspect ratio. It creates a separate conceptual 3D composition for each storyboard scene in Blender, generates matching scene narration with Piper, assembles animated scene clips with FFmpeg, and validates the final MP4 with FFprobe. Output is saved under `%USERPROFILE%\\.frameforge\\jobs\\<job-id>\\` and is streamed through the authenticated `GET /jobs/{id}/video` route. The browser fetches the file with the worker bearer token and creates a temporary preview/download URL; the token is not placed in the video URL.
 
-Every completed render must contain both video and audio streams, match the requested resolution, and pass FFprobe validation. A job is marked completed only after those checks pass. The generated geometry is a reusable conceptual illustration, not a CFD, physics or engineering validation simulation. High-stakes engineering claims still require source and technical review.
+Every completed render must contain both video and audio streams, match the requested resolution, and pass FFprobe validation. Local planning enforces a narration word-count band for the requested duration, then the renderer measures actual Piper WAV durations and rejects audio or final MP4 durations outside the selected range. Short narration is not stretched with artificial silence. A job is marked completed only after those checks pass. The generated geometry is a reusable conceptual illustration, not a CFD, physics or engineering validation simulation. High-stakes engineering claims still require source and technical review.
 
 ### Dashboard pairing
 
-1. Install Ollama, then run `ollama pull qwen2.5:7b`. Install Blender, FFmpeg (including FFprobe), Piper and a Piper voice model on the Windows PC.
+1. Install Ollama, then run `ollama pull qwen2.5:7b`. Install Blender, FFmpeg (including FFprobe), Piper and a Piper voice model on the Windows PC. The 7B model download is several GB and is a one-time local download.
 2. Set `FRAMEFORGE_PIPER_MODEL` to the full path of the voice `.onnx` model.
 3. Run `worker/run-worker.ps1`. The API listens only on `http://127.0.0.1:8765`.
 4. Copy the bearer token from `%USERPROFILE%\\.frameforge\\worker.token` into the dashboard's **Connect your PC** panel.
