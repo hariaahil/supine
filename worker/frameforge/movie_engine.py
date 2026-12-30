@@ -194,21 +194,29 @@ class ComfyUIClient:
             raise ValueError("ComfyUI output has an invalid filename.")
         if output_type not in {"output", "temp"}:
             raise ValueError("Only ComfyUI output and temporary artifacts can be retrieved.")
-        if subfolder and (Path(subfolder).is_absolute() or ".." in Path(subfolder).parts):
+        normalized_subfolder = subfolder.replace("\\", "/")
+        if normalized_subfolder.startswith("/") or ".." in normalized_subfolder.split("/"):
             raise ValueError("ComfyUI output subfolder is invalid.")
         query = urllib.parse.urlencode({"filename": filename, "subfolder": subfolder, "type": output_type})
         request = urllib.request.Request(f"{self.base_url}/view?{query}")
         target = Path(destination)
         target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                data = response.read()
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ComfyUIError(f"Could not retrieve ComfyUI output {filename}: {exc}") from exc
-        if len(data) < 1024:
-            raise ComfyUIError(f"ComfyUI output {filename} is unexpectedly small.")
         temporary = target.with_suffix(target.suffix + ".part")
-        temporary.write_bytes(data)
+        total_bytes = 0
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response, temporary.open("wb") as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    total_bytes += len(chunk)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            temporary.unlink(missing_ok=True)
+            raise ComfyUIError(f"Could not retrieve ComfyUI output {filename}: {exc}") from exc
+        if total_bytes < 1024:
+            temporary.unlink(missing_ok=True)
+            raise ComfyUIError(f"ComfyUI output {filename} is unexpectedly small.")
         temporary.replace(target)
         return target
 
