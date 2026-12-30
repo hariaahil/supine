@@ -18,15 +18,19 @@ export type EncryptedLocalWorkerToken = {
 };
 
 function getCredentialEncryptionKey(): Buffer {
-  const masterSecret = process.env.NEON_AUTH_COOKIE_SECRET;
-  if (!masterSecret || Buffer.byteLength(masterSecret, "utf8") < 32) {
-    throw new Error("NEON_AUTH_COOKIE_SECRET must be configured with at least 32 bytes.");
+  const encodedKey = process.env.FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY;
+  if (!encodedKey) {
+    throw new Error("FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY is not configured.");
+  }
+  const masterKey = Buffer.from(encodedKey, "base64");
+  if (masterKey.length !== 32) {
+    throw new Error("FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY must be a base64-encoded 32-byte key.");
   }
 
   return Buffer.from(
     hkdfSync(
       "sha256",
-      Buffer.from(masterSecret, "utf8"),
+      masterKey,
       Buffer.from("frameforge-server-side-encryption-v1", "utf8"),
       Buffer.from(CREDENTIAL_CONTEXT, "utf8"),
       32,
