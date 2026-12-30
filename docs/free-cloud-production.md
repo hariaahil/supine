@@ -50,6 +50,8 @@ Groq Free-plan requests are not charged to the FrameForge wallet. The 5,000-cred
 
 ## Explicit limitations
 
-This is the Free Cloud **research and planning** path, not a hosted video renderer. It does not generate images, 3D geometry, voice audio or MP4 files. The final rendering stage still requires the separate local Blender, Piper and FFmpeg worker. The local worker is not exposed publicly and is not invoked by this cloud API.
+This is the Free Cloud **research and planning** adapter, not a hosted video renderer. It does not generate images, 3D geometry, voice audio or MP4 files. To produce the video, pair the dashboard with the Windows loopback worker using the Connect your PC panel. The worker renders each storyboard scene with Blender, creates narration with Piper, assembles the MP4 with FFmpeg, validates it with FFprobe, and returns the file to the browser using an authenticated local endpoint. The worker remains bound to 127.0.0.1 and is not exposed publicly.
+
+The Groq planner is a hosted free-tier service and is not itself open-source infrastructure. The local rendering software is open source. A fully local Ollama-based planner is not yet the default implementation.
 
 The model's source notes and fact-check summary are AI-assisted and must be reviewed for high-stakes engineering/scientific claims before publication. A cited source is evidence to inspect, not proof that every generated statement is correct.
