@@ -102,7 +102,7 @@ def detect_story_universe(topic: str) -> str | None:
 def _clean(value: Any, limit: int, fallback: str = "") -> str:
     if not isinstance(value, str):
         return fallback
-    return re.sub(r"\\s+", " ", value).strip()[:limit] or fallback
+    return " ".join(value.split())[:limit] or fallback
 
 
 def _unique_strings(value: Any, limit: int = 20, item_limit: int = 300) -> list[str]:
