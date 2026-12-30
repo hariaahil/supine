@@ -29,6 +29,14 @@ class CreditPricingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No trusted pricing"):
             self.pricing.quote_chat("provider-a", "unpriced", 100, 100)
 
+    def test_rejects_invalid_provider_or_model_names(self):
+        with self.assertRaisesRegex(ValueError, "provider and model"):
+            self.pricing.quote_chat("", "model-small", 1, 1)
+
+    def test_rejects_non_object_model_entry(self):
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            CreditPricing.from_json('{"models":["invalid"]}')
+
     def test_rejects_negative_token_counts(self):
         with self.assertRaises(ValueError):
             self.pricing.quote_chat("provider-a", "model-small", -1, 0)
