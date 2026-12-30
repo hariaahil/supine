@@ -110,6 +110,26 @@ def _probe_duration(ffprobe: str, path: Path) -> float:
     return duration
 
 
+def _probe_video_duration(ffprobe: str, path: Path) -> float:
+    result = _run(
+        [
+            ffprobe, "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type", "-of", "json", str(path),
+        ],
+        45,
+        f"Shot video validation for {path.name}",
+    )
+    try:
+        data = json.loads(result.stdout)
+        duration = float(data["format"]["duration"])
+        has_video = any(item.get("codec_type") == "video" for item in data["streams"])
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"FFprobe could not read generated shot {path.name}.") from exc
+    if not has_video or duration <= 0:
+        raise RuntimeError(f"Generated shot {path.name} does not contain a valid video stream.")
+    return duration
+
+
 def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int]) -> dict:
     if not output.is_file() or output.stat().st_size < 50_000:
         raise RuntimeError("MP4 validation failed: the output file is missing or unexpectedly small.")
@@ -294,9 +314,13 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 scene_number = index + 1
                 shot_path = scene_dir / f"shot_{scene_number:03d}.mp4"
                 if shot_path.is_file() and shot_path.stat().st_size > 50_000:
-                    generated_video_paths.append(shot_path)
-                    store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Reused preserved Wan shot {shot_path.name}.")
-                    continue
+                    try:
+                        cached_duration = _probe_video_duration(ffprobe, shot_path)
+                        generated_video_paths.append(shot_path)
+                        store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Reused validated Wan shot {shot_path.name} ({cached_duration:.1f}s).")
+                        continue
+                    except RuntimeError:
+                        shot_path.unlink(missing_ok=True)
                 prompt = build_cinematic_shot_prompt(scene, payload.get("story_bible"))
                 store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "running", f"ComfyUI is generating moving shot {scene_number}/{len(scenes)}: {scene['title']}.")
                 try:
@@ -310,8 +334,9 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} failed: {exc}") from exc
                 if not shot_path.is_file() or shot_path.stat().st_size < 50_000:
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} is missing or too small after download.")
+                shot_duration = _probe_video_duration(ffprobe, shot_path)
                 generated_video_paths.append(shot_path)
-                store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Generated and preserved moving shot {shot_path.name} ({shot_path.stat().st_size:,} bytes).")
+                store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Generated and validated moving shot {shot_path.name} ({shot_duration:.1f}s, {shot_path.stat().st_size:,} bytes).")
                 store.update(jid, stage="wan22_render", progress=25 + int(25 * (index + 1) / len(scenes)))
             store.checkpoint(jid, "wan22_render", "complete", f"Generated and verified {len(generated_video_paths)} moving shots with local ComfyUI.")
         else:
