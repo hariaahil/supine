@@ -10,10 +10,18 @@ For **Local Automatic Production**, install Ollama and pull the default Qwen2.5 
 ollama pull qwen2.5:7b
 ~~~
 
-Also install Blender, FFmpeg (including ffprobe), Piper and a Piper voice model. Set the Piper model path before launching:
+Install Blender and FFmpeg (including ffprobe). The worker's `requirements.txt` now installs the open-source `piper-tts` CLI into its own virtual environment, and `run-worker.ps1` adds that environment's Scripts directory to PATH. You only need to download a Piper voice model and its adjacent `.onnx.json` configuration. Example English voice (review the individual voice model card/license before redistribution):
 
 ~~~powershell
-$env:FRAMEFORGE_PIPER_MODEL = 'C:\\Models\\en_US-lessac-medium.onnx'
+New-Item -ItemType Directory -Force C:\\FrameForge\\voices | Out-Null
+Invoke-WebRequest -Uri 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx' -OutFile 'C:\\FrameForge\\voices\\en_US-lessac-medium.onnx'
+Invoke-WebRequest -Uri 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json' -OutFile 'C:\\FrameForge\\voices\\en_US-lessac-medium.onnx.json'
+~~~
+
+Set the Piper model path before launching:
+
+~~~powershell
+$env:FRAMEFORGE_PIPER_MODEL = 'C:\\FrameForge\\voices\\en_US-lessac-medium.onnx'
 .\\run-worker.ps1
 ~~~
 
