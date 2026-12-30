@@ -238,7 +238,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
   useEffect(() => {
-    if (!selectedJob || (selectedJob.status !== "running" && localRenderJob?.status !== "running")) return;
+    const jobIsActive = selectedJob && (selectedJob.status === "queued" || selectedJob.status === "running");
+    const localJobIsActive = localRenderJob?.status === "queued" || localRenderJob?.status === "running";
+    if (!jobIsActive && !localJobIsActive) return;
     const timer = window.setInterval(() => setProgressClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [selectedJob?.id, selectedJob?.status, localRenderJob?.status]);
@@ -906,7 +908,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           setJobs((current) => current.map((item) => item.id === localProjectId ? {
             ...item,
             topic: plan?.title ?? item.topic,
-            status: status === "failed" ? "failed" : status === "completed" ? "ready_for_render" : "running",
+            status: status === "failed" ? "failed" : status === "completed" ? "ready_for_render" : status === "queued" ? "queued" : "running",
             stage: data.stage ?? item.stage,
             progress: data.progress ?? item.progress,
             error: data.error,
@@ -1404,7 +1406,7 @@ function ProductionProgressPanel({ job, nowMs }: { job: Job; nowMs: number }) {
       : job.status === "queued"
         ? "Queued · waiting for the local worker"
         : `${progress}% complete · ${remaining}% remaining`;
-  const visibleCheckpoints = checkpoints.slice(-12);
+  const visibleCheckpoints = checkpoints.slice(-20);
 
   return (
     <section className={`production-progress ${stopped ? "production-progress-failed" : complete ? "production-progress-complete" : ""}`} aria-live="polite" aria-atomic="false">
