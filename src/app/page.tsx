@@ -235,6 +235,27 @@ export default function Home() {
       setNotice(data.note ?? "Research, script, storyboard and visual plan are ready. MP4 rendering is not part of this cloud planning step.");
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : "Free Cloud production failed. Please try again.");
+      try {
+        const refreshTokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        if (refreshTokenResponse.ok) {
+          const refreshTokenData = await refreshTokenResponse.json() as { token?: string };
+          if (refreshTokenData.token) {
+            const projectsResponse = await fetch("/api/production", {
+              headers: { Authorization: \`Bearer \${refreshTokenData.token}\` },
+              cache: "no-store",
+            });
+            if (projectsResponse.ok) {
+              const projectsData = await projectsResponse.json() as { projects?: ProductionProject[] };
+              const refreshedJobs = (projectsData.projects ?? []).map(mapProject);
+              setJobs(refreshedJobs);
+              const latestFailedJob = refreshedJobs.find((job) => job.status === "failed");
+              if (latestFailedJob) setSelectedJobId(latestFailedJob.id);
+            }
+          }
+        }
+      } catch {
+        // Preserve the original provider error if the refresh also fails.
+      }
     } finally {
       setBusy(false);
     }
