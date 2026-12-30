@@ -298,7 +298,6 @@ export default function Home() {
   useEffect(() => {
     if (!localRenderJobId || !workerToken.trim()) return;
     let active = true;
-    let timer: number | undefined;
     async function pollLocalRender() {
       try {
         const baseUrl = workerUrl.replace(/\/+$/, "");
@@ -338,7 +337,7 @@ export default function Home() {
           if (!active) return;
           setVideoUrl(URL.createObjectURL(blob));
           setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
-          if (timer !== undefined) window.clearInterval(timer);
+          window.clearInterval(timer);
         }
         if (status === "failed") {
           videoFetchStarted.current = true;
@@ -351,7 +350,7 @@ export default function Home() {
         setWorkerMessage(reason instanceof Error ? reason.message : "Could not read local render status.");
       }
     }
-    timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
+    const timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
     void pollLocalRender();
     return () => {
       active = false;
