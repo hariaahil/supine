@@ -47,7 +47,8 @@ Authenticated endpoints:
 - `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
 - `GET /assets/stats` — local content-addressed cache statistics.
 - `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
-- `GET /jobs` and `GET /jobs/{id}` — persistent job state and stage checkpoints.
+- `GET /jobs` and `GET /jobs/{id}` — persistent job state, full saved plan and stage checkpoints.
+- `GET /jobs/summary` — lightweight authenticated local-job status for dashboard polling; omits full plan payloads and local output paths.
 
 Example chat request:
 
@@ -74,6 +75,8 @@ The dashboard's **Automatic Production · Local AI** button submits a job to `PO
 4. Runs the Blender/Piper/FFmpeg/FFprobe pipeline and returns the MP4 through the authenticated local video route.
 
 The web research provider is the internet's public metasearch backends accessed through DDGS; it is not a self-hosted search index. DDGS is open-source, but source sites/search backends remain external. Search excerpts are not complete evidence and must be reviewed at their linked URLs. If search fails or returns no results, the worker stops instead of fabricating citations.
+
+The local planner validates the generated narration against the requested duration's word-count band. If the script is too short or too long, it asks Ollama to revise spoken lines only, preserving scene order, visual descriptions and the existing visual plan, with at most two correction attempts. It fails safely before rendering if the corrected script is still outside the required band.
 
 The storyboard renderer accepts scene narration, visual descriptions, duration and aspect ratio. It creates a separate conceptual 3D composition for each storyboard scene in Blender, generates matching scene narration with Piper, assembles animated scene clips with FFmpeg, and validates the final MP4 with FFprobe. Output is saved under `%USERPROFILE%\\.frameforge\\jobs\\<job-id>\\` and is streamed through the authenticated `GET /jobs/{id}/video` route. The browser fetches the file with the worker bearer token and creates a temporary preview/download URL; the token is not placed in the video URL.
 
