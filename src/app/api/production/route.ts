@@ -67,6 +67,7 @@ async function groqChat(
   search: boolean,
   maxCompletionTokens: number,
   retriesRemaining = 1,
+  jsonMode = false,
 ): Promise<GroqResult> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new ProviderError("Free Cloud is not configured yet. Add GROQ_API_KEY to the Vercel project environment, then redeploy the preview.", 503);
@@ -84,6 +85,7 @@ async function groqChat(
       max_completion_tokens: maxCompletionTokens,
       reasoning_effort: "low",
       ...(search ? { tool_choice: "required", tools: [{ type: "browser_search" }] } : {}),
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
     }),
     signal: AbortSignal.timeout(25_000),
     cache: "no-store",
@@ -101,7 +103,7 @@ async function groqChat(
     if (retryDelay !== null) {
       await new Promise((resolve) => setTimeout(resolve, retryDelay));
       try {
-        const retried = await groqChat(messages, search, maxCompletionTokens, retriesRemaining - 1);
+        const retried = await groqChat(messages, search, maxCompletionTokens, retriesRemaining - 1, jsonMode);
         return { ...retried, requestCount: retried.requestCount + 1 };
       } catch (retryError) {
         if (retryError instanceof ProviderError) {
@@ -219,9 +221,10 @@ export async function POST(request: Request) {
     messages: Array<{ role: "system" | "user"; content: string }>,
     search: boolean,
     maxCompletionTokens: number,
+    jsonMode = false,
   ): Promise<GroqResult> {
     try {
-      const result = await groqChat(messages, search, maxCompletionTokens);
+      const result = await groqChat(messages, search, maxCompletionTokens, 1, jsonMode);
       providerRequestsUsed += result.requestCount;
       return result;
     } catch (error) {
@@ -370,9 +373,9 @@ export async function POST(request: Request) {
     }
 
     const planningTokenBudget: Record<ProductionInput["duration"], number> = {
-      "60–90 seconds": 1800,
-      "2–3 minutes": 2200,
-      "3–5 minutes": 2600,
+      "60–90 seconds": 2400,
+      "2–3 minutes": 2600,
+      "3–5 minutes": 2800,
       "5–10 minutes": 3000,
     };
     const planning = await trackedGroqChat([
@@ -384,7 +387,7 @@ export async function POST(request: Request) {
         role: "user",
         content: `Topic: ${input.topic}\nTarget duration: ${input.duration}\nAspect ratio: ${input.aspectRatio}\n\nResearch notes and source evidence:\n${research.content}\n\nCreate the narration script, scene-by-scene storyboard, fact-check summary and visual production plan. Preserve source URLs from the research notes. Mark unsupported or uncertain points explicitly.`,
       },
-    ], false, planningTokenBudget[input.duration]);
+    ], false, planningTokenBudget[input.duration], true);
 
     await recordProviderTokens(planning.inputTokens, planning.outputTokens);
     await recordExtraProviderRequests();
