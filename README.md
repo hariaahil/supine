@@ -7,10 +7,10 @@ Independent workspace for planning realistic 3D educational and engineering vide
 - Responsive production dashboard, saved plans and local worker pairing: implemented.
 - Persistent local asset-cache foundation: implemented in `worker/frameforge/asset_cache.py`.
 - Cache metadata and integrity checks: SQLite + SHA-256.
-- Free Cloud research and planning API: implemented behind a server-side Groq Free-plan key; see [Free Cloud setup](docs/free-cloud-production.md).
+- Optional hosted research and planning API: implemented behind a server-side Groq Free-plan key; it is not required for Local Automatic Production.
 - Storyboard-driven local MP4 rendering: implemented in the Windows worker using Blender, Piper, FFmpeg and FFprobe.
 - The hosted dashboard pairs with the worker through a permission-gated loopback connection; video rendering does not require paid cloud compute.
-- Local Ollama-based research and planning is not yet the default; the current planner is still the hosted Groq adapter.
+- Local Automatic Production: DDGS source discovery + local Ollama planning + Blender + Piper + FFmpeg + FFprobe, with no hosted LLM inference.
 
 ## Local asset storage
 
@@ -36,10 +36,10 @@ Open http://localhost:3000.
 - Blender: storyboard-driven conceptual 3D scene rendering.
 - Piper: local scene-by-scene text-to-speech.
 - FFmpeg / FFprobe: MP4 assembly and stream/duration/resolution validation.
-- Ollama: optional local LLM adapter; replacing hosted research and planning is still in progress.
+- Ollama + Qwen2.5 7B (Apache-2.0): local research synthesis, scripts and storyboards.
 - ComfyUI: optional image/video generation workflows, not required for the current MP4 render path.
 
-These tools have separate hardware, model-license and setup requirements. No paid hosted API is assumed to be free.
+See [worker/README.md](worker/README.md) for setup. DDGS uses public internet metasearch backends, so source discovery requires internet access; search snippets must be checked against source pages. Local planning and rendering do not use hosted LLM or paid cloud compute.
 
 
 ## Neon cloud accounts and credit wallet
