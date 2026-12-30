@@ -37,12 +37,20 @@ export default function AccountPanel() {
     if (sessionError) throw sessionError;
 
     const currentUser = data?.user as AccountUser | undefined;
-    const token = data?.session?.token;
 
-    if (!currentUser || typeof token !== "string") {
+    if (!currentUser) {
       setUser(null);
       setBalance(null);
       return;
+    }
+
+    // Managed Neon Auth's session cookie token is opaque. Use getJWTToken()
+    // to obtain the short-lived EdDSA JWT expected by the server wallet API.
+    const token = await authClient.getJWTToken();
+    if (typeof token !== "string" || token.length === 0) {
+      setUser(currentUser);
+      setBalance(null);
+      throw new Error("Could not obtain a secure cloud session token. Please sign in again.");
     }
 
     setUser(currentUser);
