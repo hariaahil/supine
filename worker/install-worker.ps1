@@ -112,7 +112,7 @@ try {
     function Add-GitHubDirectoryFiles {
         param(
             [Parameter(Mandatory = $true)][string]$RepositoryPath,
-            [Parameter(Mandatory = $true)][System.Collections.Generic.List[object]]$Results
+            [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[object]]$Results
         )
 
         $encodedPath = ($RepositoryPath -split "/") | ForEach-Object { [uri]::EscapeDataString($_) }
