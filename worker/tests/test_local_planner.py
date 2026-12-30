@@ -48,7 +48,7 @@ class LocalPlannerTests(unittest.TestCase):
             ["https://nasa.gov/lift"],
         )
         self.assertIn("Needs source verification: This uncited claim must not be verified.", plan["fact_check"]["open_questions"])
-        self.assertIn("not been independently verified", plan["research_notes"])
+        self.assertIn("Only search excerpts were used", plan["research_notes"])
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
