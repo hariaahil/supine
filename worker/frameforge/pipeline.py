@@ -1,6 +1,7 @@
 """Storyboard-driven local Blender -> Piper -> FFmpeg production pipeline."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -320,7 +321,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 )
                 store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "running", f"ComfyUI is generating moving shot {scene_number}/{len(scenes)}: {scene['title']}.")
                 try:
-                    prompt_id = comfy.queue_workflow(workflow, prompt, negative_prompt="low quality, blurry, deformed anatomy, duplicate people, text, subtitles, watermark", seed=abs(hash((jid, scene_number))) % (2**31))
+                    prompt_id = comfy.queue_workflow(workflow, prompt, negative_prompt="low quality, blurry, deformed anatomy, duplicate people, text, subtitles, watermark", seed=int.from_bytes(hashlib.sha256(f"{jid}:{scene_number}".encode("utf-8")).digest()[:4], "big"))
                     outputs = comfy.wait_for_outputs(prompt_id, timeout=int(os.environ.get("FRAMEFORGE_WAN22_TIMEOUT", "3600")))
                     video_output = next((item for item in outputs if Path(item["filename"]).suffix.lower() in {".mp4", ".webm", ".mov", ".mkv"}), None)
                     if not video_output:
