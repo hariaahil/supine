@@ -125,7 +125,7 @@ def run_job(jid: str, store: JobStore, cache=None):
 
         store.update(jid, stage="3d_render", progress=15)
         store.checkpoint(jid, "3d_render", "running")
-        render = _run(
+        _run(
             [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
             7200,
             "Blender storyboard rendering",
@@ -143,11 +143,6 @@ def run_job(jid: str, store: JobStore, cache=None):
         total_scenes = len(scenes)
         for index, scene in enumerate(scenes):
             wav = work / f"narration_{index + 1:02d}.wav"
-            audio = _run(
-                [piper, "--model", model, "--output_file", str(wav)],
-                600,
-                f"Piper narration for scene {index + 1}",
-            ) if False else None
             try:
                 tts = subprocess.run(
                     [piper, "--model", model, "--output_file", str(wav)],
