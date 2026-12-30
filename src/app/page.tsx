@@ -96,6 +96,7 @@ type StoredWorkerJob = {
   error?: string | null;
   created: number;
   payload: {
+    auto_plan?: boolean;
     topic?: string;
     aspect_ratio?: string;
     duration_label?: string;
