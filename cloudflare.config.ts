@@ -23,13 +23,14 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }),
+      HYPERDRIVE: bindings.hyperdrive({ id: "2ebe1d49417d4de8b4940d29435d9d2f" }),
       NEON_AUTH_BASE_URL: bindings.text(authBaseUrl),
       NEON_AUTH_JWKS_URL: bindings.text(
         authBaseUrl + "/.well-known/jwks.json",
       ),
       NEON_AUTH_COOKIE_SECRET: bindings.secret(),
       FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY: bindings.secret(),
+      GROQ_API_KEY: bindings.secret(),
     },
   }),
 });
