@@ -23,10 +23,11 @@ type GroqResult = {
   content: string;
   inputTokens: number;
   outputTokens: number;
+  requestCount: number;
 };
 
 class ProviderError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly requestCount = 1) {
     super(message);
   }
 }
@@ -39,6 +40,14 @@ function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const result = value.trim();
   return result.length >= 3 && result.length <= max ? result : null;
+}
+
+function retryDelayMs(message: string): number | null {
+  const match = message.match(/try again in\\s+(\\d+(?:\\.\\d+)?)\\s*s/i);
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 18) return null;
+  return Math.ceil(seconds * 1000) + 1_000;
 }
 
 function parseJsonObject(content: string): Record<string, unknown> {
@@ -56,6 +65,7 @@ async function groqChat(
   messages: Array<{ role: "system" | "user"; content: string }>,
   search: boolean,
   maxCompletionTokens: number,
+  retriesRemaining = 1,
 ): Promise<GroqResult> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new ProviderError("Free Cloud is not configured yet. Add GROQ_API_KEY to the Vercel project environment, then redeploy the preview.", 503);
@@ -86,18 +96,32 @@ async function groqChat(
 
   if (!response.ok) {
     const message = data.error?.message || `Groq returned HTTP ${response.status}.`;
-    throw new ProviderError(message.slice(0, 500), response.status);
+    const retryDelay = response.status === 429 && retriesRemaining > 0 ? retryDelayMs(message) : null;
+    if (retryDelay !== null) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelay));
+      try {
+        const retried = await groqChat(messages, search, maxCompletionTokens, retriesRemaining - 1);
+        return { ...retried, requestCount: retried.requestCount + 1 };
+      } catch (retryError) {
+        if (retryError instanceof ProviderError) {
+          throw new ProviderError(retryError.message, retryError.status, retryError.requestCount + 1);
+        }
+        throw retryError;
+      }
+    }
+    throw new ProviderError(message.slice(0, 500), response.status, 1);
   }
 
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim()) {
-    throw new ProviderError("The free provider returned an empty response.", 502);
+    throw new ProviderError("The free provider returned an empty response.", 502, 1);
   }
 
   return {
     content: content.trim(),
     inputTokens: Number.isInteger(data.usage?.prompt_tokens) ? Number(data.usage?.prompt_tokens) : 0,
     outputTokens: Number.isInteger(data.usage?.completion_tokens) ? Number(data.usage?.completion_tokens) : 0,
+    requestCount: 1,
   };
 }
 
@@ -181,6 +205,47 @@ export async function POST(request: Request) {
   let client: PoolClient | undefined;
   let jobId = "";
   let projectId = "";
+  let providerRequestsUsed = 0;
+  let extraRequestsRecorded = false;
+
+  async function trackedGroqChat(
+    messages: Array<{ role: "system" | "user"; content: string }>,
+    search: boolean,
+    maxCompletionTokens: number,
+  ): Promise<GroqResult> {
+    try {
+      const result = await groqChat(messages, search, maxCompletionTokens);
+      providerRequestsUsed += result.requestCount;
+      return result;
+    } catch (error) {
+      if (error instanceof ProviderError) providerRequestsUsed += error.requestCount;
+      throw error;
+    }
+  }
+
+  async function recordProviderTokens(inputTokens: number, outputTokens: number) {
+    if (inputTokens === 0 && outputTokens === 0) return;
+    await pool.query(
+      `UPDATE frameforge.free_provider_daily_usage
+       SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, updated_at = now()
+       WHERE provider = $1 AND usage_date = CURRENT_DATE`,
+      [PROVIDER, inputTokens, outputTokens],
+    );
+  }
+
+  async function recordExtraProviderRequests() {
+    if (extraRequestsRecorded) return;
+    const extra = Math.max(0, providerRequestsUsed - 2);
+    if (extra > 0) {
+      await pool.query(
+        `UPDATE frameforge.free_provider_daily_usage
+         SET request_count = request_count + $2, updated_at = now()
+         WHERE provider = $1 AND usage_date = CURRENT_DATE`,
+        [PROVIDER, extra],
+      );
+    }
+    extraRequestsRecorded = true;
+  }
 
   try {
     client = await pool.connect();
@@ -247,7 +312,7 @@ export async function POST(request: Request) {
     client.release();
     client = undefined;
 
-    const research = await groqChat([
+    const research = await trackedGroqChat([
       {
         role: "system",
         content: "You are FrameForge's research and fact-checking agent. Use browser search. Prefer primary sources, official technical documentation, standards bodies, universities and peer-reviewed research. Separate verified facts from estimates and disputed claims. Include source titles and direct URLs in the notes. Never invent citations, dates, measurements or source links. If evidence is insufficient, say so.",
@@ -264,8 +329,9 @@ export async function POST(request: Request) {
        WHERE id = $1::uuid AND user_id = $3::uuid`,
       [jobId, research.content, userId],
     );
+    await recordProviderTokens(research.inputTokens, research.outputTokens);
 
-    const planning = await groqChat([
+    const planning = await trackedGroqChat([
       {
         role: "system",
         content: "You are FrameForge's scriptwriter, storyboard director and visual planner. Treat the supplied research notes as the only factual basis. Do not add unsupported facts. Return one valid JSON object only, with no markdown fences and no prose outside JSON. The schema is: {title:string, narration:string, fact_check:{verified_claims:[{claim:string,source_urls:string[],caveat:string}],open_questions:string[]}, storyboard:[{scene:number,duration_seconds:number,narration:string,visual_description:string,camera:string,motion:string,transition:string}], visual_plan:[{scene:number,method:string,assets:string[],accuracy_checks:string[]}]}. Keep total scene durations close to the requested video length. Use concise spoken narration. Match composition to the requested aspect ratio. Choose practical visual methods and label any scene requiring real 3D simulation rather than pretending a decorative model proves accuracy.",
@@ -275,6 +341,9 @@ export async function POST(request: Request) {
         content: `Topic: ${input.topic}\nTarget duration: ${input.duration}\nAspect ratio: ${input.aspectRatio}\n\nResearch notes and source evidence:\n${research.content}\n\nCreate the narration script, scene-by-scene storyboard, fact-check summary and visual production plan. Preserve source URLs from the research notes. Mark unsupported or uncertain points explicitly.`,
       },
     ], false, 3000);
+
+    await recordProviderTokens(planning.inputTokens, planning.outputTokens);
+    await recordExtraProviderRequests();
 
     const document = parseJsonObject(planning.content);
     const narration = cleanText(document.narration, 20_000);
@@ -286,9 +355,6 @@ export async function POST(request: Request) {
         !factCheck || typeof factCheck !== "object") {
       throw new Error("The planning response did not include a complete script, storyboard and visual plan.");
     }
-
-    const usageInput = research.inputTokens + planning.inputTokens;
-    const usageOutput = research.outputTokens + planning.outputTokens;
 
     const saved = await pool.query(
       `UPDATE frameforge.cloud_production_jobs
@@ -305,13 +371,6 @@ export async function POST(request: Request) {
     );
 
     await pool.query(
-      `UPDATE frameforge.free_provider_daily_usage
-       SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, updated_at = now()
-       WHERE provider = $1 AND usage_date = CURRENT_DATE`,
-      [PROVIDER, usageInput, usageOutput],
-    );
-
-    await pool.query(
       `UPDATE frameforge.cloud_projects SET updated_at = now() WHERE id = $1::uuid AND user_id = $2::uuid`,
       [projectId, userId],
     );
@@ -324,6 +383,7 @@ export async function POST(request: Request) {
     if (client) {
       try { await client.query("ROLLBACK"); } catch { /* Preserve original error. */ }
     }
+    try { await recordExtraProviderRequests(); } catch { /* Preserve the original provider or production error. */ }
     const message = error instanceof Error ? error.message : "Unknown Free Cloud production error.";
     if (jobId) {
       try { await updateFailed(jobId, message); } catch { /* Preserve original error. */ }
