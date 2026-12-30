@@ -289,9 +289,17 @@ def generate_production_plan(
     """Research a topic and create the plan with local Ollama, then validate it."""
     from .storyboard_renderer import normalize_storyboard
 
-    production_mode = detect_production_mode(topic)
     previous_story_bible = story_bible if isinstance(story_bible, dict) else None
-    sources = search_sources(topic, production_mode=production_mode)
+    production_mode = "narrative" if previous_story_bible else detect_production_mode(topic)
+    research_topic = topic
+    if (
+        production_mode == "narrative"
+        and previous_story_bible
+        and str(previous_story_bible.get("universe", "")).casefold() == "ramayana"
+        and not detect_story_universe(topic)
+    ):
+        research_topic = f"{topic} Ramayana"
+    sources = search_sources(research_topic, production_mode=production_mode)
     if not sources:
         raise RuntimeError(
             "Local research found no source results. No production plan was invented. "
