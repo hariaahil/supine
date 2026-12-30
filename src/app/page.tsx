@@ -83,6 +83,18 @@ const statusLabel: Record<Job["status"], string> = {
   failed: "Failed",
 };
 
+async function fetchLocalWorker(url: string, init: RequestInit = {}) {
+  const hostname = new URL(url).hostname;
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) {
+    throw new Error("The FrameForge worker must stay bound to this PC's loopback interface.");
+  }
+  const request = new Request(url, {
+    ...init,
+    targetAddressSpace: "loopback",
+  } as RequestInit & { targetAddressSpace: "loopback" });
+  return fetch(request);
+}
+
 function mapProject(project: ProductionProject): Job {
   return {
     id: project.jobId ?? project.projectId,
@@ -208,10 +220,10 @@ export default function Home() {
     setWorkerStatus("connecting");
     setWorkerMessage("Checking the local worker and required production tools…");
     try {
-      const health = await fetch(\`${baseUrl}/health\`, { cache: "no-store" });
-      if (!health.ok) throw new Error(\`Local worker health check returned HTTP ${health.status}.\`);
-      const toolsResponse = await fetch(\`${baseUrl}/tools\`, {
-        headers: { Authorization: \`Bearer ${token}\` },
+      const health = await fetchLocalWorker(`${baseUrl}/health`, { cache: "no-store" });
+      if (!health.ok) throw new Error(`Local worker health check returned HTTP ${health.status}.`);
+      const toolsResponse = await fetchLocalWorker(`${baseUrl}/tools`, {
+        headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
       const toolsData = await toolsResponse.json() as { tools?: LocalWorkerTools; detail?: string };
@@ -232,7 +244,7 @@ export default function Home() {
       setWorkerTools(null);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
-        ? \`${reason.message} Make sure the worker is running at 127.0.0.1:8765 and the browser permits local-network access.\`
+        ? `${reason.message} Make sure the worker is running at 127.0.0.1:8765 and the browser permits local-network access.`
         : "Could not connect to the local worker.");
     }
   }
@@ -260,11 +272,11 @@ export default function Home() {
       const aspectRatio = selectedJob.format.startsWith("9:16")
         ? "9:16"
         : selectedJob.format.startsWith("1:1") ? "1:1" : "16:9";
-      const response = await fetch(\`${workerUrl.replace(/\/+$/, "")}/jobs\`, {
+      const response = await fetchLocalWorker(`${workerUrl.replace(/\/+$/, "")}/jobs`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: \`Bearer ${workerToken.trim()}\`,
+          Authorization: `Bearer ${workerToken.trim()}`,
         },
         body: JSON.stringify({
           title: selectedJob.script?.title ?? selectedJob.topic,
@@ -282,7 +294,7 @@ export default function Home() {
         detail?: string;
       };
       if (!response.ok || !data.id) {
-        throw new Error(data.detail ?? \`Local worker rejected the render request (HTTP ${response.status}).\`);
+        throw new Error(data.detail ?? `Local worker rejected the render request (HTTP ${response.status}).`);
       }
       setLocalRenderJob({
         id: data.id,
@@ -299,14 +311,13 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!localRenderJob?.id || !workerToken.trim() ||
-        localRenderJob.status === "completed" || localRenderJob.status === "failed") return;
+    if (!localRenderJob?.id || !workerToken.trim()) return;
     let active = true;
     async function pollLocalRender() {
       try {
         const baseUrl = workerUrl.replace(/\/+$/, "");
-        const response = await fetch(\`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}\`, {
-          headers: { Authorization: \`Bearer ${workerToken.trim()}\` },
+        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}`, {
+          headers: { Authorization: `Bearer ${workerToken.trim()}` },
           cache: "no-store",
         });
         const data = await response.json() as {
@@ -317,9 +328,10 @@ export default function Home() {
           detail?: string;
           video_available?: boolean;
         };
-        if (!response.ok) throw new Error(data.error ?? data.detail ?? \`Worker returned HTTP ${response.status}.\`);
+        if (!response.ok) throw new Error(data.error ?? data.detail ?? `Worker returned HTTP ${response.status}.`);
         if (!active) return;
         const status = data.status ?? "running";
+        if (videoFetchStarted.current) return;
         setLocalRenderJob((current) => current && current.id === localRenderJob!.id ? {
           ...current,
           status,
@@ -327,11 +339,11 @@ export default function Home() {
           progress: data.progress ?? current.progress,
           error: data.error,
         } : current);
-        setWorkerMessage(\`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%\`);
+        setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
         if (status === "completed" && !videoFetchStarted.current) {
           videoFetchStarted.current = true;
-          const videoResponse = await fetch(\`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}/video\`, {
-            headers: { Authorization: \`Bearer ${workerToken.trim()}\` },
+          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}/video`, {
+            headers: { Authorization: `Bearer ${workerToken.trim()}` },
             cache: "no-store",
           });
           if (!videoResponse.ok) throw new Error("The worker reported completion but the MP4 download failed.");
@@ -341,9 +353,13 @@ export default function Home() {
           setVideoUrl(URL.createObjectURL(blob));
           setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
         }
-        if (status === "failed") setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
+        if (status === "failed") {
+          videoFetchStarted.current = true;
+          setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
+        }
       } catch (reason) {
         if (!active) return;
+        videoFetchStarted.current = false;
         setWorkerMessage(reason instanceof Error ? reason.message : "Could not read local render status.");
       }
     }
@@ -353,7 +369,7 @@ export default function Home() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [localRenderJob?.id, localRenderJob?.status, workerUrl, workerToken]);
+  }, [localRenderJob?.id, workerUrl, workerToken]);
 
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
