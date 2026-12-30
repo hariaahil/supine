@@ -124,19 +124,9 @@ def generate_production_plan(
 
     source_text = "\n\n".join(
         f"Source {index}: {source['title']}\nURL: {source['url']}\n"
-        f"Extracted page text: {source['page_text'] or '(not available; search excerpt only)'}\n"
         f"Search excerpt: {source['snippet']}"
         for index, source in enumerate(sources, start=1)
     )
-    # Fetch a bounded amount of page text for the strongest results. Some sites block
-    # extraction; retain their search excerpt and mark that limitation.
-    for source in sources[:4]:
-        try:
-            extracted = DDGS(timeout=18).extract(source["url"], fmt="text_markdown")
-            source["page_text"] = _clean(extracted.get("content"), 4_000)
-        except Exception:
-            source["page_text"] = ""
-
     allowed_urls = {source["url"] for source in sources}
     prompt = f"""Create a verified educational video plan for this topic: {topic}
 
@@ -228,8 +218,8 @@ Requirements:
     if not isinstance(open_questions, list):
         open_questions = []
     research_notes = (
-        "Local DDGS source discovery. Page text is extracted where the site permits; otherwise only a "
-        "search excerpt is available. AI-assisted claim selection is not independent verification. "
+        "Local DDGS source discovery. Only search excerpts were used, not full source documents. "
+        "AI-assisted claim selection is not independent verification. "
         "Inspect the linked original sources before publication.\n\n"
         + source_text
     )
