@@ -514,6 +514,22 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               return bDate - aDate;
             });
           });
+          const activeLocalJob = jobsData.jobs.find((job) => job.status === "queued" || job.status === "running");
+          if (activeLocalJob) {
+            const localProjectId = "local:" + activeLocalJob.id;
+            setLocalRenderJob({
+              id: activeLocalJob.id,
+              cloudJobId: localProjectId,
+              status: activeLocalJob.status,
+              stage: activeLocalJob.stage,
+              progress: activeLocalJob.progress,
+              error: activeLocalJob.error,
+              checkpoints: activeLocalJob.checkpoints ?? [],
+              created: activeLocalJob.created,
+              updated: activeLocalJob.updated,
+            });
+            setSelectedJobId((current) => current ?? localProjectId);
+          }
         }
       } catch {
         // Worker connection remains valid even if local history could not be loaded.
