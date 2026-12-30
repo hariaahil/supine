@@ -2,6 +2,18 @@
 
 The worker runs on the Windows production PC. It binds to `127.0.0.1` only; do not expose port 8765 to the internet or router. A bearer token is generated at first launch and stored in `%USERPROFILE%\\.frameforge\\worker.token`.
 
+## Install or update on Windows
+
+Your application source stays in GitHub. The Windows PC only needs the local production tools and this worker runtime. Open PowerShell and run this one-line installer:
+
+~~~powershell
+$installer = Join-Path $env:TEMP 'frameforge-install-worker.ps1'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/hariaahil/supine/feature/3d-video-creator-studio/worker/install-worker.ps1' -OutFile $installer; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
+~~~
+
+The installer downloads the worker from one pinned production commit, verifies that it is 0.4.0 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks both `/health` and the authenticated `/story-bibles` endpoint. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
+
+After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
+
 ## Start
 
 For **Local Automatic Production**, install Ollama and pull the default Qwen2.5 7B model. The model runs only on this PC; its Ollama registry entry identifies the 7B Q4_K_M model as Apache-2.0 and approximately 4.7 GB. DDGS is an MIT-licensed Python metasearch library used for public web source discovery. Search results are excerpts, not proof; the plan labels them as requiring source review. The local automatic path does not call Groq or another hosted LLM.
