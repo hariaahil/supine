@@ -4,7 +4,13 @@ The worker runs on the Windows production PC. It binds to `127.0.0.1` only; do n
 
 ## Start
 
-Install Blender, FFmpeg (including ffprobe), and a Piper voice model. Install Ollama and ComfyUI separately for later research/visual-generation adapters; they are detected but are not yet used by this first production path. Set the Piper model path before launching:
+For **Local Automatic Production**, install Ollama and pull the default Qwen2.5 7B model. The model runs only on this PC; its Ollama registry entry identifies the 7B Q4_K_M model as Apache-2.0 and approximately 4.7 GB. DDGS is an MIT-licensed Python metasearch library used for public web source discovery. Search results are excerpts, not proof; the plan labels them as requiring source review. The local automatic path does not call Groq or another hosted LLM.
+
+~~~powershell
+ollama pull qwen2.5:7b
+~~~
+
+Also install Blender, FFmpeg (including ffprobe), Piper and a Piper voice model. Set the Piper model path before launching:
 
 ~~~powershell
 $env:FRAMEFORGE_PIPER_MODEL = 'C:\\Models\\en_US-lessac-medium.onnx'
@@ -13,7 +19,7 @@ $env:FRAMEFORGE_PIPER_MODEL = 'C:\\Models\\en_US-lessac-medium.onnx'
 
 The script creates a Python virtual environment and installs the small API dependencies. Open `http://127.0.0.1:8765/health` to check the worker. After the first launch, read the bearer token from `%USERPROFILE%\\.frameforge\\worker.token`. Authenticated endpoints require `Authorization: Bearer <token>`.
 
-## Model provider manager (first implementation)
+## Optional hosted/local chat provider manager
 
 FrameForge supports configurable OpenAI-compatible chat endpoints, including compatible hosted services and local servers. Providers are opt-in and are configured through the `FRAMEFORGE_PROVIDERS_JSON` environment variable. The worker never stores API keys in the JSON configuration; use an environment-variable name in `api_key_env`.
 
@@ -50,22 +56,34 @@ Example chat request:
 
 The production dashboard can pair with this worker over the browser's permission-gated loopback connection. The worker remains bound to `127.0.0.1`; it is not exposed to the LAN or public internet. Only the dashboard origin listed in `FRAMEFORGE_ALLOWED_ORIGINS` is allowed by CORS.
 
+### Local Automatic Production (no hosted LLM)
+
+The dashboard's **Automatic Production · Local AI** button submits a job to `POST /productions`. The local worker then:
+
+1. Searches public web results with the open-source DDGS library and stores the returned titles, URLs and excerpts.
+2. Calls the local Ollama daemon at `127.0.0.1:11434` using `FRAMEFORGE_OLLAMA_MODEL` (default `qwen2.5:7b`). It does not route to hosted inference providers or use a paid fallback.
+3. Validates the local JSON script/storyboard/visual plan and persists it into the worker job record.
+4. Runs the Blender/Piper/FFmpeg/FFprobe pipeline and returns the MP4 through the authenticated local video route.
+
+The web research provider is the internet's public metasearch backends accessed through DDGS; it is not a self-hosted search index. DDGS is open-source, but source sites/search backends remain external. Search excerpts are not complete evidence and must be reviewed at their linked URLs. If search fails or returns no results, the worker stops instead of fabricating citations.
+
 The storyboard renderer accepts scene narration, visual descriptions, duration and aspect ratio. It creates a separate conceptual 3D composition for each storyboard scene in Blender, generates matching scene narration with Piper, assembles animated scene clips with FFmpeg, and validates the final MP4 with FFprobe. Output is saved under `%USERPROFILE%\\.frameforge\\jobs\\<job-id>\\` and is streamed through the authenticated `GET /jobs/{id}/video` route. The browser fetches the file with the worker bearer token and creates a temporary preview/download URL; the token is not placed in the video URL.
 
 Every completed render must contain both video and audio streams, match the requested resolution, and pass FFprobe validation. A job is marked completed only after those checks pass. The generated geometry is a reusable conceptual illustration, not a CFD, physics or engineering validation simulation. High-stakes engineering claims still require source and technical review.
 
 ### Dashboard pairing
 
-1. Install Blender, FFmpeg (including FFprobe), Piper and a Piper voice model on the Windows PC.
+1. Install Ollama, then run `ollama pull qwen2.5:7b`. Install Blender, FFmpeg (including FFprobe), Piper and a Piper voice model on the Windows PC.
 2. Set `FRAMEFORGE_PIPER_MODEL` to the full path of the voice `.onnx` model.
 3. Run `worker/run-worker.ps1`. The API listens only on `http://127.0.0.1:8765`.
 4. Copy the bearer token from `%USERPROFILE%\\.frameforge\\worker.token` into the dashboard's **Connect your PC** panel.
-5. Connect the worker, check that Blender, Piper, FFmpeg and FFprobe are detected, open a saved production plan, and choose **Create MP4 on this PC**.
-6. Keep the worker and browser tab running until the validated video appears. The dashboard can then play or download the MP4.
+5. Connect the worker and confirm Ollama, Blender, Piper, FFmpeg and FFprobe are detected.
+6. Choose **Automatic Production · Local AI** to research, plan and render from a topic without Groq. Or open an existing hosted plan and choose **Create MP4 on this PC**.
+7. Keep the worker and browser tab running until the validated video appears. The dashboard can then play or download the MP4.
 
 Chrome requires a user-granted Loopback Network Access permission when the HTTPS dashboard first contacts the local worker. Grant that permission to the FrameForge dashboard. This is a browser security control; it does not expose the worker publicly.
 
-The current Free Cloud planner remains a separate hosted planning adapter. The rendering stage uses open-source local tools and does not send the video render to paid cloud compute. Local AI planning with Ollama is a separate follow-up; it is not yet the default planner.
+The hosted Groq planner remains an optional separate adapter. Use **Automatic Production · Local AI** to avoid hosted LLM inference; no Groq key is needed for that local route.
 
 The content-addressed local asset cache remains available. Reusable generated assets can be cached by canonical generation settings; scene-image caching and automatic scene-level retry/resume are still follow-up work.
 
