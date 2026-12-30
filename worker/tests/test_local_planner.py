@@ -13,7 +13,7 @@ class LocalPlannerTests(unittest.TestCase):
     def test_ollama_chat_uses_rtx_3060_memory_safe_defaults(self, urlopen):
         response = urlopen.return_value.__enter__.return_value
         response.read.return_value = json.dumps({
-            "message": {"content": "{\\"ok\\": true}"}
+            "message": {"content": json.dumps({"ok": True})}
         }).encode("utf-8")
 
         with patch.dict("os.environ", {}, clear=False):
@@ -27,7 +27,7 @@ class LocalPlannerTests(unittest.TestCase):
 
         request = urlopen.call_args.args[0]
         payload = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(result, "{\\"ok\\": true}")
+        self.assertEqual(result, json.dumps({"ok": True}))
         self.assertEqual(payload["options"]["num_ctx"], 4096)
         self.assertEqual(payload["options"]["num_gpu"], 20)
         self.assertEqual(payload["options"]["num_batch"], 128)
