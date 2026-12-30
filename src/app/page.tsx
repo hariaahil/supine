@@ -135,17 +135,6 @@ export default function Home() {
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
 
   useEffect(() => {
-    try {
-      const savedUrl = sessionStorage.getItem("frameforge.workerUrl");
-      const savedToken = sessionStorage.getItem("frameforge.workerToken");
-      if (savedUrl) setWorkerUrl(savedUrl);
-      if (savedToken) setWorkerToken(savedToken);
-    } catch {
-      // Private browsing policies may disable session storage; manual connection still works.
-    }
-  }, []);
-
-  useEffect(() => {
     let active = true;
     async function loadProjects() {
       try {
@@ -234,12 +223,6 @@ export default function Home() {
       setWorkerTools(toolsData.tools);
       setWorkerStatus("connected");
       setWorkerMessage("Connected. FrameForge can send this saved storyboard to your PC for MP4 rendering.");
-      try {
-        sessionStorage.setItem("frameforge.workerUrl", baseUrl);
-        sessionStorage.setItem("frameforge.workerToken", token);
-      } catch {
-        // The token remains in memory if this browser blocks session storage.
-      }
     } catch (reason) {
       setWorkerTools(null);
       setWorkerStatus("error");
@@ -310,13 +293,16 @@ export default function Home() {
     }
   }
 
+  const localRenderJobId = localRenderJob?.id;
+
   useEffect(() => {
-    if (!localRenderJob?.id || !workerToken.trim()) return;
+    if (!localRenderJobId || !workerToken.trim()) return;
     let active = true;
+    let timer: number | undefined;
     async function pollLocalRender() {
       try {
         const baseUrl = workerUrl.replace(/\/+$/, "");
-        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}`, {
+        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJobId)}`, {
           headers: { Authorization: `Bearer ${workerToken.trim()}` },
           cache: "no-store",
         });
@@ -332,7 +318,7 @@ export default function Home() {
         if (!active) return;
         const status = data.status ?? "running";
         if (videoFetchStarted.current) return;
-        setLocalRenderJob((current) => current && current.id === localRenderJob!.id ? {
+        setLocalRenderJob((current) => current && current.id === localRenderJobId ? {
           ...current,
           status,
           stage: data.stage ?? current.stage,
@@ -342,7 +328,7 @@ export default function Home() {
         setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
         if (status === "completed" && !videoFetchStarted.current) {
           videoFetchStarted.current = true;
-          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}/video`, {
+          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJobId)}/video`, {
             headers: { Authorization: `Bearer ${workerToken.trim()}` },
             cache: "no-store",
           });
@@ -352,10 +338,12 @@ export default function Home() {
           if (!active) return;
           setVideoUrl(URL.createObjectURL(blob));
           setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
+          if (timer !== undefined) window.clearInterval(timer);
         }
         if (status === "failed") {
           videoFetchStarted.current = true;
           setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
+          if (timer !== undefined) window.clearInterval(timer);
         }
       } catch (reason) {
         if (!active) return;
@@ -363,13 +351,13 @@ export default function Home() {
         setWorkerMessage(reason instanceof Error ? reason.message : "Could not read local render status.");
       }
     }
-    const timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
+    timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
     void pollLocalRender();
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [localRenderJob?.id, workerUrl, workerToken]);
+  }, [localRenderJobId, workerUrl, workerToken]);
 
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
