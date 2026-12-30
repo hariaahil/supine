@@ -78,7 +78,7 @@ class JobStore:
         """Return lightweight job metadata without loading large saved plans."""
         with self.connect() as connection:
             rows = connection.execute(
-                "SELECT id,title,status,stage,progress,payload,output_path,error,created "
+                "SELECT id,title,status,stage,progress,payload,output_path,error,created,updated "
                 "FROM jobs ORDER BY created DESC LIMIT 50"
             ).fetchall()
 
@@ -99,6 +99,7 @@ class JobStore:
                 "progress": row["progress"],
                 "error": row["error"],
                 "created": row["created"],
+                "updated": row["updated"],
                 "topic": payload.get("topic", row["title"]),
                 "aspect_ratio": payload.get("aspect_ratio", "16:9"),
                 "duration_label": payload.get("duration_label"),
