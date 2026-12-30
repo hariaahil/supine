@@ -19,8 +19,9 @@ Do not paste a Neon database password into GitHub, source files, chat, or a buil
 2. Choose **Create Configuration** and name it `frameforge-neon`.
 3. In the Neon Dashboard, open project `super-dust-71459427` and select the `frameforge` database on the main branch.
 4. In Neon **Connection Details**, use the direct (unpooled) PostgreSQL connection option. Cloudflare Hyperdrive supplies the connection pool; do not give Hyperdrive the Neon pooled endpoint.
-5. Paste the connection string directly into Cloudflare's Hyperdrive form, not into this repository. Disable SQL query caching because FrameForge performs wallet, job and credential writes and needs read-after-write consistency. Use an origin connection limit of 5 initially.
-6. Save the configuration and copy its Hyperdrive ID.
+5. **Use the same application database role currently used by the existing Vercel `DATABASE_URL`.** The current `frameforge` tables have RLS enabled but no PostgreSQL policies. A newly-created ordinary `read_write` role will be denied access. This initial migration therefore needs the existing application's RLS-bypass role. Do not paste its connection string or password into GitHub, source files, chat or build logs; enter it directly into Cloudflare's Hyperdrive form. A later security-hardening task should introduce a dedicated database role and explicit row-level policies.
+6. Disable SQL query caching because FrameForge performs wallet, job and credential writes and needs read-after-write consistency. Use an origin connection limit of 5 initially.
+7. Save the configuration and copy its Hyperdrive ID.
 
 The application config reads the ID from the build variable `FRAMEFORGE_HYPERDRIVE_ID`. The ID is not a password.
 
