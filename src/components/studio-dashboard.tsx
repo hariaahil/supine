@@ -230,12 +230,18 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
   const [selectedStoryBibleId, setSelectedStoryBibleId] = useState("");
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
+  const [progressClock, setProgressClock] = useState(() => Date.now());
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoJobId, setVideoJobId] = useState<string | null>(null);
   const videoFetchStarted = useRef(false);
 
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+  useEffect(() => {
+    if (!selectedJob || (selectedJob.status !== "running" && localRenderJob?.status !== "running")) return;
+    const timer = window.setInterval(() => setProgressClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [selectedJob?.id, selectedJob?.status, localRenderJob?.status]);
   const narrativeBrief = /\b(ramayana|ramayan|mahabharata|mythology|mythological|folklore|legend|epic|saga)\b/i.test(topic);
   const requiresStoryContinuity = narrativeBrief || Boolean(selectedStoryBibleId);
 
@@ -1288,6 +1294,111 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
     createdAtEpoch: job.created,
     updatedAtEpoch: job.updated,
   };
+}
+
+const CHECKPOINT_LABELS: Record<string, string> = {
+  preflight: "Checking local tools",
+  local_research: "Research and story planning",
+  research_sources: "Finding and reviewing source excerpts",
+  ollama_planning: "Writing narration and planning scenes with Ollama",
+  narration_validation: "Checking narration length",
+  story_bible: "Saving character and story continuity",
+  script_storyboard: "Validating script and storyboard",
+  scene_design: "Preparing Blender scene layouts",
+  "3d_render": "Rendering scenes in Blender",
+  narration: "Generating voice tracks with Piper",
+  assembly: "Assembling the MP4 with FFmpeg",
+  validation: "Validating the MP4 with FFprobe",
+  completed: "Production complete",
+};
+
+function checkpointLabel(stage: string): string {
+  if (CHECKPOINT_LABELS[stage]) return CHECKPOINT_LABELS[stage];
+  const blenderScene = stage.match(/^blender_scene_(\d+)$/);
+  if (blenderScene) return `Blender scene ${Number(blenderScene[1])}`;
+  const narrationScene = stage.match(/^narration_scene_(\d+)$/);
+  if (narrationScene) return `Narration and clip ${Number(narrationScene[1])}`;
+  return stage.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function elapsedLabel(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  const remainingSeconds = total % 60;
+  if (minutes < 1) return `${remainingSeconds}s`;
+  return `${minutes}m ${String(remainingSeconds).padStart(2, "0")}s`;
+}
+
+function ProductionProgressPanel({ job, nowMs }: { job: Job; nowMs: number }) {
+  if (job.productionMode !== "local") return null;
+  const progress = Math.max(0, Math.min(100, Math.round(job.progress ?? 0)));
+  const checkpoints = [...(job.checkpoints ?? [])].sort((a, b) => (a.updated ?? 0) - (b.updated ?? 0));
+  const activeCheckpoint = [...checkpoints].reverse().find((item) => item.status === "running");
+  const failedCheckpoint = [...checkpoints].reverse().find((item) => item.status === "failed");
+  const currentCheckpoint = job.status === "failed"
+    ? failedCheckpoint ?? checkpoints[checkpoints.length - 1]
+    : activeCheckpoint ?? checkpoints[checkpoints.length - 1];
+  const elapsedSeconds = job.createdAtEpoch
+    ? Math.max(0, nowMs / 1000 - job.createdAtEpoch)
+    : null;
+  const remaining = Math.max(0, 100 - progress);
+  const stopped = job.status === "failed";
+  const complete = job.videoReady || (job.status === "ready_for_render" && progress >= 100);
+  const progressText = complete
+    ? "100% complete"
+    : stopped
+      ? `Stopped at ${progress}%`
+      : job.status === "queued"
+        ? "Queued · waiting for the local worker"
+        : `${progress}% complete · ${remaining}% remaining`;
+  const visibleCheckpoints = checkpoints.slice(-12);
+
+  return (
+    <section className={`production-progress ${stopped ? "production-progress-failed" : complete ? "production-progress-complete" : ""}`} aria-live="polite" aria-atomic="false">
+      <div className="production-progress-head">
+        <div>
+          <div className="eyebrow">LIVE PRODUCTION ACTIVITY</div>
+          <h3>{job.status === "failed" ? "Production stopped" : complete ? "Production complete" : "What FrameForge is doing"}</h3>
+        </div>
+        <strong className="production-progress-percent">{progress}%</strong>
+      </div>
+      <div className="production-progress-track" role="progressbar" aria-label="Production progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+        <span style={{ width: progress + "%" }} />
+      </div>
+      <div className="production-progress-meta">
+        <b>{progressText}</b>
+        {elapsedSeconds !== null && <span>Elapsed {elapsedLabel(elapsedSeconds)}</span>}
+      </div>
+      <div className="production-current-activity">
+        <span className={stopped ? "activity-indicator activity-failed" : complete ? "activity-indicator activity-complete" : "activity-indicator"} />
+        <div>
+          <b>{currentCheckpoint ? checkpointLabel(currentCheckpoint.stage) : checkpointLabel(job.stage ?? "queued")}</b>
+          <p>{stopped
+            ? (currentCheckpoint?.detail ?? job.error ?? "The worker stopped this production.")
+            : (activeCheckpoint?.detail ?? (complete ? "The MP4 passed the worker's completion checks." : "Waiting for the next worker checkpoint."))}</p>
+        </div>
+      </div>
+      {job.error && <div className="production-progress-error"><b>Failure detail</b><p>{job.error}</p></div>}
+      <div className="production-activity-list">
+        <div className="production-activity-title">Production steps</div>
+        {visibleCheckpoints.length === 0 ? (
+          <p className="production-activity-empty">The worker has accepted the job. The first checkpoint will appear as preflight begins.</p>
+        ) : visibleCheckpoints.map((checkpoint) => (
+          <div className="production-activity-row" key={checkpoint.stage}>
+            <span className={`activity-state activity-state-${checkpoint.status}`}>
+              {checkpoint.status === "complete" || checkpoint.status === "completed" ? "✓" : checkpoint.status === "failed" ? "!" : checkpoint.status === "running" ? "●" : "·"}
+            </span>
+            <div className="production-activity-copy">
+              <b>{checkpointLabel(checkpoint.stage)}</b>
+              {checkpoint.detail && <small>{checkpoint.detail}</small>}
+            </div>
+            <span className="production-activity-status">{checkpoint.status}</span>
+          </div>
+        ))}
+      </div>
+      <p className="production-progress-foot">Updates come from saved worker checkpoints. Remaining percentage reflects pipeline progress, not a time estimate; no ETA is shown until real render timing is measured.</p>
+    </section>
+  );
 }
 
 type AccountUser = { id: string; name?: string; email: string };
