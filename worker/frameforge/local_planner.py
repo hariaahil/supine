@@ -14,6 +14,8 @@ from typing import Any
 
 from ddgs import DDGS
 
+from .story_continuity import detect_production_mode, normalize_story_bible, research_queries
+
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 DEFAULT_MODEL = "qwen2.5:7b"
 MAX_SEARCH_RESULTS = 8
