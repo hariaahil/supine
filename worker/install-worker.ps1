@@ -174,8 +174,8 @@ try {
         throw "Could not read WORKER_VERSION from the downloaded worker."
     }
     $WorkerVersion = [version]$versionMatch.Groups["version"].Value
-    if ($WorkerVersion -lt [version]"0.4.0") {
-        throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.0 or newer."
+    if ($WorkerVersion -lt [version]"0.4.1") {
+        throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.1 or newer."
     }
     Write-Host "Downloaded worker version: $WorkerVersion ($($files.Count) files)"
 
@@ -194,7 +194,7 @@ try {
     }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-    Write-Step "Install worker 0.4.0+ without touching user data"
+    Write-Step "Install worker 0.4.1+ without touching user data"
     Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object { $_.Name -ne ".venv" } | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Recurse -Force
     }
@@ -250,8 +250,8 @@ try {
     if (-not $health -or $health.service -ne "frameforge-local-worker") {
         throw "The worker did not become healthy within 45 seconds. Check the new worker PowerShell window."
     }
-    if ([version]$health.version -lt [version]"0.4.0") {
-        throw "The running worker reports version $($health.version), not 0.4.0+."
+    if ([version]$health.version -lt [version]"0.4.1") {
+        throw "The running worker reports version $($health.version), not 0.4.1+."
     }
 
     $tokenPath = Join-Path $DataRoot "worker.token"
