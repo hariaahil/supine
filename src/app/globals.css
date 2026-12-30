@@ -104,3 +104,5 @@
 .production-progress-complete{border-color:#526a3a}
 @keyframes frameforgeActivityPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 @media(max-width:650px){.production-progress{padding:15px;margin:16px 0}.production-progress-head h3{font-size:15px}.production-progress-percent{font-size:24px}.production-progress-meta{font-size:9px}.production-activity-status{font-size:8px}.production-current-activity{padding:11px}}
+
+.activity-state-stopped{color:#a7b0b8;background:#242c33}
