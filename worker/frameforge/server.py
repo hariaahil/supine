@@ -16,6 +16,7 @@ from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
 from .tooling import probe_tools
+from .storyboard_renderer import MAX_SCENES
 from .cors import resolve_allowed_origins
 from .movie_engine import comfyui_status
 
@@ -48,7 +49,7 @@ app.add_middleware(
 
 
 class StoryboardScene(BaseModel):
-    scene: int = Field(ge=1, le=24)
+    scene: int = Field(ge=1, le=MAX_SCENES)
     title: str | None = Field(default=None, max_length=100)
     duration_seconds: float = Field(default=8, ge=1, le=180)
     narration: str = Field(default="", max_length=2_000)
@@ -64,8 +65,8 @@ class JobRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes"] | None = None
     visual_engine: Literal["blender", "wan22"] = "blender"
-    storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=24)
-    visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
+    storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=MAX_SCENES)
+    visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_SCENES)
 
 
 class AutoProductionRequest(BaseModel):
