@@ -91,8 +91,13 @@ RAMAYANA_CONTINUITY_RULES = [
 
 def detect_production_mode(topic: str) -> str:
     """Classify narrative topics separately from technical explainers."""
-    value = re.sub(r"[^a-z0-9]+", " ", str(topic or "").casefold())
-    return "narrative" if any(hint in value for hint in NARRATIVE_HINTS) else "educational"
+    value = re.sub(r"[^a-z0-9]+", " ", str(topic or "").casefold()).strip()
+    words = set(value.split())
+    matched = any(
+        hint in value if " " in hint else hint in words
+        for hint in NARRATIVE_HINTS
+    )
+    return "narrative" if matched else "educational"
 
 
 def detect_story_universe(topic: str) -> str | None:
