@@ -892,6 +892,15 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         }
         if (status === "failed") {
           videoFetchStarted.current = true;
+          try {
+            const storyResponse = await fetchLocalWorker(`${baseUrl}/story-bibles`, {
+              headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store",
+            });
+            const storyData = await storyResponse.json() as { story_bibles?: StoryBibleSummary[] };
+            if (storyResponse.ok && Array.isArray(storyData.story_bibles)) setStoryBibles(storyData.story_bibles);
+          } catch {
+            // A failed render can still leave a completed research/story bible checkpoint.
+          }
           setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
           window.clearInterval(timer);
         }
