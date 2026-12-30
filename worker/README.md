@@ -79,6 +79,7 @@ Authenticated endpoints:
 - `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
 - `GET /movie-engine/status` — authenticated local ComfyUI/Wan 2.2 readiness, queue depth and GPU/VRAM status. See [Wan 2.2 local engine setup](../docs/wan22-local-engine.md). The adapter does not download weights or incur paid inference charges.
 - Set `visual_engine` to `wan22` in a `/productions` or `/jobs` request to render each storyboard scene as a moving ComfyUI shot, then mux Piper narration with FFmpeg. The default remains `blender` for backward compatibility.
+- The default local production length is `Story-determined (90 seconds minimum)`. Long-form storyboard capacity is configurable with `FRAMEFORGE_MAX_SCENES` (default 500; safety ceiling 2,000). Very long movies still need chunked screenplay planning beyond this first milestone.
 - `GET /assets/stats` — local content-addressed cache statistics.
 - `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
 - `GET /jobs` and `GET /jobs/{id}` — persistent job state, full saved plan and stage checkpoints.
