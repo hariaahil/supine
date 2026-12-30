@@ -66,3 +66,41 @@
  .content-projects .project{align-items:flex-start;flex-wrap:wrap}.content-projects .job-status{margin-left:58px}.content-projects .more{margin-left:auto}
  .content-pipeline .pipeline-steps{display:grid;grid-template-columns:1fr 1fr}.content-pipeline .pipeline-step{padding:9px;background:#131c24;border:1px solid var(--line);border-radius:7px}.content-pipeline .pipeline-line{display:none}
 }
+
+.production-progress{margin:20px 0;padding:19px;background:linear-gradient(145deg,#111a20,#10151d 65%);border:1px solid #31413b;border-radius:10px;box-shadow:0 10px 28px #0002}
+.production-progress-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.production-progress-head h3{font:600 17px 'Space Grotesk';margin:7px 0 0;color:var(--text)}
+.production-progress-percent{font:600 28px 'Space Grotesk';color:var(--lime);font-variant-numeric:tabular-nums}
+.production-progress-track{height:8px;overflow:hidden;border-radius:20px;background:#25313a;margin:17px 0 10px}
+.production-progress-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#76b96a,#c7f36b);transition:width .45s ease}
+.production-progress-meta{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#aeb9c2;font:10px 'DM Mono'}
+.production-progress-meta b{color:#dfe8df;font-weight:500}
+.production-current-activity{display:flex;gap:12px;align-items:flex-start;margin-top:18px;padding:14px;background:#0b1218;border:1px solid #293942;border-radius:8px}
+.activity-indicator{width:9px;height:9px;flex:0 0 9px;margin-top:4px;border-radius:50%;background:var(--lime);box-shadow:0 0 12px #c7f36b70;animation:frameforgeActivityPulse 1.8s ease-in-out infinite}
+.activity-complete{background:#6fc9a2;box-shadow:0 0 10px #6fc9a255;animation:none}
+.activity-failed{background:#e58b7c;box-shadow:0 0 10px #e58b7c55;animation:none}
+.production-current-activity>div{min-width:0}
+.production-current-activity b{display:block;font-size:12px;color:#edf3ed}
+.production-current-activity p{font-size:11px;line-height:1.6;color:#9aa8b3;margin:6px 0 0;overflow-wrap:anywhere}
+.production-progress-error{margin-top:12px;padding:12px 14px;background:#241614;border:1px solid #633d37;border-radius:7px;color:#f0b4aa}
+.production-progress-error b{font:10px 'DM Mono';letter-spacing:1px;text-transform:uppercase}
+.production-progress-error p{font-size:11px;line-height:1.6;margin:7px 0 0;overflow-wrap:anywhere}
+.production-activity-list{margin-top:17px}
+.production-activity-title{font:10px 'DM Mono';letter-spacing:1.4px;color:#91a0aa;text-transform:uppercase;margin-bottom:8px}
+.production-activity-row{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-top:1px solid #202b33}
+.activity-state{width:17px;height:17px;flex:0 0 17px;display:grid;place-items:center;border-radius:50%;font:11px 'DM Mono';background:#1e2a30;color:#8998a2}
+.activity-state-complete,.activity-state-completed{color:#c7f36b;background:#273323}
+.activity-state-running{color:#c7f36b;background:#25352b;box-shadow:0 0 10px #c7f36b25}
+.activity-state-failed{color:#f19d8e;background:#3a2421}
+.production-activity-copy{min-width:0;flex:1}
+.production-activity-copy b{font-size:11px;font-weight:600;color:#dce5e9}
+.production-activity-copy small{display:block;margin-top:4px;color:#83929e;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.production-activity-status{flex:0 0 auto;color:#71808c;font:9px 'DM Mono';text-transform:uppercase}
+.production-activity-empty{font-size:11px;color:#83909e}
+.production-progress-foot{border-top:1px solid #25313a;padding-top:11px;margin:14px 0 0;color:#778690;font-size:10px;line-height:1.55}
+.production-progress-failed{border-color:#603d37}
+.production-progress-failed .production-progress-percent{color:#f0a195}
+.production-progress-failed .production-progress-track span{background:#bd7165}
+.production-progress-complete{border-color:#526a3a}
+@keyframes frameforgeActivityPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@media(max-width:650px){.production-progress{padding:15px;margin:16px 0}.production-progress-head h3{font-size:15px}.production-progress-percent{font-size:24px}.production-progress-meta{font-size:9px}.production-activity-status{font-size:8px}.production-current-activity{padding:11px}}
