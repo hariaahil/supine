@@ -55,3 +55,15 @@ This is the Free Cloud **research and planning** adapter, not a hosted video ren
 The Groq planner is a hosted free-tier service and is not itself open-source infrastructure. The local rendering software is open source. A fully local Ollama-based planner is not yet the default implementation.
 
 The model's source notes and fact-check summary are AI-assisted and must be reviewed for high-stakes engineering/scientific claims before publication. A cited source is evidence to inspect, not proof that every generated statement is correct.
+
+
+## Local Automatic Production
+
+The dashboard also offers **Automatic Production · Local AI** after the Windows worker is connected. This route does not call the Groq cloud API and does not require `GROQ_API_KEY`:
+
+- DDGS (MIT) discovers public source pages from the local PC.
+- Ollama runs the default `qwen2.5:7b` model locally; the model is Apache-2.0.
+- The worker validates the resulting script, fact-check structure, storyboard and visual plan, then renders and validates the MP4 locally.
+- No hosted model inference, cloud GPU or FrameForge wallet debit is used by this route.
+
+The search library is open-source, but it queries external public metasearch backends. Its snippets are not complete source documents and must be checked at the supplied URLs. The PC needs internet access for source discovery and the model must be downloaded once. Install the model with `ollama pull qwen2.5:7b`.
