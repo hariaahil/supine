@@ -75,6 +75,15 @@ type ProductionProject = {
 
 type LocalWorkerTools = Record<string, { available: boolean; version?: string | null }>;
 
+type StoryBibleSummary = {
+  id: string;
+  title: string;
+  version: number;
+  characters: Array<{ id: string; name: string }>;
+  current_location?: string | null;
+  next_scene?: string | null;
+};
+
 type LocalRenderJob = {
   id: string;
   cloudJobId: string;
@@ -91,6 +100,8 @@ type LocalPlanPayload = {
   storyboard?: Scene[];
   visual_plan?: VisualPlanItem[];
   research_notes?: string;
+  production_mode?: "narrative" | "educational";
+  story_bible?: Record<string, unknown> | null;
 };
 
 type StoredWorkerJobSummary = {
@@ -125,6 +136,8 @@ type StoredWorkerJob = {
     visual_plan?: VisualPlanItem[];
     research_notes?: string;
     plan?: LocalPlanPayload;
+    story_bible_id?: string;
+    story_bible?: Record<string, unknown>;
   };
   video_available?: boolean;
 };
@@ -195,6 +208,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
+  const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
+  const [selectedStoryBibleId, setSelectedStoryBibleId] = useState("");
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoJobId, setVideoJobId] = useState<string | null>(null);
@@ -218,6 +233,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setCredentialFingerprint(null);
             setWorkerToken("");
             setWorkerTools(null);
+            setStoryBibles([]);
+            setSelectedStoryBibleId("");
             setWorkerSupportsJobSummary(false);
             setWorkerStatus("disconnected");
           }
@@ -439,6 +456,15 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerToken(token);
       setWorkerTools(toolsData.tools);
       setWorkerStatus("connected");
+      try {
+        const storyResponse = await fetchLocalWorker(baseUrl + "/story-bibles", {
+          headers: { Authorization: "Bearer " + token }, cache: "no-store",
+        });
+        const storyData = await storyResponse.json() as { story_bibles?: StoryBibleSummary[] };
+        if (storyResponse.ok && Array.isArray(storyData.story_bibles)) setStoryBibles(storyData.story_bibles);
+      } catch {
+        // Older local workers do not expose the persistent story-bible API yet.
+      }
 
       try {
         const jobsResponse = await fetchLocalWorker(baseUrl + "/jobs", {
@@ -542,6 +568,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerToken("");
       setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
       setWorkerTools(null);
+      setStoryBibles([]);
+      setSelectedStoryBibleId("");
       setWorkerSupportsJobSummary(false);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
@@ -582,6 +610,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           topic: topic.trim(),
           aspect_ratio: aspectRatio,
           duration_label: duration,
+          story_bible_id: selectedStoryBibleId || undefined,
         }),
       });
       const data = await response.json() as {
@@ -616,7 +645,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         progress: data.progress ?? 0,
       });
       setTopic("");
-      setWorkerMessage("Local production queued. Research, scripting, Blender, narration and MP4 assembly will run on your PC.");
+      setWorkerMessage(selectedStoryBibleId
+        ? "Continuing the selected story bible. Character identities, prior chronology and next-scene state will be reused."
+        : "Local production queued. The director will establish a new story bible for detected narrative projects.");
     } catch (reason) {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not start local automatic production.");
     } finally {
@@ -1001,6 +1032,18 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           <form className="create-card" onSubmit={createJob}>
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
+            <div className="field continuity-field">
+              <label htmlFor="story-bible">STORY CONTINUITY · OPTIONAL</label>
+              <select id="story-bible" value={selectedStoryBibleId} onChange={(event) => setSelectedStoryBibleId(event.target.value)}>
+                <option value="">Start a new story / detect automatically</option>
+                {storyBibles.map((bible) => (
+                  <option key={bible.id} value={bible.id}>
+                    {bible.title} · v{bible.version}
+                  </option>
+                ))}
+              </select>
+              <small>{storyBibles.length ? "Choose a saved story to continue with its locked cast and latest scene state." : "Saved story bibles appear here after the first narrative production completes."}</small>
+            </div>
             <div className="form-bottom">
               <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
               <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
