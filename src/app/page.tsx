@@ -297,11 +297,12 @@ export default function Home() {
 
   useEffect(() => {
     if (!localRenderJobId || !workerToken.trim()) return;
+    const jobId = localRenderJobId;
     let active = true;
     async function pollLocalRender() {
       try {
         const baseUrl = workerUrl.replace(/\/+$/, "");
-        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJobId)}`, {
+        const response = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(jobId)}`, {
           headers: { Authorization: `Bearer ${workerToken.trim()}` },
           cache: "no-store",
         });
@@ -317,7 +318,7 @@ export default function Home() {
         if (!active) return;
         const status = data.status ?? "running";
         if (videoFetchStarted.current) return;
-        setLocalRenderJob((current) => current && current.id === localRenderJobId ? {
+        setLocalRenderJob((current) => current && current.id === jobId ? {
           ...current,
           status,
           stage: data.stage ?? current.stage,
@@ -327,7 +328,7 @@ export default function Home() {
         setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
         if (status === "completed" && !videoFetchStarted.current) {
           videoFetchStarted.current = true;
-          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(localRenderJobId)}/video`, {
+          const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(jobId)}/video`, {
             headers: { Authorization: `Bearer ${workerToken.trim()}` },
             cache: "no-store",
           });
@@ -342,7 +343,7 @@ export default function Home() {
         if (status === "failed") {
           videoFetchStarted.current = true;
           setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
-          if (timer !== undefined) window.clearInterval(timer);
+          window.clearInterval(timer);
         }
       } catch (reason) {
         if (!active) return;
