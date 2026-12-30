@@ -14,6 +14,18 @@ The installer downloads the worker from one pinned production commit, verifies t
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
+## Start worker and Cloudflare Tunnel together
+
+From the extracted repository root, run the combined launcher:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\worker\start-frameforge.ps1"
+~~~
+
+The launcher verifies worker source version 0.4.0+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
+
+For local-only work without the tunnel, continue to use `run-worker.ps1` directly.
+
 ## Start
 
 For **Local Automatic Production**, install Ollama and pull the default Qwen2.5 7B model. The model runs only on this PC; its Ollama registry entry identifies the 7B Q4_K_M model as Apache-2.0 and approximately 4.7 GB. DDGS is an MIT-licensed Python metasearch library used for public web source discovery. Search results are excerpts, not proof; the plan labels them as requiring source review. The local automatic path does not call Groq or another hosted LLM.
