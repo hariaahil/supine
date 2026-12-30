@@ -241,7 +241,7 @@ export default function Home() {
           const refreshTokenData = await refreshTokenResponse.json() as { token?: string };
           if (refreshTokenData.token) {
             const projectsResponse = await fetch("/api/production", {
-              headers: { Authorization: \`Bearer \${refreshTokenData.token}\` },
+              headers: { Authorization: `Bearer ${refreshTokenData.token}` },
               cache: "no-store",
             });
             if (projectsResponse.ok) {
