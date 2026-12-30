@@ -852,7 +852,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         <nav className="sidebar-nav" aria-label="Workspace navigation">
           <a className={`nav-item ${activeSection === "overview" ? "active" : ""}`} aria-current={activeSection === "overview" ? "page" : undefined} href="/"><span>◫</span> Overview</a>
           <div className="nav-group-label">PRODUCTION</div>
-          <a className={`nav-item ${activeSection === "create" ? "active" : ""}` aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</a>
+          <a className={`nav-item ${activeSection === "create" ? "active" : ""}`} aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</a>
           <a className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="/projects"><span>▤</span> Projects</a>
           <a className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="/pipeline"><span>⌘</span> Production pipeline</a>
           <div className="nav-group-label">SYSTEM</div>
