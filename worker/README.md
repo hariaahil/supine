@@ -58,3 +58,49 @@ The content-addressed cache is active for the generated Blender project. Cache k
 $env:PYTHONPATH = 'worker'
 python -m unittest discover -s worker/tests -v
 ~~~
+
+
+## Credit pricing foundation (not yet account billing)
+
+FrameForge now has a model-specific token pricing calculator in
+`frameforge.credit_pricing.CreditPricing`. Trusted server configuration
+supplies separate input/output USD rates per million tokens for each provider
+and model. The calculator uses decimal arithmetic and rounds a non-zero
+fractional credit charge up to the next whole credit. Unknown model prices and
+invalid token counts are rejected rather than treated as free.
+
+The default conversion in the calculator is 1,000 FrameForge credits per USD;
+this is an internal product conversion, not an exchange rate or a provider
+price. Configure each provider/model rate from the provider's current published
+pricing before using it. Example:
+
+~~~python
+from frameforge.credit_pricing import CreditPricing
+
+pricing = CreditPricing.from_json('''{
+  "credits_per_usd": 1000,
+  "models": [
+    {
+      "provider": "example-provider",
+      "model": "example-model",
+      "input_usd_per_million": "0.50",
+      "output_usd_per_million": "1.00"
+    }
+  ]
+}''')
+
+quote = pricing.quote_chat(
+    provider="example-provider",
+    model="example-model",
+    input_tokens=1200,
+    output_tokens=450
+)
+~~~
+
+This is only the pricing calculation foundation. It does not yet grant the
+5,000-credit Free Cloud allowance, authenticate cloud accounts, reserve or
+deduct balances, or connect provider-reported usage to a durable shared cloud
+ledger. Those operations must be implemented behind real account
+authentication and a shared cloud database; the local worker's SQLite store
+must not be used as a multi-user cloud wallet. Paid Cloud billing and Local
+Personal mode must remain separate from the Free Cloud allowance.
