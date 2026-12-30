@@ -48,6 +48,7 @@ DURATION_SECONDS = {
     "2–3 minutes": (150, 120, 180),
     "3–5 minutes": (240, 180, 300),
     "5–10 minutes": (420, 300, 600),
+    "Story-determined (90 seconds minimum)": (240, 90, 3_600),
 }
 
 
@@ -378,6 +379,7 @@ def generate_production_plan(
         "2–3 minutes": "4 to 6",
         "3–5 minutes": "6 to 8",
         "5–10 minutes": "8 to 12",
+        "Story-determined (90 seconds minimum)": "8 to 20",
     }.get(duration_label, "4 to 6")
 
     source_text = "\n\n".join(
