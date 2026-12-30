@@ -223,6 +223,8 @@ Task:
             "Local model narration correction changed the storyboard scene count or returned an incomplete script."
         )
 
+    from .storyboard_renderer import normalize_storyboard
+
     revised_payload: list[dict[str, Any]] = []
     for index, (scene, line) in enumerate(zip(storyboard, lines), start=1):
         if not isinstance(line, str):
