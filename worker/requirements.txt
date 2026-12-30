@@ -2,3 +2,4 @@ fastapi>=0.115,<1
 uvicorn[standard]>=0.34,<1
 pydantic>=2.10,<3
 ddgs>=9.16.3,<10
+piper-tts>=1.9.3,<2
