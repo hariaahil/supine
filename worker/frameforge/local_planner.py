@@ -10,7 +10,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 from ddgs import DDGS
 
@@ -55,7 +55,7 @@ def _clean(value: Any, limit: int) -> str:
     return re.sub(r"\s+", " ", value).strip()[:limit]
 
 
-def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production_mode: str | None = None) -> list[dict[str, str]]:
+def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production_mode: str | None = None, progress_callback: Callable[[str, str, str], None] | None = None) -> list[dict[str, str]]:
     """Search using topic-specific queries, trying fallbacks when a provider returns nothing."""
     query = _clean(topic, 500)
     if len(query) < 3:
@@ -66,7 +66,14 @@ def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production
     seen: set[str] = set()
     errors: list[str] = []
 
-    for search_query in research_queries(query, mode):
+    search_variants = research_queries(query, mode)
+    for query_index, search_query in enumerate(search_variants, start=1):
+        if progress_callback:
+            progress_callback(
+                "research_sources",
+                "running",
+                f"Searching source set {query_index} of {len(search_variants)} for {mode} production.",
+            )
         try:
             results = client.text(
                 query=search_query,
@@ -92,6 +99,12 @@ def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production
             if len(sources) >= max_results:
                 break
         if sources:
+            if progress_callback:
+                progress_callback(
+                    "research_sources",
+                    "complete",
+                    f"Collected {len(sources)} usable source excerpts. Checking source material before scripting.",
+                )
             break
 
     if not sources and errors:
@@ -100,6 +113,8 @@ def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production
             "Check network connectivity and the search provider. "
             f"Search detail: {errors[-1]}"
         )
+    if not sources and progress_callback:
+        progress_callback("research_sources", "failed", "No usable source excerpts were returned by the local search providers.")
     return sources
 
 def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> str:
@@ -236,6 +251,12 @@ Task:
 - Keep the total within {minimum_words}–{maximum_words} words and each narration line under 2,000 characters.
 - Return valid JSON only: {{"scene_narration":["first scene narration","second scene narration"]}}.
 """
+    if progress_callback:
+        progress_callback(
+            "ollama_planning",
+            "running",
+            f"Sending {len(sources)} source excerpts and the character-continuity brief to local Ollama for narration and scene planning.",
+        )
     raw = _ollama_chat([
         {
             "role": "system",
@@ -285,6 +306,7 @@ def generate_production_plan(
     aspect_ratio: str,
     duration_label: str,
     story_bible: dict[str, Any] | None = None,
+    progress_callback: Callable[[str, str, str], None] | None = None,
 ) -> dict[str, Any]:
     """Research a topic and create the plan with local Ollama, then validate it."""
     from .storyboard_renderer import normalize_storyboard
@@ -299,7 +321,13 @@ def generate_production_plan(
         and not detect_story_universe(topic)
     ):
         research_topic = f"{topic} Ramayana"
-    sources = search_sources(research_topic, production_mode=production_mode)
+    if progress_callback:
+        progress_callback("research_sources", "running", "Searching public source references for the selected Ramayana tradition and sequence.")
+    sources = search_sources(
+        research_topic,
+        production_mode=production_mode,
+        progress_callback=progress_callback,
+    )
     if not sources:
         raise RuntimeError(
             "Local research found no source results. No production plan was invented. "
@@ -401,6 +429,8 @@ Director requirements:
         {"role": "user", "content": prompt},
     ])
 
+    if progress_callback:
+        progress_callback("ollama_planning", "complete", "Local Ollama returned a draft. FrameForge is validating the script, scene order, source references and character continuity.")
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -441,6 +471,12 @@ Director requirements:
     revision_count = 0
     while (word_count < minimum_words or word_count > maximum_words) and revision_count < MAX_NARRATION_REVISIONS:
         revision_count += 1
+        if progress_callback:
+            progress_callback(
+                "narration_validation",
+                "running",
+                f"Adjusting spoken narration to fit the requested duration (revision {revision_count} of {MAX_NARRATION_REVISIONS}).",
+            )
         storyboard = _revise_scene_narration(
             storyboard=storyboard,
             title=title,
@@ -455,6 +491,12 @@ Director requirements:
         )
         narration = " ".join(scene["narration"] for scene in storyboard).strip()
         word_count = _word_count(narration)
+        if progress_callback:
+            progress_callback(
+                "narration_validation",
+                "complete" if minimum_words <= word_count <= maximum_words else "running",
+                f"Current narration length: {word_count} words; target range: {minimum_words}–{maximum_words}.",
+            )
 
     if word_count < minimum_words or word_count > maximum_words:
         estimated_seconds = round(word_count / TARGET_SPEAKING_RATE_WPM * 60, 1)
@@ -512,6 +554,12 @@ Director requirements:
     normalized_story_bible = normalize_story_bible(
         document.get("story_bible"), topic, previous_story_bible
     ) if production_mode == "narrative" else None
+    if progress_callback:
+        progress_callback(
+            "script_storyboard",
+            "complete",
+            f"Validated {len(storyboard)} scenes and {word_count} spoken words. Source references and scene continuity are attached to the plan.",
+        )
     return {
         "title": title,
         "production_mode": production_mode,
