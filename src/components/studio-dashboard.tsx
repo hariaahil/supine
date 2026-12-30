@@ -37,6 +37,13 @@ type Script = {
   factCheck?: FactCheck;
 };
 
+type WorkerCheckpoint = {
+  stage: string;
+  status: "queued" | "running" | "complete" | "completed" | "failed";
+  detail?: string | null;
+  updated?: number;
+};
+
 type Job = {
   id: string;
   topic: string;
@@ -53,6 +60,9 @@ type Job = {
   error?: string | null;
   videoReady?: boolean;
   productionMode?: "local" | "hosted-plan";
+  checkpoints?: WorkerCheckpoint[];
+  createdAtEpoch?: number;
+  updatedAtEpoch?: number;
 };
 
 type ProductionProject = {
@@ -91,6 +101,9 @@ type LocalRenderJob = {
   stage: string;
   progress: number;
   error?: string | null;
+  checkpoints?: WorkerCheckpoint[];
+  created?: number;
+  updated?: number;
 };
 
 type LocalPlanPayload = {
@@ -140,6 +153,8 @@ type StoredWorkerJob = {
     story_bible?: Record<string, unknown>;
   };
   video_available?: boolean;
+  checkpoints?: WorkerCheckpoint[];
+  updated?: number;
 };
 
 type LocalWorkerJobResponse = {
@@ -148,6 +163,9 @@ type LocalWorkerJobResponse = {
   progress?: number;
   error?: string | null;
   detail?: string;
+  created?: number;
+  updated?: number;
+  checkpoints?: WorkerCheckpoint[];
   payload?: { plan?: LocalPlanPayload };
 };
 
@@ -1266,6 +1284,9 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
     visualPlan: plan?.visual_plan ?? job.payload?.visual_plan,
     videoReady: job.status === "completed" && job.video_available === true,
     productionMode: plan || job.payload?.auto_plan ? "local" : "hosted-plan",
+    checkpoints: job.checkpoints ?? [],
+    createdAtEpoch: job.created,
+    updatedAtEpoch: job.updated,
   };
 }
 
