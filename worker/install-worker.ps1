@@ -104,9 +104,18 @@ try {
     }
     Write-Host "Production commit: $CommitSha"
 
+    # GitHub's Git Trees API needs the tree object SHA, not the commit SHA.
+    # Resolve the commit object first, then request its tree explicitly.
+    $commitObject = Invoke-RestMethod -Uri "$ApiBase/git/commits/$CommitSha" -Headers $Headers -TimeoutSec 30
+    $TreeSha = [string]$commitObject.tree.sha
+    if ($TreeSha -notmatch "^[0-9a-f]{40}$") {
+        throw "GitHub did not return a valid repository tree SHA for commit $CommitSha."
+    }
+    Write-Host "Repository tree: $TreeSha"
+
     Write-Step "Download worker source into a temporary staging folder"
     New-Item -ItemType Directory -Path $StageWorker -Force | Out-Null
-    $tree = Invoke-RestMethod -Uri "$ApiBase/git/trees/$CommitSha?recursive=1" -Headers $Headers -TimeoutSec 60
+    $tree = Invoke-RestMethod -Uri "$ApiBase/git/trees/$TreeSha?recursive=1" -Headers $Headers -TimeoutSec 60
     if ($tree.truncated) {
         throw "GitHub returned a truncated repository tree; refusing a partial worker update."
     }
