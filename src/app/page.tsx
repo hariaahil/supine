@@ -610,13 +610,13 @@ export default function Home() {
               <span>{workerMessage}</span>
             </div>
             {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
-              {["blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
+              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
                 <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
                 <b>{tool}</b>
                 <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
               </div>)}
             </div>}
-            <p className="lead">Windows setup: start <code>worker/run-worker.ps1</code>, then paste the bearer token from <code>%USERPROFILE%\.frameforge\worker.token</code>. Keep this browser tab and the worker running during production. Chrome may ask permission to access the local worker.</p>
+            <p className="lead">Windows setup: install Ollama and pull <code>qwen2.5:7b</code> for local planning; install Blender, FFmpeg and Piper with a voice model. Then start <code>worker/run-worker.ps1</code> and paste the bearer token from <code>%USERPROFILE%\.frameforge\worker.token</code>. Keep this browser tab and the worker running during production. Chrome may ask permission to access the local worker.</p>
           </section>
 
           <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
