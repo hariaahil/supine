@@ -69,6 +69,38 @@ class JobStore:
             ]
         return [self.get(job_id) for job_id in job_ids]
 
+    def list_summaries(self) -> list[dict[str, Any]]:
+        """Return lightweight job metadata without loading large saved plans."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id,title,status,stage,progress,payload,output_path,error,created "
+                "FROM jobs ORDER BY created DESC LIMIT 50"
+            ).fetchall()
+
+        summaries: list[dict[str, Any]] = []
+        for row in rows:
+            payload = json.loads(row["payload"])
+            output_path = row["output_path"]
+            video_available = bool(
+                output_path
+                and Path(output_path).is_file()
+                and row["status"] == "completed"
+            )
+            summaries.append({
+                "id": row["id"],
+                "title": row["title"],
+                "status": row["status"],
+                "stage": row["stage"],
+                "progress": row["progress"],
+                "error": row["error"],
+                "created": row["created"],
+                "topic": payload.get("topic", row["title"]),
+                "aspect_ratio": payload.get("aspect_ratio", "16:9"),
+                "duration_label": payload.get("duration_label"),
+                "video_available": video_available,
+            })
+        return summaries
+
     def update(self, job_id: str, **fields: Any) -> None:
         if not fields:
             return
