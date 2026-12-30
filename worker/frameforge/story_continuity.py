@@ -226,17 +226,18 @@ def normalize_story_bible(
 def research_queries(topic: str, production_mode: str) -> list[str]:
     """Queries tailored to the content domain; avoid technical suffixes for stories."""
     clean_topic = _clean(topic, 500)
+    search_subject = clean_topic.split(".")[0][:180].strip()
     if production_mode == "narrative":
         universe = detect_story_universe(clean_topic)
         if universe == "ramayana":
             return [
-                f"{clean_topic} Valmiki Ramayana text translation source",
+                f"{search_subject} Valmiki Ramayana text translation source",
                 "Valmiki Ramayana Ayodhya Kanda Aranya Kanda Rama Sita Lakshmana forest exile translation",
                 "Ramayana scholarly source text traditions narrative versions",
             ]
         return [
-            f"{clean_topic} primary source text",
-            f"{clean_topic} reliable historical literary source",
-            clean_topic,
+            f"{search_subject} primary source text",
+            f"{search_subject} reliable historical literary source",
+            search_subject,
         ]
     return [f"{clean_topic} official technical explanation", clean_topic]
