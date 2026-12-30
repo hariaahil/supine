@@ -33,6 +33,7 @@ jobs:
           NEON_AUTH_JWKS_URL: https://auth.example.invalid/frameforge/auth/.well-known/jwks.json
           NEXT_PUBLIC_NEON_AUTH_BASE_URL: https://auth.example.invalid/frameforge/auth
           NEON_AUTH_COOKIE_SECRET: ci-only-secret-that-is-not-used-in-production
+          FRAMEFORGE_CREDENTIAL_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 
   worker:
     runs-on: ubuntu-latest
