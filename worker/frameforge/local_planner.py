@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable
@@ -117,7 +119,11 @@ def search_sources(topic: str, max_results: int = MAX_SEARCH_RESULTS, production
         progress_callback("research_sources", "failed", "No usable source excerpts were returned by the local search providers.")
     return sources
 
-def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> str:
+def _ollama_chat(
+    messages: list[dict[str, str]],
+    timeout_seconds: int = 360,
+    progress_callback: Callable[[str, str, str], None] | None = None,
+) -> str:
     model = os.environ.get("FRAMEFORGE_OLLAMA_MODEL", DEFAULT_MODEL).strip()
     if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,120}", model):
         raise RuntimeError("FRAMEFORGE_OLLAMA_MODEL contains an invalid model identifier.")
@@ -148,6 +154,27 @@ def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> 
         headers={"Content-Type": "application/json"},
         method="POST",
     )
+    heartbeat_stop = threading.Event()
+    heartbeat_thread: threading.Thread | None = None
+    request_started = time.monotonic()
+
+    if progress_callback:
+        def report_ollama_heartbeat() -> None:
+            while not heartbeat_stop.wait(10):
+                elapsed = int(time.monotonic() - request_started)
+                progress_callback(
+                    "ollama_planning",
+                    "running",
+                    f"Local Ollama is still processing the script and storyboard request. Elapsed time: {elapsed}s; waiting for the structured response.",
+                )
+
+        heartbeat_thread = threading.Thread(
+            target=report_ollama_heartbeat,
+            name="frameforge-ollama-progress",
+            daemon=True,
+        )
+        heartbeat_thread.start()
+
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
             data = json.loads(response.read().decode("utf-8"))
@@ -166,6 +193,10 @@ def _ollama_chat(messages: list[dict[str, str]], timeout_seconds: int = 360) -> 
         ) from exc
     except (TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError(f"Local Ollama returned an invalid response: {exc}") from exc
+    finally:
+        heartbeat_stop.set()
+        if heartbeat_thread and heartbeat_thread.is_alive():
+            heartbeat_thread.join(timeout=1)
 
     content = data.get("message", {}).get("content")
     if not isinstance(content, str) or not content.strip():
@@ -427,8 +458,8 @@ Director requirements:
             ),
         },
         {"role": "user", "content": prompt},
-    ])
-
+,
+    ], progress_callback=progress_callback)
     if progress_callback:
         progress_callback("ollama_planning", "complete", "Local Ollama returned a draft. FrameForge is validating the script, scene order, source references and character continuity.")
     try:
