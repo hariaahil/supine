@@ -139,7 +139,7 @@ export default function LiveProductionMonitor({
           </div>
         ))}
       </div>
-      <p className="live-monitor-foot">The feed reports measured worker checkpoints, not estimated animation. Blender reports scene completion; FFmpeg and Piper report each scene's actual process completion. If the worker disconnects, the monitor reconnects and resumes from its last event ID.</p>
+      <p className="live-monitor-foot">The feed reports measured worker checkpoints, not estimated animation. Blender reports scene completion; FFmpeg and Piper report each scene&apos;s actual process completion. If the worker disconnects, the monitor reconnects and resumes from its last event ID.</p>
     </section>
   );
 }
