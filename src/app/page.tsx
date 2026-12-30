@@ -45,6 +45,8 @@ type Job = {
   stage?: string | null;
   progress?: number | null;
   error?: string | null;
+  videoReady?: boolean;
+  productionMode?: "local" | "hosted-plan";
 };
 
 type ProductionProject = {
@@ -74,6 +76,24 @@ type LocalRenderJob = {
   stage: string;
   progress: number;
   error?: string | null;
+};
+
+type LocalPlanPayload = {
+  title?: string;
+  narration?: string;
+  fact_check?: FactCheck;
+  storyboard?: Scene[];
+  visual_plan?: VisualPlanItem[];
+  research_notes?: string;
+};
+
+type LocalWorkerJobResponse = {
+  status?: LocalRenderJob["status"];
+  stage?: string;
+  progress?: number;
+  error?: string | null;
+  detail?: string;
+  payload?: { plan?: LocalPlanPayload };
 };
 
 const statusLabel: Record<Job["status"], string> = {
@@ -120,6 +140,7 @@ export default function Home() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [notice, setNotice] = useState("Free Cloud creates research, fact-checks, scripts and storyboards. Final rendering remains a separate local step.");
   const [busy, setBusy] = useState(false);
+  const [localAutoBusy, setLocalAutoBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [workerUrl, setWorkerUrl] = useState("http://127.0.0.1:8765");
@@ -232,6 +253,77 @@ export default function Home() {
     }
   }
 
+  async function startLocalAutomaticProduction() {
+    if (!topic.trim() || localAutoBusy) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect your PC before starting Local Automatic Production.");
+      return;
+    }
+    if (!workerTools?.ollama?.available) {
+      setWorkerMessage("Ollama is not detected. Install Ollama, pull qwen2.5:7b, and reconnect the worker.");
+      return;
+    }
+    setLocalAutoBusy(true);
+    setWorkerMessage("Starting local source research and Ollama planning…");
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    videoFetchStarted.current = false;
+    try {
+      const aspectRatio = format.startsWith("9:16") ? "9:16" : format.startsWith("1:1") ? "1:1" : "16:9";
+      const response = await fetchLocalWorker(workerUrl.replace(/\/+$/, "") + "/productions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + workerToken.trim(),
+        },
+        body: JSON.stringify({
+          topic: topic.trim(),
+          aspect_ratio: aspectRatio,
+          duration_label: duration,
+        }),
+      });
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? "Local Automatic Production could not start (HTTP " + response.status + ").");
+      }
+      const localProjectId = "local:" + data.id;
+      const localJob: Job = {
+        id: localProjectId,
+        topic: topic.trim(),
+        format: aspectRatio + " · Local open-source production",
+        duration,
+        status: "running",
+        createdAt: "Just now",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+        productionMode: "local",
+      };
+      setJobs((current) => [localJob, ...current.filter((item) => item.id !== localProjectId)]);
+      setSelectedJobId(localProjectId);
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: localProjectId,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setTopic("");
+      setWorkerMessage("Local production queued. Research, scripting, Blender, narration and MP4 assembly will run on your PC.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not start local automatic production.");
+    } finally {
+      setLocalAutoBusy(false);
+    }
+  }
+
   async function renderSelectedJob() {
     if (!selectedJob) return;
     if (workerStatus !== "connected" || !workerToken.trim()) {
@@ -306,17 +398,31 @@ export default function Home() {
           headers: { Authorization: `Bearer ${workerToken.trim()}` },
           cache: "no-store",
         });
-        const data = await response.json() as {
-          status?: LocalRenderJob["status"];
-          stage?: string;
-          progress?: number;
-          error?: string | null;
-          detail?: string;
-          video_available?: boolean;
-        };
+        const data = await response.json() as LocalWorkerJobResponse;
         if (!response.ok) throw new Error(data.error ?? data.detail ?? `Worker returned HTTP ${response.status}.`);
         if (!active) return;
         const status = data.status ?? "running";
+        const plan = data.payload?.plan;
+        const localProjectId = localRenderJob?.cloudJobId;
+        if (localProjectId?.startsWith("local:")) {
+          setJobs((current) => current.map((item) => item.id === localProjectId ? {
+            ...item,
+            topic: plan?.title ?? item.topic,
+            status: status === "failed" ? "failed" : status === "completed" ? "ready_for_render" : "running",
+            stage: data.stage ?? item.stage,
+            progress: data.progress ?? item.progress,
+            error: data.error,
+            researchNotes: plan?.research_notes ?? item.researchNotes,
+            script: plan ? {
+              title: plan.title,
+              narration: plan.narration,
+              factCheck: plan.fact_check,
+            } : item.script,
+            storyboard: plan?.storyboard ?? item.storyboard,
+            visualPlan: plan?.visual_plan ?? item.visualPlan,
+            videoReady: status === "completed",
+          } : item));
+        }
         if (videoFetchStarted.current) return;
         setLocalRenderJob((current) => current && current.id === jobId ? {
           ...current,
@@ -357,7 +463,7 @@ export default function Home() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [localRenderJobId, workerUrl, workerToken]);
+  }, [localRenderJobId, localRenderJob?.cloudJobId, workerUrl, workerToken]);
 
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -517,15 +623,20 @@ export default function Home() {
           <form className="create-card" onSubmit={createJob}>
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
-            <div className="form-bottom"><div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div><div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div><button className="primary" type="submit" disabled={busy}>{busy ? "Researching and planning…" : "＋ Start Free Cloud production"} <span>→</span></button></div>
-            <p className="lead">Uses Groq Free-plan inference for research and planning. No paid fallback and no FrameForge wallet credits are deducted. The free provider&apos;s own quotas apply.</p>
+            <div className="form-bottom">
+              <div className="field"><label htmlFor="format">VIDEO FORMAT</label><select id="format" value={format} onChange={(event) => setFormat(event.target.value)}><option>16:9 · YouTube</option><option>9:16 · Shorts</option><option>1:1 · Square</option></select></div>
+              <div className="field"><label htmlFor="duration">TARGET LENGTH</label><select id="duration" value={duration} onChange={(event) => setDuration(event.target.value)}><option>60–90 seconds</option><option>2–3 minutes</option><option>3–5 minutes</option><option>5–10 minutes</option></select></div>
+              <button className="primary" type="button" onClick={() => void startLocalAutomaticProduction()} disabled={!topic.trim() || localAutoBusy || workerStatus !== "connected" || !workerTools?.ollama?.available}>{localAutoBusy ? "Starting local production…" : "＋ Automatic Production · Local AI"} <span>→</span></button>
+              <button className="primary" type="submit" disabled={busy || localAutoBusy}>{busy ? "Planning…" : "Use hosted planner (optional)"} <span>→</span></button>
+            </div>
+            <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
           </form>
 
           <div className="section-heading projects-heading" id="projects"><div><div className="eyebrow">YOUR WORK</div><h2>Saved cloud projects</h2></div><span className="muted-link">{jobs.length} projects</span></div>
           <div className="project-list">
             {jobs.length === 0 && <div className="notice"><span>{loadingProjects ? "Loading your saved cloud projects…" : "No cloud projects yet. Start a Free Cloud production above."}</span></div>}
             {jobs.map((job) => {
-              const label = statusLabel[job.status];
+              const label = job.videoReady ? "Video ready" : statusLabel[job.status];
               const statusClass = job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
               return <article className="project" key={job.id}><div className="project-thumb"><div className="thumb-ring"></div><span>AI</span></div><div className="project-info"><b>{job.topic}</b><small>{job.format} <span>·</span> {job.duration}</small></div><div className={"job-status " + statusClass}><i></i>{label}</div><div className="project-date">{job.createdAt}</div><button className="more" type="button" onClick={() => setSelectedJobId(selectedJobId === job.id ? null : job.id)}>{selectedJobId === job.id ? "Close" : "View plan"}</button></article>;
             })}
@@ -536,11 +647,11 @@ export default function Home() {
             <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
             {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
             <div className="pipeline-step" style={{ margin: "16px 0" }}>
-              <b>Render this plan to MP4 on your PC</b>
-              <small>Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams.</small>
-              <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
+              <b>{selectedJob.videoReady ? "Validated MP4 generated" : "Render this plan to MP4 on your PC"}</b>
+              <small>{selectedJob.productionMode === "local" ? "This production was researched and planned with local Ollama, then rendered on your PC." : "Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams."}</small>
+              {!selectedJob.videoReady && <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
                 {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "running" ? "Rendering on your PC…" : "Create MP4 on this PC"} <span>→</span>
-              </button>
+              </button>}
               {localRenderJob?.cloudJobId === selectedJob.id && <p>Local job: {localRenderJob.stage} · {localRenderJob.progress}% · {localRenderJob.status}</p>}
               {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.error && <p className="notice">{localRenderJob.error}</p>}
               {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "failed" && <p className="notice">This render failed. Fix the reported local tool issue, then retry the render.</p>}
