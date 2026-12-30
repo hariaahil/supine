@@ -163,11 +163,17 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         store.update(jid, status="running", stage="preflight", progress=2, error=None)
         store.checkpoint(jid, "preflight", "running", "Checking the local worker, Blender, Piper, FFmpeg, FFprobe and configured voice model.")
 
-        blender = find_tool("blender")
+        visual_engine = str(payload.get("visual_engine", "blender")).strip().lower()
+        if visual_engine not in {"blender", "wan22"}:
+            raise RuntimeError("visual_engine must be either 'blender' or 'wan22'.")
+        blender = find_tool("blender") if visual_engine == "blender" else None
         ffmpeg = find_tool("ffmpeg")
         ffprobe = find_tool("ffprobe")
         piper = find_tool("piper")
-        missing = [name for name, path in (("blender", blender), ("ffmpeg", ffmpeg), ("ffprobe", ffprobe), ("piper", piper)) if not path]
+        required_tools = [("ffmpeg", ffmpeg), ("ffprobe", ffprobe), ("piper", piper)]
+        if visual_engine == "blender":
+            required_tools.append(("blender", blender))
+        missing = [name for name, path in required_tools if not path]
         if missing:
             raise RuntimeError("Missing required open-source tools: " + ", ".join(missing) + ". Install them and restart the FrameForge worker.")
 
@@ -260,9 +266,6 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             "scene_count": len(scenes), "resolution": [width, height],
         }))
 
-        visual_engine = str(payload.get("visual_engine", "blender")).strip().lower()
-        if visual_engine not in {"blender", "wan22"}:
-            raise RuntimeError("visual_engine must be either 'blender' or 'wan22'.")
         scene_dir = work / "scenes"
         scene_dir.mkdir(parents=True, exist_ok=True)
         image_paths: list[str] = []
