@@ -33,7 +33,8 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-app = FastAPI(title="FrameForge Local Worker", version="0.3.0")
+WORKER_VERSION = "0.3.1"
+app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
 app.add_middleware(
@@ -101,7 +102,7 @@ def public_job(job: dict) -> dict:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "frameforge-local-worker", "version": "0.3.0"}
+    return {"ok": True, "service": "frameforge-local-worker", "version": WORKER_VERSION}
 
 
 @app.get("/tools")
