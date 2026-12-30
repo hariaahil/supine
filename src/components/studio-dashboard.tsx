@@ -855,6 +855,15 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         setWorkerMessage(`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%`);
         if (status === "completed" && !videoFetchStarted.current) {
           videoFetchStarted.current = true;
+          try {
+            const storyResponse = await fetchLocalWorker(`${baseUrl}/story-bibles`, {
+              headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store",
+            });
+            const storyData = await storyResponse.json() as { story_bibles?: StoryBibleSummary[] };
+            if (storyResponse.ok && Array.isArray(storyData.story_bibles)) setStoryBibles(storyData.story_bibles);
+          } catch {
+            // Video delivery should not fail because an older worker lacks story-bible listing.
+          }
           const videoResponse = await fetchLocalWorker(`${baseUrl}/jobs/${encodeURIComponent(jobId)}/video`, {
             headers: { Authorization: `Bearer ${workerToken.trim()}` },
             cache: "no-store",
