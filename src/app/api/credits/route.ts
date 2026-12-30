@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { PoolClient } from "pg";
+import type { FrameForgeDatabaseClient } from "@/lib/neon-db.types";
 import { getFrameForgePool } from "@/lib/neon-db";
 import { requireNeonUser } from "@/lib/neon-jwt";
 
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Sign in to view your cloud credits." }, { status: 401 });
   }
 
-  let client: PoolClient | undefined;
+  let client: FrameForgeDatabaseClient | undefined;
   try {
     client = await getFrameForgePool().connect();
     await client.query("BEGIN");
