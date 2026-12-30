@@ -1,21 +1,30 @@
 # FrameForge Studio — 3D Video Creator
 
-Independent web workspace for planning realistic 3D educational and engineering videos. This first milestone provides a responsive production dashboard and a local production-brief queue.
+Independent workspace for planning realistic 3D educational and engineering videos.
 
 ## Current status
 
-- Responsive dashboard and production brief form: implemented.
-- Sample project list and in-browser queue interactions: implemented (refresh resets sample/local state).
-- Research, script generation, Blender/ComfyUI orchestration, TTS, FFmpeg rendering, persistent jobs and downloadable MP4s: not connected yet. The interface does not claim that videos have been rendered.
+- Responsive production dashboard and brief form: implemented.
+- Persistent local asset-cache foundation: implemented in `worker/frameforge/asset_cache.py`.
+- Cache metadata and integrity checks: SQLite + SHA-256.
+- Production adapters that call the cache (Blender, ComfyUI and TTS), autonomous orchestration, persistent job queue and downloadable MP4 pipeline: still to be connected. The dashboard does not claim that videos have been rendered.
 
-## Run locally
+## Local asset storage
+
+Reusable assets belong on the local worker PC, not in browser localStorage. By default, FrameForge stores them under `~/.frameforge/assets` with metadata in `~/.frameforge/asset-cache.sqlite3`. Set `FRAMEFORGE_DATA_DIR` to move the complete store to another drive, for example a dedicated folder on the 1TB SSD.
+
+Assets are keyed by their type and canonical generation settings. A later production with the same model, prompt, seed, dimensions and workflow settings can reuse the cached file instead of generating it again. Checksums prevent damaged files from being silently reused.
+
+See [worker/README.md](worker/README.md) for the cache API and test command.
+
+## Run the web dashboard locally
 
 Requires Node.js 20+.
 
-```bash
+~~~bash
 npm install
 npm run dev
-```
+~~~
 
 Open http://localhost:3000.
 
@@ -23,8 +32,8 @@ Open http://localhost:3000.
 
 - Blender: procedural 3D scene creation and rendering.
 - ComfyUI: optional image/video generation workflows.
-- Ollama: local language model for research synthesis and scripts (research citations still need external source verification).
-- Piper: local text-to-speech where supported by the chosen voice/model.
+- Ollama: local language model for planning and scripts; research claims still need source verification.
+- Piper: local text-to-speech.
 - FFmpeg: final video, narration, captions and audio assembly.
 
 These tools have separate hardware, model-license and setup requirements. No paid hosted API is assumed to be free.
