@@ -1,6 +1,6 @@
 # FrameForge on Cloudflare Workers
 
-This migration runs the Next.js App Router application through Cloudflare's `vinext` adapter and Workers Vite plugin. It keeps the existing Neon PostgreSQL/Auth project and the Windows local rendering worker. The existing Vercel Production URL and configuration are retained as a fallback.
+This deployment runs the FrameForge dashboard and server routes on Cloudflare Workers through Cloudflare's `vinext` adapter and Workers Vite plugin. It keeps the existing Neon PostgreSQL/Auth project and the Windows local rendering worker. Cloudflare Workers is the deployment target.
 
 ## Current deployment topology
 
@@ -41,7 +41,7 @@ Open:
 
 Then test in order: sign in, list projects, load credits, save and retrieve PC credentials, connect the local worker, submit Local Automatic Production, and play/download a validated MP4. A healthy landing page alone is not a complete migration sign-off.
 
-The workers.dev origin must remain in Neon Auth trusted origins. Keep all existing Vercel origins until the Cloudflare sign-in test succeeds.
+The workers.dev origin must remain in Neon Auth trusted origins.
 
 ## Local worker CORS and pairing
 
@@ -60,4 +60,4 @@ The worker remains available only at `127.0.0.1`. Do not expose port 8765 public
 
 ## Rollback
 
-Until sign-in, project access, local pairing and a validated MP4 have all been tested, keep Vercel Production unchanged. A failed Cloudflare deployment can be fixed or rolled back without changing the Vercel site or Neon data. Only after verification should a custom domain be connected to the Cloudflare Worker.
+A failed Cloudflare deployment can be rolled back through Cloudflare Workers deployments without changing the Neon data. Only after sign-in, project access, local pairing and a validated MP4 have all been tested should a custom domain be connected to the Cloudflare Worker.
