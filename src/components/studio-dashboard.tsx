@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
 type StudioSection = "overview" | "create" | "projects" | "pipeline" | "pc-tools";
@@ -845,18 +846,18 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   return (
     <main className="shell">
       <aside className="sidebar">
-        <a className="brand" href="/">
+        <Link className="brand" href="/">
           <div className="brand-mark">F</div><div><strong>FRAMEFORGE</strong><span>CREATOR STUDIO</span></div>
-        </a>
+        </Link>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="sidebar-nav" aria-label="Workspace navigation">
-          <a className={`nav-item ${activeSection === "overview" ? "active" : ""}`} aria-current={activeSection === "overview" ? "page" : undefined} href="/"><span>◫</span> Overview</a>
+          <Link className={`nav-item ${activeSection === "overview" ? "active" : ""}`} aria-current={activeSection === "overview" ? "page" : undefined} href="/"><span>◫</span> Overview</Link>
           <div className="nav-group-label">PRODUCTION</div>
-          <a className={`nav-item ${activeSection === "create" ? "active" : ""}`} aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</a>
-          <a className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="/projects"><span>▤</span> Projects</a>
-          <a className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="/pipeline"><span>⌘</span> Production pipeline</a>
+          <Link className={`nav-item ${activeSection === "create" ? "active" : ""}`} aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</Link>
+          <Link className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="/projects"><span>▤</span> Projects</Link>
+          <Link className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="/pipeline"><span>⌘</span> Production pipeline</Link>
           <div className="nav-group-label">SYSTEM</div>
-          <a className={`nav-item ${activeSection === "pc-tools" ? "active" : ""}`} aria-current={activeSection === "pc-tools" ? "page" : undefined} href="/settings/connections"><span>⌁</span> PC &amp; tools</a>
+          <Link className={`nav-item ${activeSection === "pc-tools" ? "active" : ""}`} aria-current={activeSection === "pc-tools" ? "page" : undefined} href="/settings/connections"><span>⌁</span> PC &amp; tools</Link>
         </nav>
         <div className="sidebar-bottom">
           <div className={`local-card ${workerStatus === "connected" ? "local-card-connected" : ""}`}><span className="pulse"></span><div><b>{workerStatus === "connected" ? "PC connected" : "Free Cloud + Local"}</b><small>{workerStatus === "connected" ? "Local rendering is ready" : "Free hosted research · local rendering"}</small></div></div>
@@ -878,9 +879,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Ollama + Blender + Piper + FFmpeg</small></div>
           </div>
             <div className="overview-shortcuts">
-              <a className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></a>
-              <a className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></a>
-              <a className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></a>
+              <Link className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></Link>
+              <Link className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></Link>
+              <Link className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></Link>
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
           </>}
@@ -1009,11 +1010,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       </section>
 
       <nav className="mobile-nav" aria-label="Mobile workspace navigation">
-        <a className={activeSection === "overview" ? "active" : ""} href="/"><span>◫</span><small>Home</small></a>
-        <a className={activeSection === "create" ? "active" : ""} href="/production/new"><span>＋</span><small>Create</small></a>
-        <a className={activeSection === "projects" ? "active" : ""} href="/projects"><span>▤</span><small>Projects</small></a>
-        <a className={activeSection === "pipeline" ? "active" : ""} href="/pipeline"><span>⌘</span><small>Pipeline</small></a>
-        <a className={activeSection === "pc-tools" ? "active" : ""} href="/settings/connections"><span>⌁</span><small>PC tools</small></a>
+        <Link className={activeSection === "overview" ? "active" : ""} href="/"><span>◫</span><small>Home</small></Link>
+        <Link className={activeSection === "create" ? "active" : ""} href="/production/new"><span>＋</span><small>Create</small></Link>
+        <Link className={activeSection === "projects" ? "active" : ""} href="/projects"><span>▤</span><small>Projects</small></Link>
+        <Link className={activeSection === "pipeline" ? "active" : ""} href="/pipeline"><span>⌘</span><small>Pipeline</small></Link>
+        <Link className={activeSection === "pc-tools" ? "active" : ""} href="/settings/connections"><span>⌁</span><small>PC tools</small></Link>
       </nav>
     </main>
   );
