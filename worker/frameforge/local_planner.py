@@ -192,6 +192,8 @@ Requirements:
         item for item in visual_plan[:len(storyboard)]
         if isinstance(item, dict)
     ]
+    if len(visual_plan) != len(storyboard):
+        raise RuntimeError("Local model returned an incomplete visual plan. Retry planning before rendering.")
     verified = document.get("fact_check")
     if not isinstance(verified, dict):
         verified = {}
