@@ -1175,13 +1175,15 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <p className="lead">Recommended: Local Automatic Production uses DDGS source discovery, Ollama, Blender, Piper and FFmpeg on your PC. No hosted LLM, paid cloud compute or wallet credits. The optional hosted planner uses Groq Free-tier inference.</p>
           </form>
           {localRenderJob && jobs.find((item) => item.id === localRenderJob.cloudJobId) && (
-            <ProductionProgressPanel
-              job={jobs.find((item) => item.id === localRenderJob.cloudJobId)!}
-              nowMs={progressClock}
-            />
-            {workerSupportsLiveEvents && workerStatus === "connected" && (
-              <LiveProductionMonitor jobId={localRenderJob.id} workerUrl={workerUrl} workerToken={workerToken} />
-            )}
+            <>
+              <ProductionProgressPanel
+                job={jobs.find((item) => item.id === localRenderJob.cloudJobId)!}
+                nowMs={progressClock}
+              />
+              {workerSupportsLiveEvents && workerStatus === "connected" && (
+                <LiveProductionMonitor jobId={localRenderJob.id} workerUrl={workerUrl} workerToken={workerToken} />
+              )}
+            </>
           )}
 </>}
           {activeSection === "projects" && <>
