@@ -1,7 +1,7 @@
 "use client";
 
 import AccountPanel from "@/components/account-panel";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Scene = {
   scene: number;
@@ -65,6 +65,17 @@ type ProductionProject = {
   error?: string | null;
 };
 
+type LocalWorkerTools = Record<string, { available: boolean; version?: string | null }>;
+
+type LocalRenderJob = {
+  id: string;
+  cloudJobId: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  error?: string | null;
+};
+
 const statusLabel: Record<Job["status"], string> = {
   queued: "Queued",
   running: "Researching",
@@ -99,9 +110,28 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [workerUrl, setWorkerUrl] = useState("http://127.0.0.1:8765");
+  const [workerToken, setWorkerToken] = useState("");
+  const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
+  const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
+  const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
+  const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const videoFetchStarted = useRef(false);
 
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+
+  useEffect(() => {
+    try {
+      const savedUrl = sessionStorage.getItem("frameforge.workerUrl");
+      const savedToken = sessionStorage.getItem("frameforge.workerToken");
+      if (savedUrl) setWorkerUrl(savedUrl);
+      if (savedToken) setWorkerToken(savedToken);
+    } catch {
+      // Private browsing policies may disable session storage; manual connection still works.
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -166,6 +196,168 @@ export default function Home() {
       window.clearInterval(timer);
     };
   }, [busy]);
+
+  async function connectLocalWorker() {
+    const baseUrl = workerUrl.trim().replace(/\/+$/, "");
+    const token = workerToken.trim();
+    if (!baseUrl || !token) {
+      setWorkerStatus("error");
+      setWorkerMessage("Enter the local worker URL and the bearer token from .frameforge/worker.token.");
+      return;
+    }
+    setWorkerStatus("connecting");
+    setWorkerMessage("Checking the local worker and required production tools…");
+    try {
+      const health = await fetch(\`${baseUrl}/health\`, { cache: "no-store" });
+      if (!health.ok) throw new Error(\`Local worker health check returned HTTP ${health.status}.\`);
+      const toolsResponse = await fetch(\`${baseUrl}/tools\`, {
+        headers: { Authorization: \`Bearer ${token}\` },
+        cache: "no-store",
+      });
+      const toolsData = await toolsResponse.json() as { tools?: LocalWorkerTools; detail?: string };
+      if (!toolsResponse.ok || !toolsData.tools) {
+        throw new Error(toolsData.detail ?? "Worker authentication failed. Check the token.");
+      }
+      setWorkerUrl(baseUrl);
+      setWorkerTools(toolsData.tools);
+      setWorkerStatus("connected");
+      setWorkerMessage("Connected. FrameForge can send this saved storyboard to your PC for MP4 rendering.");
+      try {
+        sessionStorage.setItem("frameforge.workerUrl", baseUrl);
+        sessionStorage.setItem("frameforge.workerToken", token);
+      } catch {
+        // The token remains in memory if this browser blocks session storage.
+      }
+    } catch (reason) {
+      setWorkerTools(null);
+      setWorkerStatus("error");
+      setWorkerMessage(reason instanceof Error
+        ? \`${reason.message} Make sure the worker is running at 127.0.0.1:8765 and the browser permits local-network access.\`
+        : "Could not connect to the local worker.");
+    }
+  }
+
+  async function renderSelectedJob() {
+    if (!selectedJob) return;
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect the local worker before starting an MP4 render.");
+      return;
+    }
+    setVideoUrl((previous) => {
+      if (previous) URL.revokeObjectURL(previous);
+      return null;
+    });
+    videoFetchStarted.current = false;
+    setLocalRenderJob({
+      id: "",
+      cloudJobId: selectedJob.id,
+      status: "queued",
+      stage: "submitting",
+      progress: 0,
+    });
+    setWorkerMessage("Submitting the saved storyboard to your local Blender / Piper / FFmpeg worker…");
+    try {
+      const aspectRatio = selectedJob.format.startsWith("9:16")
+        ? "9:16"
+        : selectedJob.format.startsWith("1:1") ? "1:1" : "16:9";
+      const response = await fetch(\`${workerUrl.replace(/\/+$/, "")}/jobs\`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: \`Bearer ${workerToken.trim()}\`,
+        },
+        body: JSON.stringify({
+          title: selectedJob.script?.title ?? selectedJob.topic,
+          narration: selectedJob.script?.narration ?? "",
+          aspect_ratio: aspectRatio,
+          storyboard: selectedJob.storyboard ?? [],
+          visual_plan: selectedJob.visualPlan ?? [],
+        }),
+      });
+      const data = await response.json() as {
+        id?: string;
+        status?: LocalRenderJob["status"];
+        stage?: string;
+        progress?: number;
+        detail?: string;
+      };
+      if (!response.ok || !data.id) {
+        throw new Error(data.detail ?? \`Local worker rejected the render request (HTTP ${response.status}).\`);
+      }
+      setLocalRenderJob({
+        id: data.id,
+        cloudJobId: selectedJob.id,
+        status: data.status ?? "queued",
+        stage: data.stage ?? "queued",
+        progress: data.progress ?? 0,
+      });
+      setWorkerMessage("Render queued on your PC. Keep the worker running until the MP4 is validated.");
+    } catch (reason) {
+      setLocalRenderJob(null);
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not start the local render.");
+    }
+  }
+
+  useEffect(() => {
+    if (!localRenderJob?.id || !workerToken.trim() ||
+        localRenderJob.status === "completed" || localRenderJob.status === "failed") return;
+    let active = true;
+    async function pollLocalRender() {
+      try {
+        const baseUrl = workerUrl.replace(/\/+$/, "");
+        const response = await fetch(\`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}\`, {
+          headers: { Authorization: \`Bearer ${workerToken.trim()}\` },
+          cache: "no-store",
+        });
+        const data = await response.json() as {
+          status?: LocalRenderJob["status"];
+          stage?: string;
+          progress?: number;
+          error?: string | null;
+          detail?: string;
+          video_available?: boolean;
+        };
+        if (!response.ok) throw new Error(data.error ?? data.detail ?? \`Worker returned HTTP ${response.status}.\`);
+        if (!active) return;
+        const status = data.status ?? "running";
+        setLocalRenderJob((current) => current && current.id === localRenderJob!.id ? {
+          ...current,
+          status,
+          stage: data.stage ?? current.stage,
+          progress: data.progress ?? current.progress,
+          error: data.error,
+        } : current);
+        setWorkerMessage(\`Local render: ${data.stage ?? status} · ${data.progress ?? 0}%\`);
+        if (status === "completed" && !videoFetchStarted.current) {
+          videoFetchStarted.current = true;
+          const videoResponse = await fetch(\`${baseUrl}/jobs/${encodeURIComponent(localRenderJob!.id)}/video\`, {
+            headers: { Authorization: \`Bearer ${workerToken.trim()}\` },
+            cache: "no-store",
+          });
+          if (!videoResponse.ok) throw new Error("The worker reported completion but the MP4 download failed.");
+          const blob = await videoResponse.blob();
+          if (!blob.size || !blob.type.includes("video")) throw new Error("The worker returned an invalid or empty video file.");
+          if (!active) return;
+          setVideoUrl(URL.createObjectURL(blob));
+          setWorkerMessage("MP4 validated by FFprobe and loaded for preview. You can play or download it below.");
+        }
+        if (status === "failed") setWorkerMessage(data.error ?? "Local rendering failed. Completed job checkpoints have been preserved.");
+      } catch (reason) {
+        if (!active) return;
+        setWorkerMessage(reason instanceof Error ? reason.message : "Could not read local render status.");
+      }
+    }
+    const timer = window.setInterval(() => { void pollLocalRender(); }, 2500);
+    void pollLocalRender();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [localRenderJob?.id, localRenderJob?.status, workerUrl, workerToken]);
+
+  useEffect(() => () => {
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+  }, [videoUrl]);
 
   async function createJob(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -289,7 +481,35 @@ export default function Home() {
             <div className="stat"><span>RENDER ENGINE</span><b className="stat-word">Local worker</b><small>Blender + Piper + FFmpeg · separate step</small></div>
           </div>
 
-          <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
+          <section className="create-card" id="local-worker">
+            <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
+            <p className="lead">Your PC performs Blender rendering, Piper narration and FFmpeg assembly. FrameForge hosting is not used for video rendering, and no paid cloud compute is required.</p>
+            <div className="form-bottom" style={{ alignItems: "end", flexWrap: "wrap" }}>
+              <div className="field" style={{ flex: "1 1 220px" }}>
+                <label htmlFor="worker-url">WORKER URL</label>
+                <input id="worker-url" value={workerUrl} onChange={(event) => setWorkerUrl(event.target.value)} style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>
+              <div className="field" style={{ flex: "2 1 260px" }}>
+                <label htmlFor="worker-token">WORKER BEARER TOKEN</label>
+                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste the token from .frameforge/worker.token" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>
+              <button className="primary" type="button" onClick={() => void connectLocalWorker()} disabled={workerStatus === "connecting"}>{workerStatus === "connecting" ? "Connecting…" : "Connect local worker"} <span>→</span></button>
+            </div>
+            <div className="notice" style={{ marginTop: 14 }}>
+              <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
+              <span>{workerMessage}</span>
+            </div>
+            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
+              {["blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
+                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
+                <b>{tool}</b>
+                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
+              </div>)}
+            </div>}
+            <p className="lead">Windows setup: start <code>worker/run-worker.ps1</code>, then paste the bearer token from <code>%USERPROFILE%\.frameforge\worker.token</code>. Keep this browser tab and the worker running during production. Chrome may ask permission to access the local worker.</p>
+          </section>
+
+          <div className="section-heading" id="new-project"><div><div className="eyebrow">FREE CLOUD PRODUCTION PLAN</div><h2>New production</h2></div><span className="step-label">01 / PRODUCTION BRIEF</span></div>
           <form className="create-card" onSubmit={createJob}>
             <label htmlFor="topic">What should we explain?</label>
             <textarea id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Explain how a commercial aircraft generates lift, with a realistic 3D cutaway..." rows={3} required maxLength={2000} />
@@ -311,6 +531,20 @@ export default function Home() {
             <div className="eyebrow">PRODUCTION PLAN · {selectedJob.progress ?? (selectedJob.status === "ready_for_render" ? 100 : 0)}%</div>
             <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
             {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
+            <div className="pipeline-step" style={{ margin: "16px 0" }}>
+              <b>Render this plan to MP4 on your PC</b>
+              <small>Uses the selected storyboard, scene-by-scene Piper narration, Blender scene cards and FFmpeg. A render is complete only after FFprobe validates both audio and video streams.</small>
+              <button className="primary" type="button" onClick={() => void renderSelectedJob()} disabled={workerStatus !== "connected" || selectedJob.status !== "ready_for_render" || (localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status !== "failed" && localRenderJob.status !== "completed")}>
+                {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "running" ? "Rendering on your PC…" : "Create MP4 on this PC"} <span>→</span>
+              </button>
+              {localRenderJob?.cloudJobId === selectedJob.id && <p>Local job: {localRenderJob.stage} · {localRenderJob.progress}% · {localRenderJob.status}</p>}
+              {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.error && <p className="notice">{localRenderJob.error}</p>}
+              {localRenderJob?.cloudJobId === selectedJob.id && localRenderJob.status === "failed" && <p className="notice">This render failed. Fix the reported local tool issue, then retry the render.</p>}
+              {videoUrl && localRenderJob?.cloudJobId === selectedJob.id && <div style={{ marginTop: 16 }}>
+                <video src={videoUrl} controls playsInline style={{ width: "100%", maxHeight: 560, borderRadius: 12, background: "#05080d" }} />
+                <p><a href={videoUrl} download="frameforge-production.mp4">Download validated MP4</a></p>
+              </div>}
+            </div>
             <div>
               <h3>Research notes & sources</h3>
               <p className="lead" style={{ whiteSpace: "pre-wrap" }}>{selectedJob.researchNotes ?? "Research notes will appear here when the research stage completes."}</p>
@@ -347,7 +581,7 @@ export default function Home() {
 
           <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
           <div className="notice">ⓘ <span>{notice}</span></div>
-          <footer>FRAMEFORGE STUDIO <span>Independent project · Free Cloud planning · Local rendering</span></footer>
+          <footer>FRAMEFORGE STUDIO <span>Independent project · Saved production plans · Open-source local rendering</span></footer>
         </div>
       </section>
     </main>
