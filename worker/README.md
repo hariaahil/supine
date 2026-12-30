@@ -10,18 +10,18 @@ Your application source stays in GitHub. The Windows PC only needs the local pro
 $installer = Join-Path $env:TEMP 'frameforge-install-worker.ps1'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/hariaahil/supine/feature/3d-video-creator-studio/worker/install-worker.ps1' -OutFile $installer; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 ~~~
 
-The installer downloads the worker from one pinned production commit, verifies that it is 0.4.1 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks both `/health` and the authenticated `/story-bibles` endpoint. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
+The installer downloads the worker from one pinned production commit, verifies that it is 0.4.2 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks `/health`, the authenticated `/story-bibles` endpoint and the Live Studio event route. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
-## Update an existing 0.4.0 worker for detailed live progress
+## Update an existing worker for Live Studio process monitoring
 
-If your PC already runs worker 0.4.0 from the extracted repository, run this one-time updater from the repository root. It downloads only the five progress-related Python modules from a pinned commit, compiles them before stopping the old worker, checks for active jobs, backs up the previous modules, then starts and verifies worker 0.4.1. It preserves the current `.venv`, jobs, MP4s, SQLite database, cache, token, Piper voice model and GPU applications. It does not restart or kill unrelated tunnel processes.
+If your PC already runs worker 0.4.0 from the extracted repository, run this one-time updater from the repository root. It downloads only the five progress-related Python modules from a pinned commit, compiles them before stopping the old worker, checks for active jobs, backs up the previous modules, then starts and verifies worker 0.4.2. It preserves the current `.venv`, jobs, MP4s, SQLite database, cache, token, Piper voice model and GPU applications. It does not restart or kill unrelated tunnel processes.
 
 ~~~powershell
 $repo = (Get-Location).Path
 $script = Join-Path $repo 'worker\update-progress-worker.ps1'
-$sha = 'b2a30246f54243b46465f370f84a5a755e470a1b'
+$sha = '9bcf7a8efc4dabdac4743be122e22640acb194e6'
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/hariaahil/supine/$sha/worker/update-progress-worker.ps1" -OutFile $script
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
 ~~~
@@ -36,7 +36,7 @@ From the extracted repository root, run the combined launcher:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\worker\start-frameforge.ps1"
 ~~~
 
-The launcher verifies worker source version 0.4.1+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
+The launcher verifies worker source version 0.4.2+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
 
 For local-only work without the tunnel, continue to use `run-worker.ps1` directly.
 
@@ -86,6 +86,7 @@ Authenticated endpoints:
 - `GET /assets/stats` — local content-addressed cache statistics.
 - `POST /jobs` — queue a local 3D aircraft production; JSON: `{"title":"How an airplane works","narration":"Optional narration text"}`.
 - `GET /jobs` and `GET /jobs/{id}` — persistent job state, full saved plan and stage checkpoints.
+- `GET /jobs/{id}/events?after=0&limit=100` — authenticated append-only production events with a monotonically increasing event ID. Pass the last received ID as `after` to resume without replaying the full stream. The dashboard polls this cursor-based feed and shows live Ollama, Blender, Piper, FFmpeg and FFprobe activity.
 - `GET /jobs/summary` — lightweight authenticated local-job status for dashboard polling; omits full plan payloads and local output paths.
 
 Example chat request:
