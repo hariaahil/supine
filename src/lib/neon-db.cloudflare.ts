@@ -1,6 +1,5 @@
 import { Client } from "pg";
 import type { QueryResult, QueryResultRow } from "pg";
-import type { Pool } from "pg";
 import type { FrameForgeDatabase } from "./neon-db.types";
 import { env } from "cloudflare:workers";
 
@@ -19,16 +18,12 @@ function createClient(): Client {
 
 /**
  * Cloudflare Workers must not keep a module-global pg Pool or Client.
- * Each database operation creates a Client backed by Hyperdrive. Hyperdrive
- * pools the origin connection across requests; Workers automatically clean
- * up the edge-side Client connection when the invocation ends.
- *
- * A connected client is still exposed for transaction code (BEGIN/COMMIT).
- * release() is intentionally a no-op because the request lifecycle owns
- * connection cleanup in the Workers runtime.
+ * Each operation creates a pg Client backed by Hyperdrive. Hyperdrive pools
+ * the origin connection across requests; the Workers runtime owns cleanup of
+ * the edge-side connection at the end of the invocation.
  */
-export function getFrameForgePool(): Pool {
-  const adapter: FrameForgeDatabase = {
+export function getFrameForgePool(): FrameForgeDatabase {
+  return {
     async query<R extends QueryResultRow = QueryResultRow>(
       text: string,
       values?: unknown[],
@@ -43,12 +38,10 @@ export function getFrameForgePool(): Pool {
       await client.connect();
 
       return Object.assign(client, {
-        release: () => {
-          // Cloudflare Workers cleans the edge-side connection at invocation end.
+        release: (_error?: Error | boolean) => {
+          // No-op: Hyperdrive and the Workers invocation lifecycle clean up.
         },
       });
     },
   };
-
-  return adapter as unknown as Pool;
 }
