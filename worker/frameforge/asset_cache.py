@@ -22,9 +22,15 @@ def _canonical_json(value: dict[str, Any]) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _safe_kind(kind: str) -> str:
+    if not re.fullmatch(r"[a-z0-9_-]+", kind):
+        raise ValueError("Asset kind must contain only lowercase letters, numbers, _ or -")
+    return kind
+
+
 def _safe_extension(filename: str) -> str:
     suffix = Path(filename).suffix.lower()
-    return suffix if re.fullmatch(r"\\.[a-z0-9]{1,10}", suffix) else ".asset"
+    return suffix if re.fullmatch(r"\.[a-z0-9]{1,10}", suffix) else ".asset"
 
 
 class AssetCache:
@@ -62,6 +68,7 @@ class AssetCache:
 
     @staticmethod
     def make_key(kind: str, spec: dict[str, Any]) -> str:
+        kind = _safe_kind(kind)
         payload = _canonical_json({"kind": kind, "spec": spec}).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
@@ -96,6 +103,7 @@ class AssetCache:
         source: str | Path,
         metadata: dict[str, Any] | None = None,
     ) -> Path:
+        kind = _safe_kind(kind)
         source_path = Path(source).expanduser().resolve(strict=True)
         if not source_path.is_file():
             raise ValueError("Asset source must be a file")
