@@ -16,7 +16,7 @@ type ToolName = "Ollama" | "Blender" | "Piper" | "FFmpeg" | "FFprobe";
 const TOOL_NAMES: ToolName[] = ["Ollama", "Blender", "Piper", "FFmpeg", "FFprobe"];
 
 function toolForStage(stage: string): ToolName | null {
-  if (/ollama|research_sources|local_research|narration_validation|script_storyboard/.test(stage)) return "Ollama";
+  if (/ollama_planning|narration_validation|script_storyboard/.test(stage)) return "Ollama";
   if (/blender|3d_render|scene_design/.test(stage)) return "Blender";
   if (/piper|narration/.test(stage)) return "Piper";
   if (/ffmpeg|assembly/.test(stage)) return "FFmpeg";
