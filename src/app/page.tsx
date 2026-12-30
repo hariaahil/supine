@@ -493,6 +493,7 @@ export default function Home() {
           aspect_ratio: aspectRatio,
           storyboard: selectedJob.storyboard ?? [],
           visual_plan: selectedJob.visualPlan ?? [],
+          duration_label: selectedJob.duration,
         }),
       });
       const data = await response.json() as {
