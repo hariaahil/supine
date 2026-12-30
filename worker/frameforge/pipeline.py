@@ -57,8 +57,13 @@ def run_job(jid: str, store: JobStore, cache: AssetCache):
         blend=cache.get('blender-project',spec)
         if blend is None:
             p=subprocess.run([blender,'-b','--python',str(script),'--',str(work)],capture_output=True,text=True,timeout=7200)
-            if p.returncode: raise RuntimeError('Blender failed: '+(p.stderr or p.stdout)[-2500:])
+            if p.returncode: raise RuntimeError('Blender scene creation/render failed: '+(p.stderr or p.stdout)[-2500:])
             blend=cache.put('blender-project',spec,work/'aircraft.blend')
+        else:
+            # A cached .blend is reusable, but image frames are job outputs and
+            # must be rendered into this job directory on every production.
+            p=subprocess.run([blender,'-b',str(blend),'-o',str(work/'frame_'),'-a'],capture_output=True,text=True,timeout=7200)
+            if p.returncode: raise RuntimeError('Blender cached-scene render failed: '+(p.stderr or p.stdout)[-2500:])
         store.checkpoint(jid,'3d_render','complete',str(blend)); store.update(jid,stage='narration',progress=70)
         narration=payload.get('narration') or 'An aircraft flies because its wings generate lift as air moves around them. The engines provide thrust, pushing the aircraft forward. The fuselage carries passengers and cargo, while the tail helps maintain stability and control.'
         textfile=work/'narration.txt'; textfile.write_text(narration,encoding='utf-8')
