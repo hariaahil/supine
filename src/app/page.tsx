@@ -3,6 +3,34 @@
 import AccountPanel from "@/components/account-panel";
 import { useEffect, useMemo, useState } from "react";
 
+type Scene = {
+  scene: number;
+  duration_seconds: number;
+  narration: string;
+  visual_description: string;
+  camera: string;
+  motion: string;
+  transition: string;
+};
+
+type VisualPlanItem = {
+  scene: number;
+  method: string;
+  assets: string[];
+  accuracy_checks: string[];
+};
+
+type FactCheck = {
+  verified_claims?: Array<{ claim: string; source_urls?: string[]; caveat?: string }>;
+  open_questions?: string[];
+};
+
+type Script = {
+  title?: string;
+  narration?: string;
+  factCheck?: FactCheck;
+};
+
 type Job = {
   id: string;
   topic: string;
@@ -10,6 +38,13 @@ type Job = {
   duration: string;
   status: "queued" | "running" | "ready_for_render" | "failed";
   createdAt: string;
+  researchNotes?: string | null;
+  script?: Script | null;
+  storyboard?: Scene[] | null;
+  visualPlan?: VisualPlanItem[] | null;
+  stage?: string | null;
+  progress?: number | null;
+  error?: string | null;
 };
 
 type ProductionProject = {
@@ -23,6 +58,11 @@ type ProductionProject = {
   status: Job["status"] | null;
   stage: string | null;
   progress: number | null;
+  researchNotes?: string | null;
+  script?: Script | null;
+  storyboard?: Scene[] | null;
+  visualPlan?: VisualPlanItem[] | null;
+  error?: string | null;
 };
 
 const statusLabel: Record<Job["status"], string> = {
@@ -40,6 +80,13 @@ function mapProject(project: ProductionProject): Job {
     duration: project.duration,
     status: project.status ?? "queued",
     createdAt: new Date(project.createdAt).toLocaleDateString(),
+    researchNotes: project.researchNotes,
+    script: project.script,
+    storyboard: project.storyboard,
+    visualPlan: project.visualPlan,
+    stage: project.stage,
+    progress: project.progress,
+    error: project.error,
   };
 }
 
@@ -51,8 +98,10 @@ export default function Home() {
   const [notice, setNotice] = useState("Free Cloud creates research, fact-checks, scripts and storyboards. Final rendering remains a separate local step.");
   const [busy, setBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
   const activeCount = useMemo(() => jobs.filter((job) => job.status === "queued" || job.status === "running").length, [jobs]);
+  const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
 
   useEffect(() => {
     let active = true;
@@ -115,6 +164,13 @@ export default function Home() {
           id: string;
           status: Job["status"];
           updatedAt?: string;
+          researchNotes?: string | null;
+          script?: Script | null;
+          storyboard?: Scene[] | null;
+          visualPlan?: VisualPlanItem[] | null;
+          stage?: string | null;
+          progress?: number | null;
+          error?: string | null;
         };
         projectId?: string;
         note?: string;
@@ -130,8 +186,16 @@ export default function Home() {
         duration,
         status: data.job.status,
         createdAt: "Just now",
+        researchNotes: data.job.researchNotes,
+        script: data.job.script,
+        storyboard: data.job.storyboard,
+        visualPlan: data.job.visualPlan,
+        stage: data.job.stage,
+        progress: data.job.progress,
+        error: data.job.error,
       };
       setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)]);
+      setSelectedJobId(job.id);
       setTopic("");
       setNotice(data.note ?? "Research, script, storyboard and visual plan are ready. MP4 rendering is not part of this cloud planning step.");
     } catch (reason) {
@@ -183,9 +247,47 @@ export default function Home() {
             {jobs.map((job) => {
               const label = statusLabel[job.status];
               const statusClass = job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
-              return <article className="project" key={job.id}><div className="project-thumb"><div className="thumb-ring"></div><span>AI</span></div><div className="project-info"><b>{job.topic}</b><small>{job.format} <span>·</span> {job.duration}</small></div><div className={"job-status " + statusClass}><i></i>{label}</div><div className="project-date">{job.createdAt}</div></article>;
+              return <article className="project" key={job.id}><div className="project-thumb"><div className="thumb-ring"></div><span>AI</span></div><div className="project-info"><b>{job.topic}</b><small>{job.format} <span>·</span> {job.duration}</small></div><div className={"job-status " + statusClass}><i></i>{label}</div><div className="project-date">{job.createdAt}</div><button className="more" type="button" onClick={() => setSelectedJobId(selectedJobId === job.id ? null : job.id)}>{selectedJobId === job.id ? "Close" : "View plan"}</button></article>;
             })}
           </div>
+
+          {selectedJob && <section className="create-card" id="plan-preview">
+            <div className="eyebrow">PRODUCTION PLAN · {selectedJob.progress ?? (selectedJob.status === "ready_for_render" ? 100 : 0)}%</div>
+            <h2>{selectedJob.script?.title ?? selectedJob.topic}</h2>
+            {selectedJob.error && <p className="notice">{selectedJob.error}</p>}
+            <div>
+              <h3>Research notes & sources</h3>
+              <p className="lead" style={{ whiteSpace: "pre-wrap" }}>{selectedJob.researchNotes ?? "Research notes will appear here when the research stage completes."}</p>
+            </div>
+            <div>
+              <h3>Narration script</h3>
+              <p style={{ whiteSpace: "pre-wrap" }}>{selectedJob.script?.narration ?? "The narration script is not available yet."}</p>
+            </div>
+            {selectedJob.script?.factCheck && <div>
+              <h3>Fact-check summary</h3>
+              {(selectedJob.script.factCheck.verified_claims ?? []).map((claim, index) => <p key={index}><b>{claim.claim}</b>{claim.caveat ? ` — ${claim.caveat}` : ""}{claim.source_urls?.length ? <small> Sources: {claim.source_urls.join(" · ")}</small> : null}</p>)}
+              {(selectedJob.script.factCheck.open_questions ?? []).map((question, index) => <p key={`q-${index}`}>Open question: {question}</p>)}
+            </div>}
+            <div>
+              <h3>Storyboard</h3>
+              {(selectedJob.storyboard ?? []).map((scene) => <div className="pipeline-step" key={scene.scene}>
+                <b>Scene {scene.scene} · {scene.duration_seconds}s</b>
+                <p>{scene.narration}</p>
+                <small>{scene.visual_description}</small>
+                <small>Camera: {scene.camera} · Motion: {scene.motion} · Transition: {scene.transition}</small>
+              </div>)}
+              {!selectedJob.storyboard?.length && <p className="lead">Storyboard scenes are not available yet.</p>}
+            </div>
+            <div>
+              <h3>Visual production plan</h3>
+              {(selectedJob.visualPlan ?? []).map((item) => <div className="pipeline-step" key={item.scene}>
+                <b>Scene {item.scene} · {item.method}</b>
+                <small>Assets: {item.assets.join(", ")}</small>
+                <small>Accuracy checks: {item.accuracy_checks.join(" · ")}</small>
+              </div>)}
+              {!selectedJob.visualPlan?.length && <p className="lead">Visual planning details are not available yet.</p>}
+            </div>
+          </section>}
 
           <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
           <div className="notice">ⓘ <span>{notice}</span></div>
