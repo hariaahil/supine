@@ -7,7 +7,7 @@ import { DEFAULT_LOCAL_WORKER_URL, normalizeWorkerBaseUrl } from "@/lib/local-wo
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-remove fixed urlfunction jsonError(message: string, status: number) {
+function jsonError(message: string, status: number) {
   return NextResponse.json(
     { error: message },
     { status, headers: { "Cache-Control": "no-store" } },
