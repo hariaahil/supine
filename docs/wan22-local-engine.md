@@ -47,6 +47,10 @@ The endpoint requires the worker bearer token. It does not expose the workflow p
 
 `ComfyUIClient.queue_workflow(workflow, prompt, negative_prompt, seed)` submits a ComfyUI API-format workflow. `wait_for_outputs(prompt_id)` waits for generated media, and `download_output(item, destination)` safely retrieves a result into the job directory. The client accepts video, GIF and image outputs so compatible Wan workflows can be used.
 
+## Long-form duration and shot capacity
+
+The dashboard offers `Story-determined (90 seconds minimum)` as the default length. The planner currently targets about four minutes and validates a runtime window starting at 90 seconds. Longer productions are represented as multiple storyboard shots. The scene quota is configurable with `FRAMEFORGE_MAX_SCENES` (default 500; hard safety ceiling 2,000). This is a scalable foundation, not an unlimited-runtime guarantee; very long scripts still need chunked screenplay planning and scene-batch generation.
+
 ## Current milestone boundary
 
 Implemented: loopback-only ComfyUI transport, API workflow loading, prompt/negative-prompt/seed placeholder replacement, queue submission, output polling and safe output retrieval, authenticated readiness endpoint, shot-by-shot Wan pipeline routing, retry-stable seeds, story-bible prompt conditioning, and FFmpeg narration muxing.
