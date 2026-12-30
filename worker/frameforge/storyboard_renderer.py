@@ -366,7 +366,9 @@ def build_epic_scene(item, story_bible):
     characters = story_bible.get('characters', []) if isinstance(story_bible, dict) else []
     by_id = {str(character.get('id')): character for character in characters if isinstance(character, dict)}
     requested = item.get('characters', [])
-    ids = [cid for cid in requested if cid in by_id] if isinstance(requested, list) else []
+    requested_ids = set(requested) if isinstance(requested, list) else set()
+    # Use bible order, never the variable order of model-generated arrays.
+    ids = [cid for cid in by_id if cid in requested_ids]
     if not ids:
         ids = [cid for cid in ('rama', 'sita', 'lakshmana') if cid in by_id]
     if not ids:
@@ -381,15 +383,31 @@ def build_epic_scene(item, story_bible):
         bond('Forest tree trunk ' + str(index), (tree_x, tree_y - 1.2, -0.38), (tree_x, tree_y + 2.7, -0.38), 0.18, bark)
         for canopy_y in (tree_y + 1.75, tree_y + 2.5):
             epic_ellipsoid('Forest canopy cluster', (tree_x, canopy_y, -0.32), (0.9, 1.05, 0.44), leaf)
-    if portrait:
-        xs = [-2.6 + index * 2.6 for index in range(len(ids))]
-        base_y = -3.6
-    else:
-        xs = [1.6 + index * (4.5 / max(1, len(ids) - 1)) for index in range(len(ids))]
-        base_y = -2.75
+    anchor_x = LAYOUT_CX
+    base_y = -3.6 if portrait else -2.75
+    # Stable casting slots prevent remaining characters from sliding around when
+    # another character is absent from a later shot.
+    default_offsets = {
+        'rama': -2.5, 'sita': 0.0, 'lakshmana': 2.5,
+        'hanuman': 3.7, 'ravana': -3.7,
+    }
+    blocking = item.get('character_positions', {})
     for index, cid in enumerate(ids):
         character = by_id[cid]
-        make_epic_character(character, xs[index], base_y, 0.15 + index * 0.025, 0.95 if cid == 'sita' else 1.0)
+        offset = default_offsets.get(cid, (index - (len(ids) - 1) / 2) * 2.5)
+        description = str(blocking.get(cid, '')).casefold() if isinstance(blocking, dict) else ''
+        if 'far left' in description:
+            offset = -4.0
+        elif 'left' in description:
+            offset = -2.5
+        elif 'center' in description or 'middle' in description:
+            offset = 0.0
+        elif 'far right' in description:
+            offset = 4.0
+        elif 'right' in description:
+            offset = 2.5
+        x_position = anchor_x + offset
+        make_epic_character(character, x_position, base_y, 0.15 + index * 0.01, 0.95 if cid == 'sita' else 1.0)
     # Scene-specific location and continuation labels are part of the film record.
     location = str(item.get('location') or 'Forest path')[:80]
     text_mat = material('Epic location text', (0.92, 0.82, 0.62), emission=0.25)
