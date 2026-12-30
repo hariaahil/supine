@@ -49,6 +49,7 @@ def _category(text: str) -> str:
 def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Return bounded scene data safe to pass to Blender and FFmpeg."""
     raw = payload.get("storyboard")
+    is_narrative = payload.get("production_mode") == "narrative" or isinstance(payload.get("story_bible"), dict)
     fallback_narration = _text(payload.get("narration"), MAX_NARRATION_CHARS)
     if not isinstance(raw, list) or not raw:
         raw = [{
@@ -85,6 +86,13 @@ def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
             duration = 8.0
         if not 1 <= duration <= 180:
             raise ValueError(f"Storyboard scene {index} duration must be between 1 and 180 seconds.")
+        raw_characters = item.get("characters")
+        characters = []
+        if isinstance(raw_characters, list):
+            for character in raw_characters[:8]:
+                character_id = re.sub(r"[^a-z0-9_-]", "", str(character).casefold())[:64]
+                if character_id and character_id not in characters:
+                    characters.append(character_id)
         scenes.append({
             "scene": index,
             "title": title[:100],
@@ -94,7 +102,12 @@ def normalize_storyboard(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "camera": _text(item.get("camera"), 300, "Slow, clear establishing view"),
             "motion": _text(item.get("motion"), 300, "Subtle camera movement with clearly labeled visual emphasis"),
             "transition": _text(item.get("transition"), 200, "Clean cut"),
-            "category": _category(" ".join((title, description, narration))),
+            "characters": characters,
+            "continuity": _text(item.get("continuity"), 500),
+            "location": _text(item.get("location"), 200),
+            "time_of_day": _text(item.get("time_of_day"), 100),
+            "render_mode": "narrative" if is_narrative or characters else "conceptual",
+            "category": "epic" if is_narrative or characters else _category(" ".join((title, description, narration))),
         })
     return scenes
 
@@ -338,10 +351,17 @@ for scene_spec in data["scenes"]:
 '''
 
 
-def blender_payload(scenes: list[dict[str, Any]], width: int, height: int, image_paths: list[str]) -> dict[str, Any]:
+def blender_payload(
+    scenes: list[dict[str, Any]],
+    width: int,
+    height: int,
+    image_paths: list[str],
+    story_bible: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "width": width,
         "height": height,
+        "story_bible": story_bible or {},
         "scenes": [
             {**scene, "image_path": image_paths[index]}
             for index, scene in enumerate(scenes)
