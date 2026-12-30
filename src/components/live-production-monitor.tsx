@@ -53,8 +53,6 @@ export default function LiveProductionMonitor({
     let active = true;
     let inFlight = false;
     cursor.current = 0;
-    setEvents([]);
-    setConnection("connecting");
 
     async function poll() {
       if (!active || inFlight) return;
@@ -112,7 +110,7 @@ export default function LiveProductionMonitor({
         <div>
           <div className="eyebrow">LOCAL WORKER · PROCESS TELEMETRY</div>
           <h3>Live Studio monitor</h3>
-          <p>Activity is read from the worker's persisted production events.</p>
+          <p>Activity is read from the worker&apos;s persisted production events.</p>
         </div>
         <span className={`live-feed-state live-feed-${connection}`}><i />{connection === "live" ? "LIVE FEED" : connection === "connecting" ? "CONNECTING" : "RECONNECTING"}</span>
       </div>
@@ -123,7 +121,7 @@ export default function LiveProductionMonitor({
           return (
             <article className={`live-tool-card ${status === "failed" ? "live-tool-failed" : status === "running" ? "live-tool-running" : ""}`} key={tool}>
               <div className="live-tool-top"><b>{tool}</b><span>{statusLabel(status)}</span></div>
-              <p>{event?.detail ?? "Waiting for this tool's first production event."}</p>
+              <p>{event?.detail ?? "Waiting for this tool&apos;s first production event."}</p>
               {event && <small>Updated {timeLabel(event.created)}</small>}
             </article>
           );
