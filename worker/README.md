@@ -48,9 +48,26 @@ Example chat request:
 
 ## Current local production path
 
-The first wired path creates a procedural aircraft scene in Blender, renders a vertical 1080x1920 animation, generates narration with Piper, muxes the MP4 with FFmpeg, and validates the output. It requires a downloaded Piper `.onnx` voice model configured with `FRAMEFORGE_PIPER_MODEL`. The current scene is an initial demonstrator, not a physically accurate engineering simulation. Blender project files and job outputs persist under `%USERPROFILE%\\.frameforge\\jobs`.
+The production dashboard can pair with this worker over the browser's permission-gated loopback connection. The worker remains bound to `127.0.0.1`; it is not exposed to the LAN or public internet. Only the dashboard origin listed in `FRAMEFORGE_ALLOWED_ORIGINS` is allowed by CORS.
 
-The content-addressed cache is active for the generated Blender project. Cache keys include the scene version, title, frame count and render resolution. Cached scene files are re-rendered into each job's own frame directory; the cache does not incorrectly reuse old render frames. Job state and per-stage checkpoints are persisted in SQLite. A failed job is marked failed with its error; it is not falsely reported as complete. Automatic retry/resume, full research/script automation, ComfyUI visual generation, Ollama orchestration and dashboard pairing remain follow-up work.
+The storyboard renderer accepts scene narration, visual descriptions, duration and aspect ratio. It creates a separate conceptual 3D composition for each storyboard scene in Blender, generates matching scene narration with Piper, assembles animated scene clips with FFmpeg, and validates the final MP4 with FFprobe. Output is saved under `%USERPROFILE%\\.frameforge\\jobs\\<job-id>\\` and is streamed through the authenticated `GET /jobs/{id}/video` route. The browser fetches the file with the worker bearer token and creates a temporary preview/download URL; the token is not placed in the video URL.
+
+Every completed render must contain both video and audio streams, match the requested resolution, and pass FFprobe validation. A job is marked completed only after those checks pass. The generated geometry is a reusable conceptual illustration, not a CFD, physics or engineering validation simulation. High-stakes engineering claims still require source and technical review.
+
+### Dashboard pairing
+
+1. Install Blender, FFmpeg (including FFprobe), Piper and a Piper voice model on the Windows PC.
+2. Set `FRAMEFORGE_PIPER_MODEL` to the full path of the voice `.onnx` model.
+3. Run `worker/run-worker.ps1`. The API listens only on `http://127.0.0.1:8765`.
+4. Copy the bearer token from `%USERPROFILE%\\.frameforge\\worker.token` into the dashboard's **Connect your PC** panel.
+5. Connect the worker, check that Blender, Piper, FFmpeg and FFprobe are detected, open a saved production plan, and choose **Create MP4 on this PC**.
+6. Keep the worker and browser tab running until the validated video appears. The dashboard can then play or download the MP4.
+
+Chrome requires a user-granted Loopback Network Access permission when the HTTPS dashboard first contacts the local worker. Grant that permission to the FrameForge dashboard. This is a browser security control; it does not expose the worker publicly.
+
+The current Free Cloud planner remains a separate hosted planning adapter. The rendering stage uses open-source local tools and does not send the video render to paid cloud compute. Local AI planning with Ollama is a separate follow-up; it is not yet the default planner.
+
+The content-addressed local asset cache remains available. Reusable generated assets can be cached by canonical generation settings; scene-image caching and automatic scene-level retry/resume are still follow-up work.
 
 ## Tests
 
