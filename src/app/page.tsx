@@ -167,6 +167,9 @@ export default function Home() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [workerUrl, setWorkerUrl] = useState("http://127.0.0.1:8765");
   const [workerToken, setWorkerToken] = useState("");
+  const [credentialSaved, setCredentialSaved] = useState(false);
+  const [credentialFingerprint, setCredentialFingerprint] = useState<string | null>(null);
+  const [forgetBusy, setForgetBusy] = useState(false);
   const [workerStatus, setWorkerStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
@@ -194,9 +197,34 @@ export default function Home() {
           headers: { Authorization: `Bearer ${tokenData.token}` },
           cache: "no-store",
         });
-        if (!response.ok) return;
-        const data = await response.json() as { projects?: ProductionProject[] };
-        if (active) setJobs((data.projects ?? []).map(mapProject));
+        if (response.ok) {
+          const data = await response.json() as { projects?: ProductionProject[] };
+          if (active) setJobs((data.projects ?? []).map(mapProject));
+        }
+
+        // Credentials are returned only to this authenticated account and stay in memory.
+        const credentialResponse = await fetch("/api/local-worker/credential", {
+          headers: { Authorization: `Bearer ${tokenData.token}` },
+          cache: "no-store",
+        });
+        if (credentialResponse.ok) {
+          const credentialData = await credentialResponse.json() as {
+            credential?: {
+              workerUrl?: string;
+              workerToken?: string;
+              deviceLabel?: string;
+              tokenFingerprint?: string;
+            } | null;
+          };
+          const saved = credentialData.credential;
+          if (active && saved?.workerToken) {
+            setCredentialSaved(true);
+            setCredentialFingerprint(saved.tokenFingerprint ?? null);
+            setWorkerToken(saved.workerToken);
+            setWorkerUrl(saved.workerUrl ?? "http://127.0.0.1:8765");
+            await connectLocalWorker(saved.workerToken, saved.workerUrl ?? "http://127.0.0.1:8765", false);
+          }
+        }
       } catch {
         if (active) setNotice("Could not load cloud projects. Refresh the page to retry.");
       } finally {
@@ -242,30 +270,37 @@ export default function Home() {
     };
   }, [busy]);
 
-  async function connectLocalWorker() {
-    const baseUrl = workerUrl.trim().replace(/\/+$/, "");
-    const token = workerToken.trim();
+  async function connectLocalWorker(
+    tokenOverride?: string,
+    urlOverride?: string,
+    persistCredential = true,
+  ) {
+    const baseUrl = (urlOverride ?? workerUrl).trim().replace(/\/+$/, "");
+    const token = (tokenOverride ?? workerToken).trim();
     if (!baseUrl || !token) {
       setWorkerStatus("error");
-      setWorkerMessage("Enter the local worker URL and the bearer token from .frameforge/worker.token.");
+      setWorkerMessage("Paste the worker token once to pair this PC with your FrameForge account.");
       return;
     }
     setWorkerStatus("connecting");
-    setWorkerMessage("Checking the local worker and required production tools…");
+    setWorkerMessage("Checking your PC and its production tools…");
     try {
-      const health = await fetchLocalWorker(`${baseUrl}/health`, { cache: "no-store" });
-      if (!health.ok) throw new Error(`Local worker health check returned HTTP ${health.status}.`);
-      const toolsResponse = await fetchLocalWorker(`${baseUrl}/tools`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const health = await fetchLocalWorker(baseUrl + "/health", { cache: "no-store" });
+      if (!health.ok) throw new Error("Local worker health check returned HTTP " + health.status + ".");
+      const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
+        headers: { Authorization: "Bearer " + token },
         cache: "no-store",
       });
       const toolsData = await toolsResponse.json() as { tools?: LocalWorkerTools; detail?: string };
       if (!toolsResponse.ok || !toolsData.tools) {
         throw new Error(toolsData.detail ?? "Worker authentication failed. Check the token.");
       }
+
       setWorkerUrl(baseUrl);
+      setWorkerToken(token);
       setWorkerTools(toolsData.tools);
       setWorkerStatus("connected");
+
       try {
         const jobsResponse = await fetchLocalWorker(baseUrl + "/jobs", {
           headers: { Authorization: "Bearer " + token },
@@ -285,15 +320,92 @@ export default function Home() {
           });
         }
       } catch {
-        // Worker connection remains valid even if history could not be loaded.
+        // Worker connection remains valid even if local history could not be loaded.
       }
-      setWorkerMessage("Connected. Local job history has been restored from this PC.");
+
+      if (persistCredential) {
+        try {
+          const authTokenResponse = await fetch("/api/auth/token", {
+            credentials: "include",
+            cache: "no-store",
+          });
+          const authTokenData = await authTokenResponse.json() as { token?: string };
+          if (!authTokenResponse.ok || !authTokenData.token) {
+            throw new Error("Sign in to save this PC to your FrameForge account.");
+          }
+          const saveResponse = await fetch("/api/local-worker/credential", {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + authTokenData.token,
+            },
+            body: JSON.stringify({
+              workerToken: token,
+              deviceLabel: "My PC",
+            }),
+            cache: "no-store",
+          });
+          const saveData = await saveResponse.json() as {
+            saved?: boolean;
+            credential?: { tokenFingerprint?: string };
+            error?: string;
+          };
+          if (!saveResponse.ok || !saveData.saved) {
+            throw new Error(saveData.error ?? "The PC credential could not be saved to your account.");
+          }
+          setCredentialSaved(true);
+          setCredentialFingerprint(saveData.credential?.tokenFingerprint ?? null);
+          setWorkerMessage("PC connected and securely saved to your FrameForge account. It will reconnect automatically next time you sign in with this PC online.");
+        } catch (reason) {
+          setCredentialSaved(false);
+          setWorkerMessage(
+            "PC connected for this session, but account saving failed: " +
+            (reason instanceof Error ? reason.message : "unknown error") +
+            ". Sign in and pair again to enable automatic reconnection.",
+          );
+        }
+      } else {
+        setWorkerMessage("Saved PC reconnected. Local job history has been restored.");
+      }
     } catch (reason) {
       setWorkerTools(null);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
-        ? `${reason.message} Make sure the worker is running at 127.0.0.1:8765 and the browser permits local-network access.`
-        : "Could not connect to the local worker.");
+        ? reason.message + " Make sure the worker is running at 127.0.0.1:8765 and Chrome permits local-network access."
+        : "Could not connect to your local worker.");
+    }
+  }
+
+  async function forgetSavedWorker() {
+    setForgetBusy(true);
+    try {
+      const authTokenResponse = await fetch("/api/auth/token", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const authTokenData = await authTokenResponse.json() as { token?: string };
+      if (!authTokenResponse.ok || !authTokenData.token) {
+        throw new Error("Sign in to remove the saved PC from your account.");
+      }
+      const response = await fetch("/api/local-worker/credential", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authTokenData.token },
+        cache: "no-store",
+      });
+      const data = await response.json() as { deleted?: boolean; error?: string };
+      if (!response.ok || !data.deleted) {
+        throw new Error(data.error ?? "The saved PC credential could not be removed.");
+      }
+      setCredentialSaved(false);
+      setCredentialFingerprint(null);
+      setWorkerToken("");
+      setWorkerTools(null);
+      setWorkerStatus("disconnected");
+      setWorkerMessage("Saved PC credential removed from your FrameForge account.");
+    } catch (reason) {
+      setWorkerMessage(reason instanceof Error ? reason.message : "Could not remove the saved PC.");
+    } finally {
+      setForgetBusy(false);
     }
   }
 
@@ -735,11 +847,18 @@ export default function Home() {
                 <label htmlFor="worker-url">WORKER URL</label>
                 <input id="worker-url" value={workerUrl} onChange={(event) => setWorkerUrl(event.target.value)} style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
               </div>
-              <div className="field" style={{ flex: "2 1 260px" }}>
-                <label htmlFor="worker-token">WORKER BEARER TOKEN</label>
-                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste the token from .frameforge/worker.token" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
-              </div>
-              <button className="primary" type="button" onClick={() => void connectLocalWorker()} disabled={workerStatus === "connecting"}>{workerStatus === "connecting" ? "Connecting…" : "Connect local worker"} <span>→</span></button>
+              {!credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label htmlFor="worker-token">WORKER TOKEN · ONE-TIME PAIRING</label>
+                <input id="worker-token" type="password" autoComplete="off" value={workerToken} onChange={(event) => setWorkerToken(event.target.value)} placeholder="Paste your PC token once; FrameForge will save it securely" style={{ width: "100%", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
+              </div>}
+              {credentialSaved && <div className="field" style={{ flex: "2 1 260px" }}>
+                <label>ACCOUNT-SAVED PC CREDENTIAL</label>
+                <div className="notice">Encrypted in your account database · fingerprint {credentialFingerprint ?? "saved"}</div>
+              </div>}
+              <button className="primary" type="button" onClick={() => void connectLocalWorker(undefined, undefined, !credentialSaved)} disabled={workerStatus === "connecting"}>
+                {workerStatus === "connecting" ? "Connecting…" : credentialSaved ? "Reconnect saved PC" : "Save & connect PC"} <span>→</span>
+              </button>
+              {credentialSaved && <button className="secondary" type="button" onClick={() => void forgetSavedWorker()} disabled={forgetBusy}>{forgetBusy ? "Removing…" : "Forget this PC"}</button>}
             </div>
             <div className="notice" style={{ marginTop: 14 }}>
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
