@@ -116,5 +116,25 @@ class StoryboardRendererTests(unittest.TestCase):
         compile(BLENDER_SCRIPT, "frameforge_storyboard_renderer.py", "exec")
 
 
+    def test_scene_keeps_character_blocking_and_action_end_state(self):
+        scenes = normalize_storyboard({
+            "production_mode": "narrative",
+            "storyboard": [{
+                "scene": 1,
+                "narration": "The trio stops beside the stream.",
+                "visual_description": "Rama, Sita and Lakshmana pause at a forest stream.",
+                "characters": ["rama", "sita", "lakshmana"],
+                "character_positions": {
+                    "rama": "left foreground",
+                    "sita": "center",
+                    "lakshmana": "right foreground",
+                },
+                "action_end_state": "The trio is stationary and faces the stream.",
+            }],
+        })
+        self.assertEqual(scenes[0]["character_positions"]["rama"], "left foreground")
+        self.assertEqual(scenes[0]["action_end_state"], "The trio is stationary and faces the stream.")
+
+
 if __name__ == "__main__":
     unittest.main()
