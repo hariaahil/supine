@@ -23,7 +23,7 @@ test("account menu is embedded in the page entry and uses same-origin auth APIs"
   assert.doesNotMatch(page, /import\s+AccountPanel\s+from/);
   assert.match(page, /function AccountPanel\(\)/);
   assert.match(page, /\/api\/auth\/get-session/);
-  assert.match(page, /\/api\/auth\/sign-in\/email/);
+  assert.match(page, /authRequest\\("sign-in\\/email"/);
 });
 
 test("successful authentication refreshes projects and saved PC pairing", () => {
