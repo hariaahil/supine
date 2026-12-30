@@ -17,6 +17,7 @@ from .pipeline import run_job
 from .provider_manager import ProviderManager
 from .tooling import probe_tools
 from .cors import resolve_allowed_origins
+from .movie_engine import comfyui_status
 
 
 ROOT = Path(os.environ.get("FRAMEFORGE_DATA_DIR", Path.home() / ".frameforge")).expanduser().resolve()
@@ -33,7 +34,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.2"
+WORKER_VERSION = "0.4.3"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -110,6 +111,13 @@ def health():
 def tools(authorization: str | None = Header(default=None)):
     auth(authorization)
     return {"tools": probe_tools()}
+
+
+@app.get("/movie-engine/status")
+def movie_engine_status(authorization: str | None = Header(default=None)):
+    """Report local ComfyUI/Wan readiness without exposing workflow contents or credentials."""
+    auth(authorization)
+    return comfyui_status()
 
 
 @app.get("/providers")
