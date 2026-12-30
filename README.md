@@ -36,7 +36,7 @@ Open http://localhost:3000.
 - Blender: storyboard-driven conceptual 3D scene rendering.
 - Piper: local scene-by-scene text-to-speech.
 - FFmpeg / FFprobe: MP4 assembly and stream/duration/resolution validation.
-- Ollama + Qwen2.5 7B (Apache-2.0): local research synthesis, scripts and storyboards.
+- Ollama + Qwen2.5 7B (Apache-2.0): local research synthesis, scripts and storyboards. The local planner checks narration length against the selected video duration.
 - ComfyUI: optional image/video generation workflows, not required for the current MP4 render path.
 
 See [worker/README.md](worker/README.md) for setup. DDGS uses public internet metasearch backends, so source discovery requires internet access; search snippets must be checked against source pages. Local planning and rendering do not use hosted LLM or paid cloud compute.
