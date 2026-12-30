@@ -1,7 +1,6 @@
 """Storyboard-driven local Blender -> Piper -> FFmpeg production pipeline."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
@@ -11,7 +10,7 @@ from pathlib import Path
 
 from .job_store import JobStore
 from .local_planner import generate_production_plan
-from .movie_engine import ComfyUIClient, ComfyUIError
+from .movie_engine import ComfyUIClient, ComfyUIError, build_cinematic_shot_prompt, stable_shot_seed
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
 
@@ -298,30 +297,10 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     generated_video_paths.append(shot_path)
                     store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Reused preserved Wan shot {shot_path.name}.")
                     continue
-                character_notes = ""
-                bible = payload.get("story_bible")
-                if isinstance(bible, dict):
-                    character_index = {
-                        str(item.get("id")): item
-                        for item in bible.get("characters", [])
-                        if isinstance(item, dict) and item.get("id")
-                    }
-                    selected = [character_index[item] for item in scene.get("characters", []) if item in character_index]
-                    character_notes = " Character continuity: " + "; ".join(
-                        f"{item.get('name', item.get('id'))}: {item.get('costume', '')}; distinctive features: {item.get('distinctive_features', '')}"
-                        for item in selected
-                    )
-                prompt = (
-                    "Epic cinematic photorealistic movie shot, realistic materials, physically plausible lighting, "
-                    "professional film cinematography. " + scene["visual_description"] +
-                    " Camera: " + scene.get("camera", "cinematic establishing shot") +
-                    ". Motion: " + scene.get("motion", "natural continuous movement") +
-                    ". Continuity: " + scene.get("continuity", "") + character_notes +
-                    ". No captions, no text, no watermark. Maintain the same characters, costume, geography and lighting established by the story bible."
-                )
+                prompt = build_cinematic_shot_prompt(scene, payload.get("story_bible"))
                 store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "running", f"ComfyUI is generating moving shot {scene_number}/{len(scenes)}: {scene['title']}.")
                 try:
-                    prompt_id = comfy.queue_workflow(workflow, prompt, negative_prompt="low quality, blurry, deformed anatomy, duplicate people, text, subtitles, watermark", seed=int.from_bytes(hashlib.sha256(f"{jid}:{scene_number}".encode("utf-8")).digest()[:4], "big"))
+                    prompt_id = comfy.queue_workflow(workflow, prompt, negative_prompt="low quality, blurry, deformed anatomy, duplicate people, text, subtitles, watermark", seed=stable_shot_seed(jid, scene_number))
                     outputs = comfy.wait_for_outputs(prompt_id, timeout=int(os.environ.get("FRAMEFORGE_WAN22_TIMEOUT", "3600")))
                     video_output = next((item for item in outputs if Path(item["filename"]).suffix.lower() in {".mp4", ".webm", ".mov", ".mkv"}), None)
                     if not video_output:
