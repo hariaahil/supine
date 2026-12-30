@@ -177,6 +177,26 @@ def list_jobs(authorization: str | None = Header(default=None)):
     return {"jobs": [public_job(job) for job in store.list()]}
 
 
+@app.post("/jobs/{job_id}/retry", status_code=202)
+def retry_job(
+    job_id: str,
+    background: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    existing = store.get(job_id)
+    if not existing:
+        raise HTTPException(404, "Job not found")
+    if existing.get("status") != "failed":
+        raise HTTPException(409, "Only failed jobs can be retried.")
+    payload = existing.get("payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(409, "The failed job has no saved production payload.")
+    retry = store.create(existing["title"], payload)
+    background.add_task(run_job, retry["id"], store, cache)
+    return public_job(retry)
+
+
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, authorization: str | None = Header(default=None)):
     auth(authorization)
