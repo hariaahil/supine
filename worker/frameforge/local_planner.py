@@ -380,8 +380,8 @@ Director requirements:
 - Preserve the existing story bible locked character visual identities exactly. Never redesign, rename, recast or recolor a character when continuing an existing story.
 - Include stable character IDs, role, personality, species, skin_color, costume_color, accent_color, hair_color, hair_style, costume, signature_props and distinctive_features.
 - For Ramayana stories use stable IDs where applicable: rama, sita, lakshmana, hanuman, ravana. Retain established cast entries in the bible.
-- Create a timeline of events in this sequence and current_state with chronology, location, time_of_day, characters_present, carried_props, unresolved_actions and next_scene.
-- Each storyboard scene must include scene, duration_seconds, narration, visual_description, camera, motion, transition, characters (array of IDs), continuity, location and time_of_day.
+- Create a globally ordered timeline with unique event_id values that do not reuse IDs from earlier clips. Update current_state with chronology, location, time_of_day, characters_present, character_positions, current_action, carried_props, unresolved_actions and next_scene. Preserve clip_number and append events to the existing timeline.
+- Each storyboard scene must include scene, duration_seconds, narration, visual_description, camera, motion, transition, characters (array of stable IDs), character_positions (ID-to-blocking map), continuity, action_end_state, location and time_of_day.
 - Scene actions must continue logically from the previous scene. Keep character appearance, costumes, props, geography, lighting and time progression consistent.
 - Visual plans must use "stylized procedural Blender 3D epic scene" when characters are present. Do not ask for photorealism or complex simulations.
 - Return a story_bible object with schema_version, universe, source_tradition, visual_style, adaptation_notes, characters, continuity_rules, timeline and current_state.
