@@ -263,12 +263,17 @@ try {
     if (-not $storyResponse -or -not $storyResponse.PSObject.Properties["story_bibles"]) {
         throw "The worker health check passed, but the Director Mode story-bible endpoint did not return the expected response."
     }
+    $openApi = Invoke-RestMethod -Uri "http://127.0.0.1:8765/openapi.json" -TimeoutSec 8
+    if ($openApi.paths.PSObject.Properties.Name -notcontains "/jobs/{job_id}/events") {
+        throw "The worker started but its Live Studio event route is missing."
+    }
 
     Write-Host ""
     Write-Host "FrameForge Local Worker update completed successfully." -ForegroundColor Green
     Write-Host "Worker version: $($health.version)"
     Write-Host "Production commit: $CommitSha"
     Write-Host "Story-bible API: available"
+    Write-Host "Live Studio event API: available"
     Write-Host "Your existing jobs, MP4 files, cache, worker token and GPU applications remain in place."
     if ($BackupDir) {
         Write-Host "Code backup: $BackupDir"
