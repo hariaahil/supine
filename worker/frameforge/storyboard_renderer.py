@@ -262,33 +262,35 @@ def make_motif(category, metal, blue, cyan, orange):
         # is recognisably a paper dart, rather than a generic commercial aircraft.
         left = mesh_object(
             "Paper wing left",
-            [(3.0, 0.0, 0.28), (0.85, 0.0, 0.16), (-2.25, 0.0, 0.05), (-1.45, 2.25, -0.06)],
+            [(cx + 3.0, 0.0, 0.28), (cx + 0.85, 0.0, 0.16), (cx - 2.25, 0.0, 0.05), (cx - 1.45, 2.25, -0.06)],
             [(0, 1, 3), (1, 2, 3)],
             paper,
         )
         right = mesh_object(
             "Paper wing right",
-            [(3.0, 0.0, 0.28), (-1.45, -2.25, -0.06), (-2.25, 0.0, 0.05), (0.85, 0.0, 0.16)],
+            [(cx + 3.0, 0.0, 0.28), (cx - 1.45, -2.25, -0.06), (cx - 2.25, 0.0, 0.05), (cx + 0.85, 0.0, 0.16)],
             [(0, 1, 3), (1, 2, 3)],
             paper,
         )
-        bond("Paper centre fold", (3.0, cy, 0.31), (-2.25, cy, 0.06), 0.035, blue_paper)
-        bond("Left folded edge", (0.85, cy, 0.16), (-1.45, cy + 2.25, -0.06), 0.018, cyan)
-        bond("Right folded edge", (0.85, cy, 0.16), (-1.45, cy - 2.25, -0.06), 0.018, cyan)
+        bond("Paper centre fold", (cx + 3.0, cy, 0.31), (cx - 2.25, cy, 0.06), 0.035, blue_paper)
+        bond("Left folded edge", (cx + 0.85, cy, 0.16), (cx - 1.45, cy + 2.25, -0.06), 0.018, cyan)
+        bond("Right folded edge", (cx + 0.85, cy, 0.16), (cx - 1.45, cy - 2.25, -0.06), 0.018, cyan)
+        left.location.x = cx
+        right.location.x = cx
         left.location.y = cy
         right.location.y = cy
     elif category == "airfoil":
         wing_mat = material("Airfoil composite", (0.12, 0.43, 0.78), metallic=0.22)
         points = [(-2.7, 0.0), (-2.0, 0.25), (-1.0, 0.39), (0.3, 0.31), (1.7, 0.13), (2.7, 0.0),
                   (1.7, -0.09), (0.3, -0.14), (-1.0, -0.12), (-2.0, -0.04)]
-        vertices = [(x, y, z) for y in (-1.65, 1.65) for x, z in points]
+        vertices = [(cx + x, cy + y, z) for y in (-1.65, 1.65) for x, z in points]
         count = len(points)
         faces = [tuple(range(count)), tuple(range(count, count * 2))]
         faces.extend((i, (i + 1) % count, (i + 1) % count + count, i + count) for i in range(count))
         mesh_object("Cambered wing section", vertices, faces, wing_mat)
         for row in (-1.0, -0.35, 0.35, 1.0):
-            bond("Airflow path", (-3.5, cy + row, 0.48), (3.35, cy + row, 0.48), 0.018, cyan)
-            sphere("Airflow marker", (-3.2, cy + row, 0.5), 0.055, orange)
+            bond("Airflow path", (cx - 3.5, cy + row, 0.48), (cx + 3.35, cy + row, 0.48), 0.018, cyan)
+            sphere("Airflow marker", (cx - 3.2, cy + row, 0.5), 0.055, orange)
     elif category == "aircraft":
         cylinder("Fuselage", (cx, cy, 0.7), 0.34, 5.4, metal, (0, math.pi / 2, 0))
         cube("Main wing", (cx, cy, 0.65), (1.0, 5.4, 0.13), blue, 0.04)
