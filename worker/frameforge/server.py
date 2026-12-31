@@ -36,6 +36,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
+library = LocalLibrary(ROOT)
 provider_manager = ProviderManager.from_environment()
 WORKER_VERSION = "0.4.5"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
@@ -165,6 +166,91 @@ def assets(authorization: str | None = Header(default=None)):
     auth(authorization)
     return cache.stats()
 
+
+
+@app.get("/library")
+def list_local_library(folder: str = "", authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        return library.list_folder(folder)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/library/folders", status_code=201)
+def create_local_library_folder(request: LibraryFolderRequest, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        return library.mkdir(request.path)
+    except FileExistsError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/library/location")
+def set_local_library_location(request: LibraryLocationRequest, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        return library.set_root(request.path)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/library/upload", status_code=201)
+async def upload_local_library_file(
+    request: Request,
+    folder: str = Query(default="", max_length=500),
+    authorization: str | None = Header(default=None),
+    x_file_name: str | None = Header(default=None, alias="X-File-Name"),
+):
+    auth(authorization)
+    if not x_file_name:
+        raise HTTPException(400, "X-File-Name header is required.")
+    try:
+        return await library.save_upload_stream(folder, unquote(x_file_name), request.stream())
+    except FileExistsError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.patch("/library/files")
+def rename_local_library_file(request: LibraryRenameRequest, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        return library.rename(request.path, request.new_name)
+    except FileExistsError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/library/files")
+def delete_local_library_file(path: str = Query(..., min_length=1, max_length=500), authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        return library.delete(path)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/library/download")
+def download_local_library_file(path: str = Query(..., min_length=1, max_length=500), authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        target = library.resolve(path)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not target.is_file():
+        raise HTTPException(404, "Asset file not found.")
+    return FileResponse(target, filename=target.name, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 @app.post("/jobs", status_code=202)
 def create_job(request: JobRequest, background: BackgroundTasks, authorization: str | None = Header(default=None)):
