@@ -150,7 +150,7 @@ try {
     }
     $WorkerVersion = [version]$versionMatch.Groups["version"].Value
     if ($WorkerVersion -lt [version]"0.4.5") {
-        throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.2 or newer."
+        throw "GitHub returned worker $WorkerVersion; the local asset library requires 0.4.5 or newer."
     }
     Write-Host "Downloaded worker version: $WorkerVersion ($($files.Count) files)"
 
@@ -169,7 +169,7 @@ try {
     }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-    Write-Step "Install worker 0.4.2+ without touching user data"
+    Write-Step "Install worker 0.4.5+ without touching user data"
     Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object { $_.Name -ne ".venv" } | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Recurse -Force
     }
@@ -238,6 +238,10 @@ try {
     if (-not $storyResponse -or -not $storyResponse.PSObject.Properties["story_bibles"]) {
         throw "The worker health check passed, but the Director Mode story-bible endpoint did not return the expected response."
     }
+    $libraryResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8765/library" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 8
+    if (-not $libraryResponse -or -not $libraryResponse.PSObject.Properties["root"] -or -not $libraryResponse.PSObject.Properties["entries"]) {
+        throw "The worker health check passed, but the local asset library endpoint did not return the expected response."
+    }
     $openApi = Invoke-RestMethod -Uri "http://127.0.0.1:8765/openapi.json" -TimeoutSec 8
     if ($openApi.paths.PSObject.Properties.Name -notcontains "/jobs/{job_id}/events") {
         throw "The worker started but its Live Studio event route is missing."
@@ -248,7 +252,7 @@ try {
     Write-Host "Worker version: $($health.version)"
     Write-Host "Production commit: $CommitSha"
     Write-Host "Story-bible API: available"
-    Write-Host "Live Studio event API: available"
+    Write-Host "Live Studio event API: available"\n    Write-Host "Local asset library API: available"
     Write-Host "Your existing jobs, MP4 files, cache, worker token and GPU applications remain in place."
     if ($BackupDir) {
         Write-Host "Code backup: $BackupDir"
