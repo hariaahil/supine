@@ -21,7 +21,14 @@ from .story_continuity import detect_production_mode, detect_story_universe, nor
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 DEFAULT_MODEL = "qwen2.5:7b"
 MAX_SEARCH_RESULTS = 8
-TARGET_SPEAKING_RATE_WPM = 130
+# Measured against the configured Piper voice on the FrameForge PC: 230 words -> 74.6s (~185 WPM).
+# Keep the target configurable for a different voice model or speaking style.
+try:
+    TARGET_SPEAKING_RATE_WPM = int(os.environ.get("FRAMEFORGE_PIPER_TARGET_WPM", "185"))
+except ValueError as exc:
+    raise RuntimeError("FRAMEFORGE_PIPER_TARGET_WPM must be an integer.") from exc
+if not 100 <= TARGET_SPEAKING_RATE_WPM <= 240:
+    raise RuntimeError("FRAMEFORGE_PIPER_TARGET_WPM must be between 100 and 240.")
 MAX_NARRATION_REVISIONS = 2
 
 # Conservative defaults validated on the FrameForge RTX 3060 12 GB setup.
@@ -372,7 +379,7 @@ def generate_production_plan(
         duration_label, DURATION_SECONDS["2–3 minutes"]
     )
     target_words = round(target_seconds * TARGET_SPEAKING_RATE_WPM / 60)
-    minimum_words = round(minimum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 0.90)
+    minimum_words = round(minimum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 1.05)
     maximum_words = round(maximum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 1.05)
     scene_count = {
         "60–90 seconds": "3 to 4",
