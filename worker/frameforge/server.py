@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import secrets
+from urllib.parse import unquote
 from pathlib import Path
 from typing import Any, Literal
 
@@ -43,8 +44,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-File-Name"],
 )
 
 
