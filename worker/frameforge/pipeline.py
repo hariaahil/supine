@@ -413,6 +413,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         else:
             store.checkpoint(jid, "scene_design", "running", f"Preparing {len(scenes)} Blender scene layouts at {width}×{height}.")
             image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
+            video_paths = [str((scene_dir / f"scene_{index + 1:02d}.mp4").resolve()) for index in range(len(scenes))]
             spec_path = work / "storyboard_render.json"
             progress_path = work / "blender-progress.json"
             spec_path.write_text(
@@ -424,6 +425,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                         image_paths,
                         payload.get("story_bible"),
                         str(progress_path),
+                        video_paths,
                     ),
                     ensure_ascii=False,
                 ),
@@ -434,7 +436,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Blender render specification saved.")
             current_stage = "3d_render"
             store.update(jid, stage="3d_render", progress=25)
-            store.checkpoint(jid, "3d_render", "running", f"Blender is rendering {len(scenes)} scene images. The dashboard will update after each scene.")
+            store.checkpoint(jid, "3d_render", "running", f"Blender is animating and rendering {len(scenes)} 3D scenes with poster frames. The dashboard will update after each scene.")
             _run_blender_with_progress(
                 [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
                 7200,
@@ -446,12 +448,21 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             )
             missing_images = [path for path in image_paths if not Path(path).is_file()]
             if missing_images:
-                raise RuntimeError("Blender did not produce every scene image: " + ", ".join(Path(path).name for path in missing_images))
+                raise RuntimeError("Blender did not produce every scene poster: " + ", ".join(Path(path).name for path in missing_images))
+            missing_videos = [path for path in video_paths if not Path(path).is_file() or Path(path).stat().st_size < 50_000]
+            if missing_videos:
+                raise RuntimeError("Blender did not produce every animated scene video: " + ", ".join(Path(path).name for path in missing_videos))
+            generated_video_paths = [Path(path) for path in video_paths]
+            for scene_number, scene_video in enumerate(generated_video_paths, start=1):
+                rendered_seconds = _probe_video_duration(ffprobe, scene_video, process_log)
+                if rendered_seconds < 1.0:
+                    raise RuntimeError(f"Blender scene {scene_number} animation is shorter than one second.")
+                store.checkpoint(jid, f"blender_scene_video_{scene_number:02d}", "complete", f"Rendered and FFprobe-verified animated scene {scene_number} ({rendered_seconds:.1f}s, {scene_video.stat().st_size:,} bytes).")
             store.update(jid, stage="3d_render", progress=50)
-            store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified all {len(image_paths)} scene images at {width}×{height}.")
+            store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified {len(generated_video_paths)} animated Blender scenes and {len(image_paths)} poster frames at {width}×{height}.")
         current_stage = "narration"
         store.update(jid, stage="narration", progress=55)
-        store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg packages each {visual_engine} scene.")
+        store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg synchronizes them with animated {visual_engine} shots.")
 
         clips_dir = work / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
@@ -501,56 +512,41 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 "complete",
                 f"Piper generated and FFprobe measured {audio_duration:.1f}s of narration for scene {scene_number}.",
             )
-            # The image loop is timed to the spoken audio. Do not stretch a short
-            # narration to a model-invented scene duration with long silent padding.
+            # Fit the real animated shot to its measured narration duration.
+            # The source is a Blender/Wan video, never a looped still image.
             scene_duration = audio_duration + 0.25
             clip = clips_dir / f"clip_{index + 1:02d}.mp4"
-            fade_start = max(0.0, scene_duration - 0.35)
-            zoom = (
-                f"zoompan=z='min(zoom+0.00035,1.055)':d=1:"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s={width}x{height}:fps=24,"
-                f"fade=t=in:st=0:d=0.25,fade=t=out:st={fade_start:.3f}:d=0.35"
+            source_video = generated_video_paths[index]
+            source_duration = _probe_video_duration(ffprobe, source_video, process_log)
+            if source_duration <= 0:
+                raise RuntimeError(f"Animated source for scene {scene_number} has no measurable duration.")
+            playback_scale = scene_duration / source_duration
+            video_filter = (
+                f"setpts={playback_scale:.6f}*PTS,"
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,"
+                f"tpad=stop_mode=clone:stop_duration={scene_duration:.3f}"
             )
             store.checkpoint(
                 jid,
                 f"ffmpeg_scene_{scene_number:02d}",
                 "running",
-                f"FFmpeg is encoding scene {scene_number} of {total_scenes} with its rendered image and synchronized narration.",
+                f"FFmpeg is synchronizing animated scene {scene_number} of {total_scenes} with its measured narration.",
             )
-            if visual_engine == "wan22":
-                source_video = generated_video_paths[index]
-                _run(
-                    [
-                        ffmpeg, "-y", "-i", str(source_video), "-i", str(wav),
-                        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,tpad=stop_mode=clone:stop_duration={scene_duration:.3f}",
-                        "-af", "apad", "-t", f"{scene_duration:.3f}",
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                        "-pix_fmt", "yuv420p", "-r", "24",
-                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                        "-movflags", "+faststart", str(clip),
-                    ],
-                    1800,
-                    f"FFmpeg Wan shot and narration mux for scene {index + 1}",
-                    process_log,
-                )
-            else:
-                _run(
-                    [
-                        ffmpeg, "-y", "-loop", "1", "-framerate", "24", "-i", image_paths[index],
-                        "-i", str(wav), "-t", f"{scene_duration:.3f}",
-                        "-vf", zoom, "-af", "apad",
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                        "-pix_fmt", "yuv420p", "-r", "24",
-                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                        "-movflags", "+faststart", str(clip),
-                    ],
-                    1800,
-                    f"FFmpeg assembly for scene {index + 1}",
-                    process_log,
-                )
+            _run(
+                [
+                    ffmpeg, "-y", "-i", str(source_video), "-i", str(wav),
+                    "-vf", video_filter, "-af", "apad", "-t", f"{scene_duration:.3f}",
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                    "-pix_fmt", "yuv420p", "-r", "24",
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                    "-movflags", "+faststart", str(clip),
+                ],
+                1800,
+                f"FFmpeg animated shot and narration mux for scene {index + 1}",
+                process_log,
+            )
             clip_paths.append(clip)
             store.checkpoint(
                 jid,
@@ -564,7 +560,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 jid,
                 activity_key,
                 "complete",
-                f"Finished voice track ({audio_duration:.1f}s) and FFmpeg scene clip for scene {scene_number} of {total_scenes}.",
+                f"Finished voice track ({audio_duration:.1f}s) and synchronized animated scene clip for scene {scene_number} of {total_scenes}.",
             )
 
         duration_label = payload.get("duration_label")
