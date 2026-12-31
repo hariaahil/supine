@@ -828,6 +828,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created?: number;
         updated?: number;
         checkpoints?: WorkerCheckpoint[];
+        replanned?: boolean;
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "The local production could not be retried.");
