@@ -149,7 +149,7 @@ try {
         throw "Could not read WORKER_VERSION from the downloaded worker."
     }
     $WorkerVersion = [version]$versionMatch.Groups["version"].Value
-    if ($WorkerVersion -lt [version]"0.4.2") {
+    if ($WorkerVersion -lt [version]"0.4.5") {
         throw "GitHub returned worker $WorkerVersion; Director Mode requires 0.4.2 or newer."
     }
     Write-Host "Downloaded worker version: $WorkerVersion ($($files.Count) files)"
@@ -226,7 +226,7 @@ try {
         throw "The worker did not become healthy within 45 seconds. Check the new worker PowerShell window."
     }
     if ([version]$health.version -lt [version]"0.4.2") {
-        throw "The running worker reports version $($health.version), not 0.4.2+."
+        throw "The running worker reports version $($health.version), not 0.4.5+."
     }
 
     $tokenPath = Join-Path $DataRoot "worker.token"
