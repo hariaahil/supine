@@ -1450,8 +1450,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           </section>}
 </>}
           {activeSection === "pipeline" && <>
-            <div className="pipeline" id="pipeline">
-              <div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Production control room</h2><p>One workspace for the plan, local tool activity, generated files, live process logs and final output.</p></div>
+            {!selectedPipelineJob && <div className="pipeline" id="pipeline">
+              <div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Production workspace</h2><p>Choose a production to open its dedicated live control room.</p></div>
               <div className="pipeline-steps">
                 <div className="pipeline-step"><span>01</span><b>Research</b><small>Ollama / source review</small></div><div className="pipeline-line"></div>
                 <div className="pipeline-step"><span>02</span><b>Storyboard</b><small>Script & scene plan</small></div><div className="pipeline-line"></div>
@@ -1459,7 +1459,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                 <div className="pipeline-step"><span>04</span><b>Narration</b><small>Piper audio</small></div><div className="pipeline-line"></div>
                 <div className="pipeline-step"><span>05</span><b>MP4 + QA</b><small>FFmpeg / FFprobe</small></div>
               </div>
-            </div>
+            </div>}
             {!selectedPipelineJob ? (
               <section className="pipeline-library" id="production-activity">
                 <div className="pipeline-library-head">
