@@ -527,25 +527,35 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 "running",
                 f"Piper is synthesizing voice audio for scene {scene_number} of {total_scenes}: {scene['title']}.",
             )
-            try:
-                with process_log.open("a", encoding="utf-8", errors="replace") as log_file:
-                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START Piper scene {scene_number}\n")
-                    log_file.flush()
-                    tts = subprocess.run(
-                        [piper, "--model", model, "--output_file", str(wav)],
-                        input=scene["narration"],
-                        text=True,
-                        stdout=log_file,
-                        stderr=subprocess.STDOUT,
-                        timeout=600,
-                    )
-                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT Piper scene {scene_number}: {tts.returncode}\n")
-                    log_file.flush()
-            except subprocess.TimeoutExpired as exc:
-                raise RuntimeError(f"Piper narration for scene {index + 1} timed out.") from exc
-            if tts.returncode != 0 or not wav.is_file() or wav.stat().st_size < 1000:
-                detail = process_log.read_text(encoding="utf-8", errors="replace")[-2000:]
-                raise RuntimeError(f"Piper narration for scene {index + 1} failed: {detail}")
+            wav_valid = wav.is_file() and wav.stat().st_size >= 1000
+            if wav_valid:
+                try:
+                    audio_duration = _probe_duration(ffprobe, wav, process_log)
+                except RuntimeError:
+                    wav_valid = False
+            if not wav_valid:
+                store.checkpoint(jid, f"piper_scene_{scene_number:02d}", "running",
+                                 f"Generating missing or invalid Piper narration for scene {scene_number}: {scene['title']}.")
+                try:
+                    with process_log.open("a", encoding="utf-8", errors="replace") as log_file:
+                        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START Piper scene {scene_number}\n")
+                        log_file.flush()
+                        tts = subprocess.run(
+                            [piper, "--model", model, "--output_file", str(wav)],
+                            input=scene["narration"], text=True, stdout=log_file,
+                            stderr=subprocess.STDOUT, timeout=600,
+                        )
+                        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT Piper scene {scene_number}: {tts.returncode}\n")
+                        log_file.flush()
+                except subprocess.TimeoutExpired as exc:
+                    raise RuntimeError(f"Piper narration for scene {index + 1} timed out.") from exc
+                if tts.returncode != 0 or not wav.is_file() or wav.stat().st_size < 1000:
+                    detail = process_log.read_text(encoding="utf-8", errors="replace")[-2000:]
+                    raise RuntimeError(f"Piper narration for scene {index + 1} failed: {detail}")
+                audio_duration = _probe_duration(ffprobe, wav, process_log)
+            else:
+                store.checkpoint(jid, f"piper_scene_{scene_number:02d}", "complete",
+                                 f"Reused validated Piper narration for scene {scene_number} ({audio_duration:.1f}s).")
             audio_duration = _probe_duration(ffprobe, wav, process_log)
             audio_durations.append(audio_duration)
             store.checkpoint(
@@ -559,36 +569,43 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             scene_duration = audio_duration + 0.25
             clip = clips_dir / f"clip_{index + 1:02d}.mp4"
             source_video = generated_video_paths[index]
-            source_duration = _probe_video_duration(ffprobe, source_video, process_log)
-            if source_duration <= 0:
-                raise RuntimeError(f"Animated source for scene {scene_number} has no measurable duration.")
-            playback_scale = scene_duration / source_duration
-            video_filter = (
-                f"setpts={playback_scale:.6f}*PTS,"
-                f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,"
-                f"tpad=stop_mode=clone:stop_duration={scene_duration:.3f}"
-            )
-            store.checkpoint(
-                jid,
-                f"ffmpeg_scene_{scene_number:02d}",
-                "running",
-                f"FFmpeg is synchronizing animated scene {scene_number} of {total_scenes} with its measured narration.",
-            )
-            _run(
-                [
-                    ffmpeg, "-y", "-i", str(source_video), "-i", str(wav),
-                    "-vf", video_filter, "-af", "apad", "-t", f"{scene_duration:.3f}",
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                    "-pix_fmt", "yuv420p", "-r", "24",
-                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                    "-movflags", "+faststart", str(clip),
-                ],
-                1800,
-                f"FFmpeg animated shot and narration mux for scene {index + 1}",
-                process_log,
-            )
+            clip_valid = clip.is_file() and clip.stat().st_size > 50_000
+            if clip_valid:
+                try:
+                    clip_duration = _probe_av_duration(ffprobe, clip, process_log)
+                    clip_valid = abs(clip_duration - scene_duration) <= 1.0
+                except RuntimeError:
+                    clip_valid = False
+            if not clip_valid:
+                source_video = generated_video_paths[index]
+                source_duration = _probe_video_duration(ffprobe, source_video, process_log)
+                if source_duration <= 0:
+                    raise RuntimeError(f"Animated source for scene {scene_number} has no measurable duration.")
+                playback_scale = scene_duration / source_duration
+                video_filter = (
+                    f"setpts={playback_scale:.6f}*PTS,"
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,"
+                    f"tpad=stop_mode=clone:stop_duration={scene_duration:.3f}"
+                )
+                store.checkpoint(jid, f"ffmpeg_scene_{scene_number:02d}", "running",
+                                 f"Encoding missing or invalid synchronized scene clip {scene_number}/{total_scenes}.")
+                _run(
+                    [
+                        ffmpeg, "-y", "-i", str(source_video), "-i", str(wav),
+                        "-vf", video_filter, "-af", "apad", "-t", f"{scene_duration:.3f}",
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                        "-pix_fmt", "yuv420p", "-r", "24",
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                        "-movflags", "+faststart", str(clip),
+                    ],
+                    1800, f"FFmpeg animated shot and narration mux for scene {index + 1}", process_log,
+                )
+                clip_duration = _probe_av_duration(ffprobe, clip, process_log)
+            else:
+                store.checkpoint(jid, f"ffmpeg_scene_{scene_number:02d}", "complete",
+                                 f"Reused validated scene clip {clip.name} ({clip_duration:.1f}s).")
             clip_paths.append(clip)
             store.checkpoint(
                 jid,
