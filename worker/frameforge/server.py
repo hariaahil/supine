@@ -326,6 +326,26 @@ def list_job_summaries(authorization: str | None = Header(default=None)):
     return {"jobs": store.list_summaries()}
 
 
+def retry_payload_for_failed_job(existing: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Re-plan narration when a failed job's saved script cannot meet its audio duration."""
+    payload = existing.get("payload")
+    if not isinstance(payload, dict):
+        raise ValueError("The failed job has no saved production payload.")
+    retry_payload = dict(payload)
+    error = str(existing.get("error") or "").casefold()
+    duration_failure = (
+        "generated voice track is" in error and "outside the requested" in error
+    ) or (
+        "planned narration is approximately" in error and "below the" in error
+    )
+    if duration_failure:
+        if not str(retry_payload.get("topic") or "").strip():
+            raise ValueError("The failed short-narration job has no saved topic to re-plan.")
+        retry_payload["auto_plan"] = True
+        return retry_payload, True
+    return retry_payload, False
+
+
 @app.post("/jobs/{job_id}/retry", status_code=202)
 def retry_job(
     job_id: str,
@@ -338,12 +358,13 @@ def retry_job(
         raise HTTPException(404, "Job not found")
     if existing.get("status") != "failed":
         raise HTTPException(409, "Only failed jobs can be retried.")
-    payload = existing.get("payload")
-    if not isinstance(payload, dict):
-        raise HTTPException(409, "The failed job has no saved production payload.")
-    retry = store.create(existing["title"], payload)
+    try:
+        retry_payload, replanned = retry_payload_for_failed_job(existing)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    retry = store.create(existing["title"], retry_payload)
     background.add_task(run_job, retry["id"], store, cache)
-    return public_job(retry)
+    return {**public_job(retry), "replanned": replanned}
 
 
 @app.get("/jobs/{job_id}/events")
