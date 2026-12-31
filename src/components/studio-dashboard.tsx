@@ -504,6 +504,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerUrl(baseUrl);
       setWorkerToken(token);
       setWorkerTools(toolsData.tools);
+      setToolTestResults({});
       setWorkerStatus("connected");
       try {
         const storyResponse = await fetchLocalWorker(baseUrl + "/story-bibles", {
@@ -690,6 +691,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerToken("");
       setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
       setWorkerTools(null);
+      setToolTestResults({});
       setStoryBibles([]);
       setSelectedStoryBibleId("");
       setWorkerSupportsJobSummary(false);
