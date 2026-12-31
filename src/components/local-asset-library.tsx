@@ -180,7 +180,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
       const data = await response.json() as Listing & { detail?: string };
       if (!response.ok) throw new Error(data.detail ?? "Could not change the local storage folder.");
       setFolder("");
-      setListing(data);
+      setListing(null);
       setLocation(data.root);
       setNotice("Local asset library location updated. Existing worker jobs and cache were left untouched.");
       setRefreshKey((value) => value + 1);
