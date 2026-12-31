@@ -114,6 +114,7 @@ class JobStore:
                 "topic": payload.get("topic", row["title"]),
                 "aspect_ratio": payload.get("aspect_ratio", "16:9"),
                 "duration_label": payload.get("duration_label"),
+                "source_project_id": payload.get("source_project_id"),
                 "video_available": video_available,
             })
         return summaries
