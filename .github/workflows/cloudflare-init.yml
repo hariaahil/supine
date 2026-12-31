@@ -1,0 +1,54 @@
+name: Prepare Cloudflare Workers build
+
+on:
+  push:
+    branches:
+      - feature/3d-video-creator-studio
+    paths:
+      - ".github/workflows/cloudflare-init.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: frameforge-cloudflare-init
+  cancel-in-progress: false
+
+jobs:
+  initialize-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/3d-video-creator-studio
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install current project dependencies
+        run: npm install
+      - name: Run the official non-destructive vinext initializer
+        run: npx --yes vinext@latest init --platform=cloudflare --name frameforge-studio --cdn-cache=none --data-cache=none --image-optimization=none
+      - name: Check Cloudflare compatibility after initialization
+        run: npx vinext check
+      - name: Build the Cloudflare Worker
+        run: npm run build:vinext
+      - name: Confirm generated Cloudflare configuration
+        run: |
+          test -f cloudflare.config.ts
+          test -f vite.config.ts
+          git status --short
+      - name: Commit generated Cloudflare configuration
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json tsconfig.json vite.config.ts cloudflare.config.ts
+          git status --short
+          if git diff --cached --quiet; then
+            echo "No generated changes to commit."
+          else
+            git commit -m "build(cloudflare): initialize vinext Workers deployment"
+            git push origin HEAD:feature/3d-video-creator-studio
+          fi

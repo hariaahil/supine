@@ -9,3 +9,17 @@ buildNumber.properties
 .mvn/timing.properties
 # https://github.com/takari/maven-wrapper#usage-without-binary-jar
 .mvn/wrapper/maven-wrapper.jar
+
+# Node / Vite / vinext build output
+node_modules/
+.next/
+.vite/
+dist/
+.cloudflare/
+.vinext/
+.dev.vars
+.env*
+!.env.example
+
+# Cloudflare deployment secrets
+.secrets.json

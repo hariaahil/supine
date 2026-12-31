@@ -1,0 +1,45 @@
+name: Cloudflare Workers build
+
+on:
+  push:
+    branches:
+      - feature/3d-video-creator-studio
+    paths:
+      - "src/**"
+      - "cloudflare.config.ts"
+      - "vite.config.ts"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/cloudflare-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloudflare-build:
+    name: Build FrameForge for Cloudflare Workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Check vinext compatibility
+        run: npx vinext check
+      - name: Build Cloudflare Worker output and generate binding types
+        run: npx cf build
+      - name: Type-check the Cloudflare-specific database adapter and routes
+        run: |
+          npx cf workers types
+          npx tsc --noEmit --project tsconfig.cloudflare.json
+      - name: Upload the validated Cloudflare Worker build
+        uses: actions/upload-artifact@v4
+        with:
+          name: frameforge-cloudflare-worker
+          path: .cloudflare/output/v1/workers/default/
+          if-no-files-found: error
+          retention-days: 7
