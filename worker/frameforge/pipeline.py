@@ -42,25 +42,42 @@ def _run(
         return result
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    output_lines: list[str] = []
     with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
         log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] START {label}\\n")
         log_file.flush()
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+        )
+
+        def capture_output() -> None:
+            if process.stdout is None:
+                return
+            for line in process.stdout:
+                output_lines.append(line)
+                log_file.write(line)
+                log_file.flush()
+
+        reader = threading.Thread(target=capture_output, daemon=True)
+        reader.start()
         try:
-            result = subprocess.run(
-                command, stdout=log_file, stderr=subprocess.STDOUT,
-                text=True, timeout=timeout,
-            )
+            return_code = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.wait()
+            reader.join(timeout=5)
             log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] TIMEOUT {label} after {timeout}s\\n")
             log_file.flush()
             raise RuntimeError(f"{label} timed out after {timeout} seconds.") from exc
-        log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] EXIT {label}: {result.returncode}\\n")
+        reader.join(timeout=5)
+        log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] EXIT {label}: {return_code}\\n")
         log_file.flush()
+    result = subprocess.CompletedProcess(command, return_code, "".join(output_lines), "")
     if result.returncode != 0:
-        detail = log_path.read_text(encoding="utf-8", errors="replace")[-3000:]
+        detail = result.stdout[-3000:] or "No diagnostic output."
         raise RuntimeError(f"{label} failed: {detail}")
     return result
-
 
 def _run_blender_with_progress(
     command: list[str],
