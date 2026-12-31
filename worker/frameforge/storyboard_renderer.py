@@ -262,13 +262,13 @@ def make_motif(category, metal, blue, cyan, orange):
         # is recognisably a paper dart, rather than a generic commercial aircraft.
         left = mesh_object(
             "Paper wing left",
-            [(cx + 3.0, 0.0, 0.28), (cx + 0.85, 0.0, 0.16), (cx - 2.25, 0.0, 0.05), (cx - 1.45, 2.25, -0.06)],
+            [(3.0, 0.0, 0.28), (0.85, 0.0, 0.16), (-2.25, 0.0, 0.05), (-1.45, 2.25, -0.06)],
             [(0, 1, 3), (1, 2, 3)],
             paper,
         )
         right = mesh_object(
             "Paper wing right",
-            [(cx + 3.0, 0.0, 0.28), (cx - 1.45, -2.25, -0.06), (cx - 2.25, 0.0, 0.05), (cx + 0.85, 0.0, 0.16)],
+            [(3.0, 0.0, 0.28), (-1.45, -2.25, -0.06), (-2.25, 0.0, 0.05), (0.85, 0.0, 0.16)],
             [(0, 1, 3), (1, 2, 3)],
             paper,
         )
