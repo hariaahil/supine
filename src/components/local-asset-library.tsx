@@ -49,18 +49,17 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("Connect your PC to browse its local asset library.");
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const baseUrl = useMemo(() => {
     try { return normalizeWorkerBaseUrl(workerUrl); } catch { return ""; }
   }, [workerUrl]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (folderOverride = folder) => {
     if (!connected || !workerToken.trim() || !baseUrl) return;
     setLoading(true);
     try {
       const query = new URLSearchParams();
-      if (folder) query.set("folder", folder);
+      if (folderOverride) query.set("folder", folderOverride);
       const response = await localFetch(baseUrl + "/library" + (query.toString() ? "?" + query.toString() : ""), workerToken.trim(), { cache: "no-store" });
       const data = await response.json() as Listing & { detail?: string };
       if (response.status === 404) throw new Error("Update the PC worker to version 0.4.5 or newer from PC & tools to enable the Asset library.");
@@ -73,13 +72,16 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
     } finally {
       setLoading(false);
     }
-  }, [baseUrl, connected, folder, refreshKey, workerToken]);
+  }, [baseUrl, connected, folder, workerToken]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refresh(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
 
   function refreshAfter(action: string) {
     setNotice(action);
-    setRefreshKey((value) => value + 1);
+    void refresh();
   }
 
   async function uploadFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -184,7 +186,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
       setListing(null);
       setLocation(data.root);
       setNotice("Local asset library location updated. Existing worker jobs and cache were left untouched.");
-      setRefreshKey((value) => value + 1);
+      void refresh("");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not change the local storage folder."); }
     finally { setWorking(false); }
   }
@@ -224,7 +226,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
             {working ? "Working…" : "＋ Import files"}
             <input type="file" multiple hidden disabled={working} onChange={(event) => void uploadFiles(event)} />
           </label>
-          <button className="secondary" type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || working}>↻ Refresh</button>
+          <button className="secondary" type="button" onClick={() => void refresh()} disabled={loading || working}>↻ Refresh</button>
         </div>
         <div className="notice" role="status">{notice}</div>
         <div className="project-list" style={{ marginTop: 12 }}>
