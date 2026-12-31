@@ -5,11 +5,24 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
+from frameforge.local_planner import _normalize_visual_plan, _ollama_chat, generate_production_plan, search_sources
 from frameforge.story_continuity import default_story_bible
 
 
 class LocalPlannerTests(unittest.TestCase):
+    def test_missing_visual_plan_uses_safe_wan_defaults(self):
+        visual_plan, used_fallback = _normalize_visual_plan(
+            None,
+            [{"scene": 1, "visual_description": "A seed begins to germinate."}],
+            "wan22",
+            "educational",
+        )
+
+        self.assertTrue(used_fallback)
+        self.assertEqual(len(visual_plan), 1)
+        self.assertEqual(visual_plan[0]["method"], "Wan 2.2 text-to-video shot")
+        self.assertIn("Do not add unsupported facts", visual_plan[0]["accuracy_checks"][1])
+
     @patch("frameforge.local_planner.urllib.request.urlopen")
     def test_ollama_chat_uses_rtx_3060_memory_safe_defaults(self, urlopen):
         response = urlopen.return_value.__enter__.return_value
