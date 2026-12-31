@@ -227,6 +227,6 @@ Worker version **0.4.7 or newer** is required for the complete live Pipeline scr
 - `GET /jobs/{job_id}/artifacts` lists files created inside that production's private job folder.
 - `GET /jobs/{job_id}/artifact?path=...` streams one owned artifact after path-containment validation.
 - `GET /jobs/{job_id}/logs` returns bounded tails of the live-growing process log and Blender render log.
-- The pipeline writes actual subprocess output from Blender, Piper, FFmpeg and FFprobe to the job-local `process.log`; Ollama planning progress is written as timestamped stage messages. The dashboard polls these local endpoints and previews the newest generated image frame.
+- The pipeline writes actual subprocess output from Ollama stage progress, Blender, Piper, FFmpeg and FFprobe into one job-local `process.log`. The dashboard polls this single log, the artifact list and the persisted event stream, and previews the newest generated image frame.
 
 Deleting a local production uses authenticated `DELETE /jobs/{job_id}`. Only completed or failed jobs can be deleted; queued/running jobs return HTTP 409. Deletion removes that job's SQLite row, checkpoints, event history and private `jobs/{job_id}` files. A Story Bible is removed only if no remaining production references it. Shared content-addressed cache files and unrelated Local Asset Library files are intentionally preserved because they may be reused by other productions. This endpoint never deletes the whole library or shared cache.
