@@ -127,8 +127,6 @@ export default function LiveProductionMonitor({
     let active = true;
     let inFlight = false;
     previewKey.current = "";
-    setPreviewUrl(null);
-    setPreviewName("");
 
     async function fetchJson(path: string) {
       const url = validateWorkerRequestUrl(workerUrl.replace(/\/+$/, "") + path);
@@ -317,7 +315,7 @@ export default function LiveProductionMonitor({
           ))}
         </div>
       </section>}
-      <p className="live-monitor-foot">The preview is the newest real image found in this job's output folder. Process logs are tailed from local files; event history is persisted in SQLite. Shared content-addressed cache files are not treated as job-owned files.</p>
+      <p className="live-monitor-foot">The preview is the newest real image found in this job&apos;s output folder. Process logs are tailed from local files; event history is persisted in SQLite. Shared content-addressed cache files are not treated as job-owned files.</p>
     </section>
   );
 }
