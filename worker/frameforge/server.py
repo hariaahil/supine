@@ -6,12 +6,12 @@ import secrets
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException, BackgroundTasks
+from fastapi import FastAPI, Header, HTTPException, BackgroundTasks, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .asset_cache import AssetCache
+from .asset_cache import AssetCache\nfrom .local_library import LocalLibrary
 from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
@@ -35,7 +35,7 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.4"
+WORKER_VERSION = "0.4.5"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -75,6 +75,19 @@ class AutoProductionRequest(BaseModel):
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] = "Story-determined (90 seconds minimum)"
     visual_engine: Literal["blender", "wan22"] = "blender"
     story_bible_id: str | None = Field(default=None, max_length=64)
+
+
+class LibraryFolderRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+
+
+class LibraryRenameRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    new_name: str = Field(min_length=1, max_length=255)
+
+
+class LibraryLocationRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
 
 
 class ChatMessage(BaseModel):
