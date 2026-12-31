@@ -21,7 +21,7 @@ _PIPELINE_LOCK = threading.Lock()
 def _append_job_log(path: Path, tool: str, detail: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", errors="replace") as handle:
-        handle.write(f"\\n[{time.strftime('%H:%M:%S')}] {tool}: {detail}\\n")
+        handle.write(f"\n[{time.strftime('%H:%M:%S')}] {tool}: {detail}\n")
         handle.flush()
 
 
@@ -44,7 +44,7 @@ def _run(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     output_lines: list[str] = []
     with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
-        log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] START {label}\\n")
+        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START {label}\n")
         log_file.flush()
         process = subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -67,11 +67,11 @@ def _run(
             process.kill()
             process.wait()
             reader.join(timeout=5)
-            log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] TIMEOUT {label} after {timeout}s\\n")
+            log_file.write(f"\n[{time.strftime('%H:%M:%S')}] TIMEOUT {label} after {timeout}s\n")
             log_file.flush()
             raise RuntimeError(f"{label} timed out after {timeout} seconds.") from exc
         reader.join(timeout=5)
-        log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] EXIT {label}: {return_code}\\n")
+        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT {label}: {return_code}\n")
         log_file.flush()
     result = subprocess.CompletedProcess(command, return_code, "".join(output_lines), "")
     if result.returncode != 0:
@@ -389,7 +389,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} failed: {exc}") from exc
                 if not shot_path.is_file() or shot_path.stat().st_size < 50_000:
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} is missing or too small after download.")
-                shot_duration = _probe_video_duration(ffprobe, shot_path)
+                shot_duration = _probe_video_duration(ffprobe, shot_path, process_log)
                 generated_video_paths.append(shot_path)
                 store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Generated and validated moving shot {shot_path.name} ({shot_duration:.1f}s, {shot_path.stat().st_size:,} bytes).")
                 store.update(jid, stage="wan22_render", progress=25 + int(25 * (index + 1) / len(scenes)))
@@ -460,7 +460,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             )
             try:
                 with process_log.open("a", encoding="utf-8", errors="replace") as log_file:
-                    log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] START Piper scene {scene_number}\\n")
+                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START Piper scene {scene_number}\n")
                     log_file.flush()
                     tts = subprocess.run(
                         [piper, "--model", model, "--output_file", str(wav)],
@@ -470,7 +470,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                         stderr=subprocess.STDOUT,
                         timeout=600,
                     )
-                    log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] EXIT Piper scene {scene_number}: {tts.returncode}\\n")
+                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT Piper scene {scene_number}: {tts.returncode}\n")
                     log_file.flush()
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"Piper narration for scene {index + 1} timed out.") from exc
