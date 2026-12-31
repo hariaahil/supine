@@ -631,7 +631,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     });
     try {
       const response = await fetchLocalWorker(
-        workerUrl.replace(/\\/+$/, "") + "/tools/test/" + encodeURIComponent(tool),
+        workerUrl.replace(/\/+$/, "") + "/tools/test/" + encodeURIComponent(tool),
         {
           method: "POST",
           headers: { Authorization: "Bearer " + workerToken.trim() },
