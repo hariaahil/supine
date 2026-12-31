@@ -155,7 +155,7 @@ export default function LiveProductionMonitor({
         setLogs(Array.isArray(logData.logs) ? logData.logs : []);
 
         const images = nextArtifacts
-          .filter((item) => /image\\/(png|jpeg|webp)/i.test(item.media_type))
+          .filter((item) => /image\/(png|jpeg|webp)/i.test(item.media_type))
           .sort((a, b) => b.modified - a.modified);
         const latest = images[0];
         if (latest) {
