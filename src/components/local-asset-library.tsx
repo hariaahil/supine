@@ -31,7 +31,7 @@ function bytes(value: number): string {
 
 async function localFetch(url: string, token: string, init: RequestInit = {}) {
   const parsed = validateWorkerRequestUrl(url);
-  const requestInit = { ...init, headers: { Authorization: "Bearer " + token, ...(init.headers ?? {}) }, redirect: "error" } as RequestInit & { targetAddressSpace?: "loopback" };
+  const headers = new Headers(init.headers);\n  headers.set("Authorization", "Bearer " + token);\n  const requestInit = { ...init, headers, redirect: "error" } as RequestInit & { targetAddressSpace?: "loopback" };
   if (parsed.protocol === "http:") requestInit.targetAddressSpace = "loopback";
   return fetch(new Request(parsed.href, requestInit));
 }
@@ -59,7 +59,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
     try {
       const query = new URLSearchParams();
       if (folder) query.set("folder", folder);
-      const response = await localFetch(baseUrl + "/library" + (query.size ? "?" + query.toString() : ""), workerToken.trim(), { cache: "no-store" });
+      const response = await localFetch(baseUrl + "/library" + (query.toString() ? "?" + query.toString() : ""), workerToken.trim(), { cache: "no-store" });
       const data = await response.json() as Listing & { detail?: string };
       if (!response.ok) throw new Error(data.detail ?? "Could not read local storage.");
       setListing(data);
@@ -164,7 +164,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
       anchor.href = url;
       anchor.download = entry.name;
       anchor.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Download failed."); }
   }
 
