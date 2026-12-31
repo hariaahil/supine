@@ -169,3 +169,6 @@ Branch correction:
 - Added tests for the new scene categories, video-path payload and embedded Blender animation output.
 
 **Verification status:** worker tests passed on commit `b8bbd7ca379cb0aa5e1bbf23b84032a8f49351c0`. Follow-up centering/pivot changes are in later commits and their CI run is pending. This implementation has not yet been executed in Blender on the user's Windows PC. The PC still reports worker **0.4.9**, so it cannot run this code until the worker is updated. No PC update or production deployment has been performed.
+
+
+- Worker version target for this animation renderer is **0.5.0**. The connected Windows PC was last observed on **0.4.9**; the updated renderer cannot be exercised there until the worker updater is run.
