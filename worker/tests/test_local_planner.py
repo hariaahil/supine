@@ -154,24 +154,32 @@ class LocalPlannerTests(unittest.TestCase):
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
-    def test_incomplete_visual_plan_is_rejected(self, ddgs_class, ollama_chat):
+    def test_incomplete_visual_plan_is_filled_with_safe_scene_defaults(self, ddgs_class, ollama_chat):
         ddgs_class.return_value.text.return_value = [
             {"title": "Source", "href": "https://example.org/source", "body": "This source contains a useful evidence excerpt."},
         ]
+        sentence = "A seed absorbs water, the seed coat softens, and the embryo begins to grow as the first root pushes into the soil."
+        scene_narration = " ".join([sentence] * 5)
         ollama_chat.return_value = json.dumps({
             "title": "A topic",
-            "narration": "One narration.",
+            "narration": scene_narration,
             "fact_check": {"verified_claims": [], "open_questions": []},
             "storyboard": [
-                {"scene": 1, "duration_seconds": 4, "narration": "One.", "visual_description": "First diagram."},
-                {"scene": 2, "duration_seconds": 4, "narration": "Two.", "visual_description": "Second diagram."},
+                {"scene": 1, "duration_seconds": 4, "narration": scene_narration, "visual_description": "A seed begins germination."},
+                {"scene": 2, "duration_seconds": 4, "narration": scene_narration, "visual_description": "The first root grows into the soil."},
             ],
             "visual_plan": [
-                {"scene": 1, "method": "Diagram", "assets": [], "accuracy_checks": []},
+                {"scene": 1, "method": "Diagram", "assets": [], "accuracy_checks": ["Match the narration."]},
             ],
         })
-        with self.assertRaisesRegex(RuntimeError, "incomplete visual plan"):
-            generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertTrue(plan["visual_plan_fallback"])
+        self.assertEqual(len(plan["visual_plan"]), 2)
+        self.assertEqual(plan["visual_plan"][0]["method"], "Diagram")
+        self.assertEqual(plan["visual_plan"][1]["method"], "Procedural Blender 3D scene")
+        self.assertTrue(plan["visual_plan"][1]["accuracy_checks"])
 
     def _short_plan_document(self):
         return {
