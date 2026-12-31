@@ -266,7 +266,7 @@ export default function LiveProductionMonitor({
       <div className="live-work-grid">
         <section className="live-preview-panel">
           <div className="live-panel-heading"><b>Live visual output</b><span>{previewName || "Waiting for rendered frames"}</span></div>
-          {previewUrl ? <img src={previewUrl} alt={`Latest generated production frame: ${previewName}`} /> : <div className="live-preview-empty"><span className="live-spinner" />Blender frames and generated visuals will appear here as files are written.</div>}
+          {previewUrl ? <img src={previewUrl} alt={`Latest generated production frame: ${previewName}`} /> : <div className="live-preview-empty"><svg className="live-spinner" viewBox="0 0 36 36" role="img" aria-label="Waiting for generated frames"><circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeWidth="3" opacity=".2" /><path d="M18 4a14 14 0 0 1 14 14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>Blender frames and generated visuals will appear here as files are written.</div>}
         </section>
         <section className="live-files-panel">
           <div className="live-panel-heading"><b>Production assets & files</b><span>{artifacts.length} files</span></div>
