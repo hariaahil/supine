@@ -74,6 +74,7 @@ export default function LiveProductionMonitor({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewName, setPreviewName] = useState("");
   const [downloadBusy, setDownloadBusy] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<"logs" | "activity" | "assets">("logs");
   const cursor = useRef(0);
   const previewObjectUrl = useRef<string | null>(null);
   const previewKey = useRef("");
@@ -266,48 +267,56 @@ export default function LiveProductionMonitor({
         })}
       </div>
 
-      <div className="live-work-grid">
-        <section className="live-preview-panel">
-          <div className="live-panel-heading"><b>Live visual output</b><span>{previewName || "Waiting for rendered frames"}</span></div>
-          {previewUrl ? <img src={previewUrl} alt={`Latest generated production frame: ${previewName}`} /> : <div className="live-preview-empty"><svg className="live-spinner" viewBox="0 0 36 36" role="img" aria-label="Waiting for generated frames"><circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeWidth="3" opacity=".2" /><path d="M18 4a14 14 0 0 1 14 14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>Blender frames and generated visuals will appear here as files are written.</div>}
-        </section>
-        <section className="live-files-panel">
-          <div className="live-panel-heading"><b>Production assets & files</b><span>{artifacts.length} files</span></div>
-          <div className="live-artifact-list">
-            {artifacts.length === 0 ? <p className="live-event-empty">No files have been created yet.</p> : artifacts.slice().sort((a, b) => b.modified - a.modified).map((item) => (
-              <div className="live-artifact-row" key={item.path}>
-                <span className="live-artifact-type">{item.media_type.startsWith("image/") ? "IMG" : item.media_type.startsWith("audio/") ? "AUD" : item.media_type.startsWith("video/") ? "VID" : item.name.endsWith(".log") ? "LOG" : "FILE"}</span>
-                <span className="live-artifact-name" title={item.path}>{item.path}</span>
-                <small>{bytes(item.size_bytes)}</small>
-                <button type="button" onClick={() => void downloadArtifact(item)} disabled={downloadBusy === item.path}>{downloadBusy === item.path ? "…" : "↓"}</button>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
+      <nav className="live-monitor-tabs" aria-label="Production monitor views">
+        <button type="button" className={activeView === "logs" ? "active" : ""} onClick={() => setActiveView("logs")}><span>⌁</span> Process logs <small>{logs.length}</small></button>
+        <button type="button" className={activeView === "activity" ? "active" : ""} onClick={() => setActiveView("activity")}><span>◷</span> Live activity <small>{events.length}</small></button>
+        <button type="button" className={activeView === "assets" ? "active" : ""} onClick={() => setActiveView("assets")}><span>▧</span> Assets <small>{artifacts.length}</small></button>
+      </nav>
 
-      <div className="live-event-head"><b>Live process logs</b><span>{logs.length} log files · auto-refreshing</span></div>
-      <div className="live-log-list">
-        {logs.length === 0 ? <p className="live-event-empty">Process logs will appear when Ollama, Blender, Piper, FFmpeg or FFprobe starts work.</p> : logs.map((log) => (
-          <details className="live-log-file" key={log.path} open={logs.length === 1}>
-            <summary><b>{log.path}</b><span>{bytes(log.size_bytes)}{log.truncated ? " · showing last 64 KB" : ""}</span></summary>
-            <pre>{log.content || "Waiting for process output…"}</pre>
-          </details>
-        ))}
-      </div>
+      {activeView === "logs" && <section className="live-monitor-view live-logs-view">
+        <div className="live-view-heading"><div><div className="eyebrow">REAL PROCESS OUTPUT</div><h4>Live terminal</h4><p>Streaming local output from Ollama, Blender, Piper, FFmpeg and FFprobe. Automatically refreshes while production runs.</p></div><span className="live-auto-pill"><i /> AUTO · 1.8S</span></div>
+        <div className="live-log-list">
+          {logs.length === 0 ? <div className="live-empty-state"><span className="live-empty-spinner" /><b>Waiting for process output</b><p>Ollama planning and narration logs will appear here as soon as the worker writes them.</p></div> : logs.map((log) => (
+            <details className={`live-log-file ${/ollama/i.test(log.path) ? "live-log-ollama" : ""}`} key={log.path} open={logs.length === 1 || /ollama/i.test(log.path)}>
+              <summary><span className="live-log-title"><i /> <b>{log.path}</b></span><span>{bytes(log.size_bytes)}{log.truncated ? " · tail 64 KB" : ""}</span></summary>
+              <pre>{log.content || "Waiting for process output…"}</pre>
+            </details>
+          ))}
+        </div>
+      </section>}
 
-      <div className="live-event-head"><b>Production event stream</b><span>{events.length} events received</span></div>
-      <div className="live-event-list" role="log" aria-label="Live production event stream">
-        {events.length === 0 ? (
-          <p className="live-event-empty">Waiting for the worker to publish its first event. This panel updates automatically.</p>
-        ) : events.slice().reverse().map((event) => (
-          <div className="live-event-row" key={event.id}>
-            <time>{timeLabel(event.created)}</time>
-            <span className={`live-event-status live-event-${event.status}`}>{event.status}</span>
-            <div><b>{event.stage.replace(/_/g, " ")}</b><p>{event.detail}</p></div>
-          </div>
-        ))}
-      </div>
+      {activeView === "activity" && <section className="live-monitor-view">
+        <div className="live-work-grid">
+          <section className="live-preview-panel">
+            <div className="live-panel-heading"><b>Live visual output</b><span>{previewName || "Waiting for rendered frames"}</span></div>
+            {previewUrl ? <img src={previewUrl} alt={`Latest generated production frame: ${previewName}`} /> : <div className="live-preview-empty"><svg className="live-spinner" viewBox="0 0 36 36" role="img" aria-label="Waiting for generated frames"><circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeWidth="3" opacity=".2" /><path d="M18 4a14 14 0 0 1 14 14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>Blender frames and generated visuals will appear here as files are written.</div>}
+          </section>
+          <section className="live-event-panel">
+            <div className="live-panel-heading"><b>Production timeline</b><span>{events.length} events</span></div>
+            <div className="live-event-list" role="log" aria-label="Live production event stream">
+              {events.length === 0 ? <p className="live-event-empty">Waiting for the first production event.</p> : events.slice().reverse().map((event) => (
+                <div className="live-event-row" key={event.id}>
+                  <time>{timeLabel(event.created)}</time><span className={`live-event-status live-event-${event.status}`}>{event.status}</span>
+                  <div><b>{event.stage.replace(/_/g, " ")}</b><p>{event.detail}</p></div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </section>}
+
+      {activeView === "assets" && <section className="live-monitor-view">
+        <div className="live-view-heading"><div><div className="eyebrow">GENERATED OUTPUT</div><h4>Production assets</h4><p>Browse and download files created by this production only.</p></div><span className="live-auto-pill"><i /> AUTO-REFRESH</span></div>
+        <div className="live-asset-grid">
+          {artifacts.length === 0 ? <div className="live-empty-state"><b>No generated assets yet</b><p>Frames, audio, scene renders and the final MP4 will appear here.</p></div> : artifacts.slice().sort((a, b) => b.modified - a.modified).map((item) => (
+            <div className="live-asset-card" key={item.path}>
+              <span className="live-asset-icon">{item.media_type.startsWith("image/") ? "IMG" : item.media_type.startsWith("audio/") ? "AUD" : item.media_type.startsWith("video/") ? "VID" : item.name.endsWith(".log") ? "LOG" : "FILE"}</span>
+              <span className="live-asset-copy"><b title={item.path}>{item.name}</b><small>{item.path} · {bytes(item.size_bytes)}</small></span>
+              <button type="button" onClick={() => void downloadArtifact(item)} disabled={downloadBusy === item.path}>{downloadBusy === item.path ? "…" : "↓"}</button>
+            </div>
+          ))}
+        </div>
+      </section>}
       <p className="live-monitor-foot">The preview is the newest real image found in this job's output folder. Process logs are tailed from local files; event history is persisted in SQLite. Shared content-addressed cache files are not treated as job-owned files.</p>
     </section>
   );
