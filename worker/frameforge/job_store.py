@@ -168,6 +168,44 @@ class JobStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def reset_for_retry(self, job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Restart a failed production in place, preserving its project/job identity."""
+        with self.connect() as connection:
+            row = connection.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                raise KeyError("Job not found")
+            if row["status"] != "failed":
+                raise ValueError("Only failed productions can be retried. Active and completed productions are protected.")
+            now = time.time()
+            connection.execute(
+                "UPDATE jobs SET status='queued',stage='queued',progress=0,payload=?,"
+                "output_path=NULL,error=NULL,updated=? WHERE id=?",
+                (json.dumps(payload, ensure_ascii=False), now, job_id),
+            )
+            connection.execute("DELETE FROM checkpoints WHERE job_id=?", (job_id,))
+            connection.execute("DELETE FROM production_events WHERE job_id=?", (job_id,))
+        jobs_root = (self.root / "jobs").resolve()
+        job_dir = (jobs_root / job_id).resolve()
+        if job_dir.parent == jobs_root and job_dir.is_dir() and not job_dir.is_symlink():
+            shutil.rmtree(job_dir)
+        return self.get(job_id)
+
+    def cleanup_old_finished_jobs(self) -> dict[str, Any]:
+        """Keep the newest finished/failed production and remove older finished activity."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id FROM jobs WHERE status IN ('completed','failed') ORDER BY created DESC,id DESC"
+            ).fetchall()
+        job_ids = [str(row["id"]) for row in rows]
+        removed = []
+        for job_id in job_ids[1:]:
+            try:
+                self.delete_job(job_id)
+                removed.append(job_id)
+            except (KeyError, ValueError):
+                continue
+        return {"kept_job_id": job_ids[0] if job_ids else None, "deleted_job_ids": removed, "deleted_count": len(removed)}
+
     def delete_job(self, job_id: str) -> dict[str, int]:
         """Delete a finished job and its private artifacts, never shared cache files."""
         with self.connect() as connection:
