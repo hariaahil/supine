@@ -118,3 +118,18 @@ The feature branch now contains a consolidated Pipeline screen and local worker 
 - Cloud project deletion is user-authenticated and removes the cloud project and its associated cloud job records; active cloud jobs are protected. A cloud project ID is now stored in the local worker job payload when a PC render is started, so the cloud plan and its local render remain linked across dashboard reloads. Deleting either linked entry removes the associated cloud records and the finished/failed local job folder.
 
 **Verification status:** code changes are committed on the feature branch. Python tests, TypeScript lint/build, API integration, Windows worker process telemetry, live visual preview, and browser interaction against the new deployment have not been run. The production Cloudflare dashboard and Windows worker have not been updated by these commits. No existing production data was deleted during implementation. Deployment remains subject to explicit authorization.
+
+
+## Piper duration failure fix — 2026-12-31
+
+Investigated the latest local paper-airplane run (08:58 AM). It stopped at 75% after Blender rendered 13/13 scene images and Piper/FFmpeg generated 13/13 scene voice tracks/clips. FFprobe-measured spoken audio totalled 74.6 seconds, below the requested 90-second minimum. This was a planner speech-rate mismatch, not a Blender or FFmpeg failure: the planner assumed 130 WPM while the configured Piper voice measured about 185 WPM (230 words / 74.6 seconds).
+
+Branch fix:
+- Default narration planning rate changed to 185 WPM, with `FRAMEFORGE_PIPER_TARGET_WPM` override (100–240).
+- Planner minimum spoken word count now includes a 5% safety margin over the requested minimum duration.
+- A local narration-duration preflight now rejects underlength supplied plans before Blender/Wan rendering.
+- Final measured Piper/FFprobe duration validation remains in place.
+- Worker version bumped to 0.4.8.
+- Tests updated for calibrated word-count targets and pre-render duration validation.
+
+The failed job's generated scene files were preserved. This source fix is committed to the feature branch but is not deployed to the PC worker yet. Python tests and actual Piper re-run remain unverified.
