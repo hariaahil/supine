@@ -728,7 +728,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     setDeletingJobId("cleanup");
     try {
       const response = await fetchLocalWorker(
-        workerUrl.replace(/\\/+$/, "") + "/jobs/cleanup/older",
+        workerUrl.replace(/\/+$/, "") + "/jobs/cleanup/older",
         { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
       );
       const data = await response.json().catch(() => ({})) as { detail?: string; deleted_count?: number; deleted_job_ids?: string[]; deleted_project_ids?: string[] };
@@ -1257,7 +1257,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           throw new Error("Connect the PC worker before deleting its production files.");
         }
         const localResponse = await fetchLocalWorker(
-          workerUrl.replace(/\\/+$/, "") + "/jobs/" + encodeURIComponent(localWorkerJobId),
+          workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(localWorkerJobId),
           { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
         );
         const localData = await localResponse.json().catch(() => ({})) as { detail?: string; deleted_files?: number };
