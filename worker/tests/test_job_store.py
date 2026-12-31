@@ -125,5 +125,49 @@ class JobStoreTests(unittest.TestCase):
             self.assertEqual(reopened.list_story_bibles()[0]["characters"][0]["name"], "Rama")
 
 
+    def test_delete_finished_job_removes_owned_files_events_and_unshared_story_bible(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = JobStore(root)
+            bible = store.save_story_bible(None, "Ramayana", {"characters": []})
+            job = store.create("Ramayana scene", {"story_bible_id": bible["id"]})
+            store.checkpoint(job["id"], "render", "complete", "Rendered.")
+            job_dir = root / "jobs" / job["id"]
+            job_dir.mkdir(parents=True)
+            artifact = job_dir / "scene_001.png"
+            artifact.write_bytes(b"image-data")
+            store.update(job["id"], status="completed")
+
+            deleted = store.delete_job(job["id"])
+
+            self.assertIsNone(store.get(job["id"]))
+            self.assertFalse(job_dir.exists())
+            self.assertIsNone(store.get_story_bible(bible["id"]))
+            self.assertEqual(deleted["deleted_files"], 1)
+            self.assertEqual(deleted["deleted_bytes"], len(b"image-data"))
+            self.assertEqual(store.list_events(job["id"]), [])
+
+    def test_delete_job_preserves_story_bible_referenced_by_another_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            bible = store.save_story_bible(None, "Shared story", {"characters": []})
+            first = store.create("First", {"story_bible_id": bible["id"]})
+            second = store.create("Second", {"story_bible_id": bible["id"]})
+            store.update(first["id"], status="failed")
+
+            store.delete_job(first["id"])
+
+            self.assertIsNotNone(store.get_story_bible(bible["id"]))
+            self.assertIsNotNone(store.get(second["id"]))
+
+    def test_delete_job_rejects_queued_or_running_productions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            job = store.create("Still running", {})
+            with self.assertRaisesRegex(ValueError, "Only completed or failed"):
+                store.delete_job(job["id"])
+            self.assertIsNotNone(store.get(job["id"]))
+
+
 if __name__ == "__main__":
     unittest.main()
