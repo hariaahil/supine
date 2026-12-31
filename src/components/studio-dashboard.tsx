@@ -1225,7 +1225,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     ? selectedPipelineJob.id.slice(6)
     : linkedSelectedLocalJob
       ? linkedSelectedLocalJob.id.slice(6)
-      : localRenderJob?.cloudJobId === selectedPipelineJob?.id
+      : localRenderJob && localRenderJob.cloudJobId === selectedPipelineJob?.id
         ? localRenderJob.id
         : null;
 
