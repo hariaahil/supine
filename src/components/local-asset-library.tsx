@@ -92,7 +92,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
       for (const file of files) {
         const query = new URLSearchParams();
         if (folder) query.set("folder", folder);
-        const response = await localFetch(baseUrl + "/library/upload" + (query.size ? "?" + query.toString() : ""), workerToken.trim(), {
+        const response = await localFetch(baseUrl + "/library/upload" + (query.toString() ? "?" + query.toString() : ""), workerToken.trim(), {
           method: "POST",
           headers: { "X-File-Name": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" },
           body: file,
