@@ -134,3 +134,6 @@ Branch fix:
 - Tests updated for calibrated word-count targets and pre-render duration validation.
 
 The failed job's generated scene files were preserved. This source fix is committed to the feature branch but is not deployed to the PC worker yet. Python tests and actual Piper re-run remain unverified.
+
+
+Live verification on 2026-12-31: the connected PC worker health endpoint returned **0.4.7**, while the branch now contains **0.4.8**. The fix is therefore not active on the PC yet. No active production was restarted or modified. Automated tests and a real retry using the updated worker remain pending.
