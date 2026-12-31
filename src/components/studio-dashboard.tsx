@@ -1169,11 +1169,16 @@ export default function StudioDashboard({ section }: { section: StudioSection })
 
   const pipelineJobs = jobs.slice().sort((a, b) => (b.updatedAtEpoch ?? b.createdAtEpoch ?? 0) - (a.updatedAtEpoch ?? a.createdAtEpoch ?? 0));
   const selectedPipelineJob = pipelineJobs.find((job) => job.id === selectedJobId) ?? pipelineJobs[0] ?? null;
+  const linkedSelectedLocalJob = selectedPipelineJob?.projectId
+    ? pipelineJobs.find((job) => job.id.startsWith("local:") && job.projectId === selectedPipelineJob.projectId)
+    : undefined;
   const selectedPipelineWorkerJobId = selectedPipelineJob?.id.startsWith("local:")
     ? selectedPipelineJob.id.slice(6)
-    : localRenderJob?.cloudJobId === selectedPipelineJob?.id
-      ? localRenderJob.id
-      : null;
+    : linkedSelectedLocalJob
+      ? linkedSelectedLocalJob.id.slice(6)
+      : localRenderJob?.cloudJobId === selectedPipelineJob?.id
+        ? localRenderJob.id
+        : null;
 
   async function deleteProduction(job: Job) {
     if (deletingJobId) return;
