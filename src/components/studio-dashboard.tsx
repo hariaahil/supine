@@ -237,6 +237,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
   const [workerSupportsStoryBibles, setWorkerSupportsStoryBibles] = useState(false);
   const [workerSupportsLiveEvents, setWorkerSupportsLiveEvents] = useState(false);
+  const [workerSupportsActivityCleanup, setWorkerSupportsActivityCleanup] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
   const [toolTestResults, setToolTestResults] = useState<Record<string, LocalToolTestResult>>({});
@@ -281,6 +282,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setWorkerSupportsJobSummary(false);
             setWorkerSupportsStoryBibles(false);
             setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
             setWorkerStatus("disconnected");
           }
           return;
@@ -498,6 +500,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       const supportsLiveEvents = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
         (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 7))));
       setWorkerSupportsLiveEvents(supportsLiveEvents);
+      const supportsActivityCleanup = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
+        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 9))));
+      setWorkerSupportsActivityCleanup(supportsActivityCleanup);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
@@ -712,7 +717,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   }
 
   async function cleanupOldProductionActivities() {
-    if (deletingJobId || workerStatus !== "connected" || !workerToken.trim()) {
+    if (deletingJobId || !workerSupportsActivityCleanup || workerStatus !== "connected" || !workerToken.trim()) {
       setNotice("Connect your PC worker before deleting older production activities.");
       return;
     }
@@ -1312,7 +1317,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="overview-shortcuts">
               <Link className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></Link>
               <Link className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></Link>
-              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || workerStatus !== "connected"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
+              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || !workerSupportsActivityCleanup} title={workerSupportsActivityCleanup ? "Delete older production activities" : "Update the PC worker to 0.4.9 or newer"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
               <Link className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></Link>
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
