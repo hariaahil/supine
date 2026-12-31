@@ -120,6 +120,30 @@ class LocalLibrary:
             temporary.unlink(missing_ok=True)
         return {"path": target.relative_to(self.root).as_posix(), "size_bytes": total}
 
+    async def save_upload_stream(self, folder: str, filename: str, stream) -> dict[str, Any]:
+        if not filename or not _SAFE_NAME.fullmatch(filename) or filename in (".", ".."):
+            raise ValueError("Invalid upload filename.")
+        directory = self.resolve(folder, allow_root=True)
+        directory.mkdir(parents=True, exist_ok=True)
+        target = self.resolve((PurePosixPath(folder) / filename).as_posix())
+        if target.exists():
+            raise FileExistsError("A file with this name already exists. Rename it or choose another name.")
+        temporary = target.with_name(f".{target.name}.{int(time.time() * 1000)}.upload")
+        total = 0
+        try:
+            with temporary.open("xb") as output:
+                async for chunk in stream:
+                    total += len(chunk)
+                    if total > MAX_UPLOAD_BYTES:
+                        raise ValueError("Upload exceeds the 512 MB per-file limit.")
+                    output.write(chunk)
+            if total == 0:
+                raise ValueError("The selected file is empty.")
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"path": target.relative_to(self.root).as_posix(), "size_bytes": total}
+
     def rename(self, relative: str, new_name: str) -> dict[str, Any]:
         source = self.resolve(relative)
         if not source.exists() or source.is_symlink():
