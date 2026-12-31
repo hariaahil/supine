@@ -125,6 +125,9 @@ export default function LiveProductionMonitor({
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    previewKey.current = "";
+    setPreviewUrl(null);
+    setPreviewName("");
 
     async function fetchJson(path: string) {
       const url = validateWorkerRequestUrl(workerUrl.replace(/\\/+$/, "") + path);
