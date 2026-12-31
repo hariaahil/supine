@@ -478,9 +478,9 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
                     store.checkpoint(jid, f"blender_scene_{scene_number:02d}", "running",
                                      f"Rendering missing or invalid Blender scene {scene_number}/{len(scenes)}: {scene['title']}.")
-                    _run_blender_with_progress(
+                    _run(
                         [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
-                        7200, process_log, progress_path, jid, [scene], store,
+                        7200, f"Blender scene {scene_number}", process_log,
                     )
                     if not poster.is_file() or poster.stat().st_size < 10_000:
                         raise RuntimeError(f"Blender did not produce a valid poster for scene {scene_number}.")
