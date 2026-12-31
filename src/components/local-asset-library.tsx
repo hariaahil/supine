@@ -213,7 +213,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
             <input id="library-location" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="C:\\FrameForgeLibrary" style={{ flex: "1 1 280px", minHeight: 42, padding: "10px 12px", borderRadius: 8 }} />
             <button className="secondary" type="button" onClick={() => void changeLocation()} disabled={working || !location.trim()}>Change location</button>
           </div>
-          <small>Use an absolute local folder path. Changing this location affects the asset library only; existing jobs, cache, worker token and renders are preserved.</small>
+          <small>Use an absolute local folder path. Changing this location does not move existing library files; the old folder stays on disk. Existing jobs, cache, worker token and renders are preserved.</small>
         </div>
         <div className="form-bottom" style={{ alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
           <div style={{ flex: "1 1 220px" }}>
