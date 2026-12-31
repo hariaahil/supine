@@ -12,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .asset_cache import AssetCache\nfrom .local_library import LocalLibrary
+from .asset_cache import AssetCache
+from .local_library import LocalLibrary
 from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
