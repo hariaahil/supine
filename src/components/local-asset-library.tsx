@@ -63,6 +63,7 @@ export default function LocalAssetLibrary({ workerUrl, workerToken, connected }:
       if (folder) query.set("folder", folder);
       const response = await localFetch(baseUrl + "/library" + (query.toString() ? "?" + query.toString() : ""), workerToken.trim(), { cache: "no-store" });
       const data = await response.json() as Listing & { detail?: string };
+      if (response.status === 404) throw new Error("Update the PC worker to version 0.4.5 or newer from PC & tools to enable the Asset library.");
       if (!response.ok) throw new Error(data.detail ?? "Could not read local storage.");
       setListing(data);
       setLocation(data.root);
