@@ -449,9 +449,25 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             missing_images = [path for path in image_paths if not Path(path).is_file()]
             if missing_images:
                 raise RuntimeError("Blender did not produce every scene poster: " + ", ".join(Path(path).name for path in missing_images))
+            # Blender writes numbered PNG frames because Blender 5.x no longer
+            # exposes FFMPEG through ImageFormatSettings. Encode each real
+            # rendered frame sequence with the already-discovered FFmpeg binary.
+            for scene_number, video_path in enumerate(video_paths, start=1):
+                frame_pattern = str(Path(video_path).with_suffix("")) + "_frame_%04d.png"
+                _run(
+                    [
+                        ffmpeg, "-y", "-framerate", "24", "-start_number", "1",
+                        "-i", frame_pattern, "-an", "-c:v", "libx264",
+                        "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart", video_path,
+                    ],
+                    7200,
+                    f"FFmpeg encode Blender scene {scene_number}",
+                    process_log,
+                )
             missing_videos = [path for path in video_paths if not Path(path).is_file() or Path(path).stat().st_size < 50_000]
             if missing_videos:
-                raise RuntimeError("Blender did not produce every animated scene video: " + ", ".join(Path(path).name for path in missing_videos))
+                raise RuntimeError("FFmpeg did not produce every animated scene video: " + ", ".join(Path(path).name for path in missing_videos))
             generated_video_paths = [Path(path) for path in video_paths]
             for scene_number, scene_video in enumerate(generated_video_paths, start=1):
                 rendered_seconds = _probe_video_duration(ffprobe, scene_video, process_log)

@@ -633,15 +633,13 @@ def build_scene(item):
 
     video_path = item.get("video_path")
     if video_path:
-        scene.render.filepath = str(Path(video_path).with_suffix(""))
-        scene.render.image_settings.file_format = "FFMPEG"
-        scene.render.ffmpeg.format = "MPEG4"
-        scene.render.ffmpeg.codec = "H264"
-        try:
-            scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
-            scene.render.ffmpeg.ffmpeg_preset = "GOOD"
-        except (TypeError, ValueError):
-            pass
+        # Blender 5.x ImageFormatSettings no longer exposes the legacy FFMPEG
+        # image format enum. Render a numbered PNG sequence here; the worker's
+        # installed FFmpeg performs the video encode in the pipeline.
+        frame_prefix = str(Path(video_path).with_suffix("")) + "_frame_"
+        scene.render.filepath = frame_prefix
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.image_settings.color_mode = "RGB"
         scene.frame_set(1)
         bpy.ops.render.render(animation=True)
 
