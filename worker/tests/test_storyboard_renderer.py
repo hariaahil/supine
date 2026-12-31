@@ -18,6 +18,27 @@ class StoryboardRendererTests(unittest.TestCase):
         self.assertEqual(scenes[0]["narration"], "A wing changes the airflow around it.")
         self.assertEqual(scenes[0]["category"], "aircraft")
 
+    def test_paper_airplane_gets_a_dedicated_3d_subject(self):
+        scenes = normalize_storyboard({
+            "storyboard": [{
+                "title": "How to fold a paper airplane",
+                "narration": "Fold the paper into a dart and test its glide.",
+                "visual_description": "A paper airplane is folded and launched.",
+                "motion": "The paper airplane is thrown and glides through the air.",
+            }],
+        })
+        self.assertEqual(scenes[0]["category"], "paper_airplane")
+
+    def test_wing_camber_gets_a_dedicated_airfoil_subject(self):
+        scenes = normalize_storyboard({
+            "storyboard": [{
+                "title": "How wing camber creates lift",
+                "narration": "The cambered wing changes the surrounding airflow.",
+                "visual_description": "A wing cross-section shows its curved airfoil profile.",
+            }],
+        })
+        self.assertEqual(scenes[0]["category"], "airfoil")
+
     def test_scene_text_is_bounded_and_normalized(self):
         scenes = normalize_storyboard({
             "storyboard": [{
@@ -108,14 +129,19 @@ class StoryboardRendererTests(unittest.TestCase):
             "location": "Forest", "time_of_day": "Morning",
             "render_mode": "narrative", "category": "epic",
         }
-        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible, "progress.json")
+        payload = blender_payload([scene], 1280, 720, ["scene.png"], bible, "progress.json", ["scene.mp4"])
         self.assertEqual(payload["story_bible"], bible)
         self.assertEqual(payload["progress_path"], "progress.json")
         self.assertEqual(payload["scenes"][0]["characters"], ["rama"])
+        self.assertEqual(payload["scenes"][0]["video_path"], "scene.mp4")
 
 
     def test_embedded_blender_script_compiles(self):
         compile(BLENDER_SCRIPT, "frameforge_storyboard_renderer.py", "exec")
+        self.assertIn("keyframe_insert", BLENDER_SCRIPT)
+        self.assertIn("bpy.ops.render.render(animation=True)", BLENDER_SCRIPT)
+        self.assertIn('scene.render.image_settings.file_format = "FFMPEG"', BLENDER_SCRIPT)
+        self.assertIn('item.get("video_path")', BLENDER_SCRIPT)
 
 
     def test_scene_keeps_character_blocking_and_action_end_state(self):

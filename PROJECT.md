@@ -149,3 +149,26 @@ Live verification on 2026-12-31: the connected PC worker health endpoint returne
 - Added unit tests for same-ID retry/reset and cleanup preserving the latest and active productions.
 
 **Verification:** source changes are committed to the feature branch. Automated Python tests, TypeScript checks, UI browser testing, Windows worker update and live cleanup API verification have not yet been run. The deployed dashboard and connected PC worker have not been updated by these commits.
+
+
+## Static slideshow root-cause and animated Blender renderer — 2026-12-31
+
+A completed PC production, **How a Simple Paper Airplane Flies** (job `e52a52e2-bbaf-498d-943d-6806ce6b21d0`), was inspected through the authenticated worker APIs. The MP4 passed media validation (141.18 seconds, 1280×720, 24 fps, video and audio), but the visual result was not acceptable.
+
+Verified root cause:
+- Blender generated 13 PNG scene stills.
+- FFmpeg used `-loop 1` on each PNG and added its scene narration.
+- Six sampled scene posters showed the same aircraft schematic with changing text; the scene's storyboard `motion` and `camera` fields were not animated in Blender.
+- Therefore, the valid MP4 was effectively a narrated slideshow, not a 3D animated production.
+
+Branch correction:
+- Added dedicated paper-airplane and cambered-airfoil procedural models.
+- Added Blender subject-rig and camera keyframes driven by the scene motion description.
+- Blender now renders a poster PNG plus an H.264 MP4 for each scene.
+- FFmpeg now synchronizes narration with the animated source video and FFprobe validates each Blender shot. The static-image loop path was removed.
+- Added tests for the new scene categories, video-path payload and embedded Blender animation output.
+
+**Verification status:** worker tests passed on commit `b8bbd7ca379cb0aa5e1bbf23b84032a8f49351c0`. Follow-up centering/pivot changes are in later commits and their CI run is pending. This implementation has not yet been executed in Blender on the user's Windows PC. The PC still reports worker **0.4.9**, so it cannot run this code until the worker is updated. No PC update or production deployment has been performed.
+
+
+- Worker version target for this animation renderer is **0.5.0**. The connected Windows PC was last observed on **0.4.9**; the updated renderer cannot be exercised there until the worker updater is run.
