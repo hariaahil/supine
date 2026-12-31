@@ -91,6 +91,7 @@ Authenticated endpoints:
 - `GET /providers` — provider names, models, capability flags and availability; never returns credentials.
 - `POST /ai/chat` — OpenAI-compatible chat request; tries eligible providers in priority order and cools down a provider after failure.
 - `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
+- `POST /tools/test/{tool}` — run an authenticated, bounded diagnostic for one of `ollama`, `blender`, `piper`, `ffmpeg` or `ffprobe`. The tests perform actual local inference, a temporary Blender render, Piper speech synthesis, an FFmpeg MP4 encode or an FFprobe media inspection. Temporary test files are removed automatically. Ollama uses `FRAMEFORGE_OLLAMA_MODEL` (default `qwen2.5:7b`); Piper requires `FRAMEFORGE_PIPER_MODEL` to point to an installed voice model.
 - `GET /movie-engine/status` — authenticated local ComfyUI/Wan 2.2 readiness, queue depth and GPU/VRAM status. See [Wan 2.2 local engine setup](../docs/wan22-local-engine.md). The adapter does not download weights or incur paid inference charges.
 - Set `visual_engine` to `wan22` in a `/productions` or `/jobs` request to render each storyboard scene as a moving ComfyUI shot, then mux Piper narration with FFmpeg. The default remains `blender` for backward compatibility.
 - The default local production length is `Story-determined (90 seconds minimum)`. Long-form storyboard capacity is configurable with `FRAMEFORGE_MAX_SCENES` (default 500; safety ceiling 2,000). Very long movies still need chunked screenplay planning beyond this first milestone.
