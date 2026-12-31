@@ -28,6 +28,8 @@ def _safe_name(value: str) -> bool:
         bool(value)
         and value not in (".", "..")
         and not any(ord(char) < 32 for char in value)
+        and not value.endswith((".", " "))
+        and value.split(".", 1)[0].upper() not in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
         and bool(_SAFE_NAME.fullmatch(value))
     )
 
@@ -61,6 +63,8 @@ class LocalLibrary:
             (self.root / folder).mkdir(parents=True, exist_ok=True)
 
     def set_root(self, path: str) -> dict[str, Any]:
+        if path.startswith(("\\\\", "//")):
+            raise ValueError("Network share paths are not supported; choose a local drive folder.")
         candidate = Path(path).expanduser()
         if not candidate.is_absolute():
             raise ValueError("Storage location must be an absolute local folder path.")
