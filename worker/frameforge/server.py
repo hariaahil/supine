@@ -17,7 +17,7 @@ from .local_library import LocalLibrary
 from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
-from .tooling import probe_tools
+from .tooling import probe_tools, test_tool
 from .storyboard_renderer import MAX_SCENES
 from .cors import resolve_allowed_origins
 from .movie_engine import comfyui_status
@@ -130,6 +130,16 @@ def health():
 def tools(authorization: str | None = Header(default=None)):
     auth(authorization)
     return {"tools": probe_tools()}
+
+
+@app.post("/tools/test/{tool_name}")
+def run_tool_diagnostic(tool_name: str, authorization: str | None = Header(default=None)):
+    """Run one authenticated, bounded diagnostic for a local production tool."""
+    auth(authorization)
+    if tool_name not in {"ollama", "blender", "piper", "ffmpeg", "ffprobe"}:
+        raise HTTPException(404, "Unknown local tool diagnostic.")
+    result = test_tool(tool_name)
+    return {"tool": tool_name, **result}
 
 
 @app.get("/movie-engine/status")
