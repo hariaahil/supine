@@ -493,7 +493,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         (major > 0 || (major === 0 && minor > 4) || (major === 0 && minor === 4 && patch >= 0));
       setWorkerSupportsStoryBibles(supportsStoryBibles);
       const supportsLiveEvents = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
-        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 2))));
+        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 7))));
       setWorkerSupportsLiveEvents(supportsLiveEvents);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
