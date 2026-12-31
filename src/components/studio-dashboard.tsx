@@ -623,6 +623,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerSupportsJobSummary(false);
       setWorkerSupportsStoryBibles(false);
       setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
@@ -707,6 +708,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setSelectedStoryBibleId("");
       setWorkerSupportsJobSummary(false);
       setWorkerSupportsStoryBibles(false);
+      setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
     } catch (reason) {
@@ -1331,7 +1334,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="overview-shortcuts">
               <Link className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></Link>
               <Link className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></Link>
-              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || !workerSupportsActivityCleanup} title={workerSupportsActivityCleanup ? "Delete older production activities" : "Update the PC worker to 0.4.9 or newer"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
+              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || workerStatus !== "connected" || !workerSupportsActivityCleanup} title={workerSupportsActivityCleanup && workerStatus === "connected" ? "Delete older production activities" : "Update the PC worker to 0.4.9 or newer"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
               <Link className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></Link>
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
