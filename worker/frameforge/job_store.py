@@ -198,13 +198,24 @@ class JobStore:
             ).fetchall()
         job_ids = [str(row["id"]) for row in rows]
         removed = []
+        deleted_project_ids = []
         for job_id in job_ids[1:]:
             try:
+                job = self.get(job_id)
+                payload = job.get("payload") if job else {}
+                project_id = payload.get("source_project_id") if isinstance(payload, dict) else None
                 self.delete_job(job_id)
                 removed.append(job_id)
+                if project_id:
+                    deleted_project_ids.append(str(project_id))
             except (KeyError, ValueError):
                 continue
-        return {"kept_job_id": job_ids[0] if job_ids else None, "deleted_job_ids": removed, "deleted_count": len(removed)}
+        return {
+            "kept_job_id": job_ids[0] if job_ids else None,
+            "deleted_job_ids": removed,
+            "deleted_project_ids": deleted_project_ids,
+            "deleted_count": len(removed),
+        }
 
     def delete_job(self, job_id: str) -> dict[str, int]:
         """Delete a finished job and its private artifacts, never shared cache files."""
