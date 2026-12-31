@@ -481,8 +481,17 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     )
                     if not poster.is_file() or poster.stat().st_size < 10_000:
                         raise RuntimeError(f"Blender did not produce a valid poster for scene {scene_number}.")
+                    frame_pattern = str(scene_video.with_suffix("")) + "_frame_%04d.png"
+                    _run(
+                        [ffmpeg, "-y", "-framerate", "24", "-start_number", "1",
+                         "-i", frame_pattern, "-an", "-c:v", "libx264", "-preset", "medium",
+                         "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                         str(scene_video)],
+                        7200, f"FFmpeg encode Blender scene {scene_number}", process_log,
+                    )
                     if not scene_video.is_file() or scene_video.stat().st_size < 50_000:
-                        raise RuntimeError(f"Blender did not produce an animated frame sequence for scene {scene_number}.")
+                        raise RuntimeError(f"FFmpeg did not produce an animated video for scene {scene_number}.")
+                    _probe_video_duration(ffprobe, scene_video, process_log)
                     store.checkpoint(jid, f"blender_scene_{scene_number:02d}", "complete",
                                      f"Rendered and preserved Blender scene {scene_number}: {scene['title']}.")
                 else:
