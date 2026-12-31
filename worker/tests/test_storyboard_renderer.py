@@ -140,7 +140,9 @@ class StoryboardRendererTests(unittest.TestCase):
         compile(BLENDER_SCRIPT, "frameforge_storyboard_renderer.py", "exec")
         self.assertIn("keyframe_insert", BLENDER_SCRIPT)
         self.assertIn("bpy.ops.render.render(animation=True)", BLENDER_SCRIPT)
-        self.assertIn('scene.render.image_settings.file_format = "FFMPEG"', BLENDER_SCRIPT)
+        self.assertIn('scene.render.image_settings.file_format = "PNG"', BLENDER_SCRIPT)
+        self.assertIn('frame_prefix = str(Path(video_path).with_suffix("")) + "_frame_"', BLENDER_SCRIPT)
+        self.assertNotIn('file_format = "FFMPEG"', BLENDER_SCRIPT)
         self.assertIn('item.get("video_path")', BLENDER_SCRIPT)
 
 
