@@ -1,6 +1,7 @@
 """Loopback-only authenticated API for the FrameForge desktop worker."""
 from __future__ import annotations
 
+import mimetypes
 import os
 import secrets
 from urllib.parse import unquote
@@ -355,6 +356,100 @@ def get_job_events(
     if not store.get(job_id):
         raise HTTPException(404, "Job not found")
     return {"events": store.list_events(job_id, after=after, limit=limit)}
+
+
+@app.get("/jobs/{job_id}/artifacts")
+def list_job_artifacts(job_id: str, authorization: str | None = Header(default=None)):
+    """List files owned by one production without exposing absolute PC paths."""
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    if job_dir.parent != (ROOT / "jobs").resolve() or not job_dir.is_dir():
+        return {"artifacts": []}
+    artifacts = []
+    for path in sorted(job_dir.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            relative = path.relative_to(job_dir).as_posix()
+            stat = path.stat()
+        except OSError:
+            continue
+        artifacts.append({
+            "path": relative,
+            "name": path.name,
+            "size_bytes": stat.st_size,
+            "modified": stat.st_mtime,
+            "media_type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        })
+        if len(artifacts) >= 250:
+            break
+    return {"artifacts": artifacts}
+
+
+@app.get("/jobs/{job_id}/artifact")
+def read_job_artifact(
+    job_id: str,
+    path: str = Query(..., min_length=1, max_length=1000),
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    target = (job_dir / path).resolve()
+    if job_dir not in target.parents or target.is_symlink() or not target.is_file():
+        raise HTTPException(404, "Production artifact not found")
+    return FileResponse(
+        target,
+        filename=target.name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/jobs/{job_id}/logs")
+def read_job_logs(job_id: str, authorization: str | None = Header(default=None)):
+    """Return bounded tails of actual process log files from this production."""
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    if job_dir.parent != (ROOT / "jobs").resolve() or not job_dir.is_dir():
+        return {"logs": []}
+    logs = []
+    for path in sorted(job_dir.rglob("*.log")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+            with path.open("rb") as handle:
+                handle.seek(max(0, size - 65536))
+                content = handle.read(65536).decode("utf-8", errors="replace")
+            logs.append({
+                "path": path.relative_to(job_dir).as_posix(),
+                "content": content,
+                "size_bytes": size,
+                "modified": path.stat().st_mtime,
+                "truncated": size > 65536,
+            })
+        except OSError:
+            continue
+        if len(logs) >= 20:
+            break
+    return {"logs": logs}
+
+
+@app.delete("/jobs/{job_id}")
+def delete_local_job(job_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        deleted = store.delete_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "job_id": job_id, **deleted}
 
 
 @app.get("/jobs/{job_id}")
