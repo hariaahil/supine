@@ -18,7 +18,7 @@ $DataRoot = if ($env:FRAMEFORGE_DATA_DIR) {
 }
 $TokenFile = Join-Path $DataRoot "worker.token"
 $LocalBase = "http://127.0.0.1:8765"
-$MinimumWorkerVersion = [version]"0.4.2"
+$MinimumWorkerVersion = [version]"0.4.5"
 
 function Write-Step([string]$Message) {
     Write-Host ""
@@ -249,6 +249,11 @@ $storyResponse = Invoke-RestMethod -Uri "$TunnelUrl/story-bibles" -Headers $head
 if ($null -eq $storyResponse.story_bibles) {
     throw "The tunnel worker responded, but the Story Bible API is unavailable."
 }
+$localLibrary = Invoke-RestMethod -Uri "$LocalBase/library" -Headers $headers -TimeoutSec 10
+$remoteLibrary = Invoke-RestMethod -Uri "$TunnelUrl/library" -Headers $headers -TimeoutSec 10
+if (-not $localLibrary.root -or -not $remoteLibrary.root) {
+    throw "The local asset library API could not be verified through both local and tunnel endpoints."
+}
 $toolResponse = Invoke-RestMethod -Uri "$TunnelUrl/tools" -Headers $headers -TimeoutSec 10
 
 Write-Host ""
@@ -257,6 +262,7 @@ Write-Host "Local worker version:  $($localHealth.version)"
 Write-Host "Tunnel worker version: $($remoteHealth.version)"
 Write-Host "Dashboard CORS:        $remoteAllowOrigin"
 Write-Host "Saved story bibles:    $($storyResponse.story_bibles.Count)"
+Write-Host "Local asset library:   $($remoteLibrary.root)"
 foreach ($name in @("ollama", "blender", "piper", "ffmpeg", "ffprobe")) {
     $entry = $toolResponse.tools.$name
     $state = if ($entry.available) { "OK" } else { "NOT AVAILABLE" }
