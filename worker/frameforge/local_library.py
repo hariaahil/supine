@@ -11,7 +11,11 @@ from typing import Any
 
 DEFAULT_FOLDERS = ("projects", "assets/models", "assets/images", "assets/videos", "assets/audio", "renders", "cache", "backups")
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-_SAFE_NAME = re.compile(r'^[^\x00-\x1f<>:"|?*\\/]+
+_SAFE_NAME = re.compile(r'^[^<>:"|?*/\\]+$')
+
+
+def _safe_name(value: str) -> bool:
+    return bool(value) and value not in (".", "..") and not any(ord(char) < 32 for char in value) and bool(_SAFE_NAME.fullmatch(value))
 
 
 class LocalLibrary:
@@ -101,7 +105,7 @@ class LocalLibrary:
         return {"path": target.relative_to(self.root).as_posix(), "created": True}
 
     def save_upload(self, folder: str, filename: str, chunks) -> dict[str, Any]:
-        if not filename or not _SAFE_NAME.fullmatch(filename) or filename in (".", ".."):
+        if not filename or not _safe_name(filename) or filename in (".", ".."):
             raise ValueError("Invalid upload filename.")
         directory = self.resolve(folder, allow_root=True)
         directory.mkdir(parents=True, exist_ok=True)
@@ -152,7 +156,7 @@ class LocalLibrary:
         source = self.resolve(relative)
         if not source.exists() or source.is_symlink():
             raise FileNotFoundError("Asset not found.")
-        if not new_name or not _SAFE_NAME.fullmatch(new_name) or new_name in (".", ".."):
+        if not new_name or not _safe_name(new_name) or new_name in (".", ".."):
             raise ValueError("Invalid new name.")
         destination = self.resolve((PurePosixPath(relative).parent / new_name).as_posix())
         if destination.exists():
