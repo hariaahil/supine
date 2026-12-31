@@ -39,7 +39,7 @@ store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 library = LocalLibrary(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.5.2"
+WORKER_VERSION = "0.5.3"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
