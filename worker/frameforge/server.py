@@ -334,7 +334,7 @@ def retry_payload_for_failed_job(existing: dict[str, Any]) -> tuple[dict[str, An
     retry_payload = dict(payload)
     error = str(existing.get("error") or "").casefold()
     duration_failure = (
-        "generated voice track is" in error and "outside the requested" in error
+        "generated voice track is" in error and "above the requested" in error
     ) or (
         "planned narration is approximately" in error and "below the" in error
     )
