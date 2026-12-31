@@ -10,7 +10,7 @@ Your application source stays in GitHub. The Windows PC only needs the local pro
 $installer = Join-Path $env:TEMP 'frameforge-install-worker.ps1'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/hariaahil/supine/feature/3d-video-creator-studio/worker/install-worker.ps1' -OutFile $installer; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 ~~~
 
-The installer downloads the worker from one pinned production commit, verifies that it is 0.4.4 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks `/health`, the authenticated `/story-bibles` endpoint and the Live Studio event route. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
+The installer downloads the worker from one pinned production commit, verifies that it is 0.4.5 or newer, backs up any previous worker code, installs its Python environment, starts it in a separate PowerShell window, and checks `/health`, the authenticated `/story-bibles` endpoint and the Live Studio event route. It refuses to stop an active render or an unidentified process on port 8765. Existing files in `%USERPROFILE%\\.frameforge` (jobs, MP4s, cache and worker token) and installed GPU applications are not deleted. The reusable Python environment is kept between updates.
 
 After installation, the worker code is at `%USERPROFILE%\\.frameforge\\worker`. Keep the worker window open while producing videos. If using the Cloudflare Tunnel URL, keep the existing `cloudflared` tunnel running as well.
 
@@ -30,9 +30,23 @@ From the extracted repository root, run the combined launcher:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\worker\start-frameforge.ps1"
 ~~~
 
-The launcher verifies worker source version 0.4.4+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
+The launcher verifies worker source version 0.4.5+, starts or reuses the local worker, checks that the canonical dashboard origin is allowed by CORS, restarts only a Cloudflare Tunnel connector whose command line uses the configured tunnel token file (default `%USERPROFILE%\.cloudflared\ai-token.txt`), and verifies that the public tunnel reports the same worker version and exposes the authenticated Story Bible and tools APIs. It does not stop a production job or kill unrelated processes. The worker and tunnel each run in their own PowerShell window; keep both open.
 
 For local-only work without the tunnel, continue to use `run-worker.ps1` directly.
+
+
+## Local asset library (worker 0.4.5+)
+
+The dashboard's **Asset library** page manages user-imported files directly on the worker PC. By default, the library is stored in `%USERPROFILE%\\.frameforge\\library`, separate from the worker's SQLite databases, jobs, generated MP4s and content-addressed cache. The UI can change the library to another absolute local folder without moving or deleting existing worker data.
+
+The worker creates `projects`, `assets/models`, `assets/images`, `assets/videos`, `assets/audio`, `renders`, `cache` and `backups` folders. Import Flow exports into `assets/videos`. Imports are streamed to disk, limited to 512 MiB per file, and do not overwrite existing files. The authenticated API rejects traversal and symlink paths. All endpoints are local-worker endpoints; no cloud object-storage account is involved.
+
+See [docs/local-asset-library.md](../docs/local-asset-library.md) for the full endpoint contract and behavior. To run the tests:
+
+~~~powershell
+$env:PYTHONPATH = (Get-Location).Path
+python -m unittest discover -s tests -v
+~~~
 
 ## Start
 
