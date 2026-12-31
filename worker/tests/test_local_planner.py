@@ -185,8 +185,8 @@ class LocalPlannerTests(unittest.TestCase):
         plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
 
         self.assertEqual(ollama_chat.call_count, 2)
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
-        self.assertLessEqual(plan["narration_word_count"], 292)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
+        self.assertLessEqual(plan["narration_word_count"], 291)
         self.assertEqual(plan["narration"], revised_narration)
         self.assertEqual(len(plan["storyboard"]), 1)
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
@@ -224,7 +224,7 @@ class LocalPlannerTests(unittest.TestCase):
         ] * 20)
         revised_narration = " ".join([
             "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 11)
+        ] * 13)
         document = self._short_plan_document()
         document["narration"] = long_narration
         document["storyboard"][0]["narration"] = long_narration
@@ -236,8 +236,8 @@ class LocalPlannerTests(unittest.TestCase):
         plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
 
         self.assertEqual(ollama_chat.call_count, 2)
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
-        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
+        self.assertLessEqual(plan["narration_word_count"], 291)
         self.assertEqual(plan["narration"], revised_narration)
 
 
