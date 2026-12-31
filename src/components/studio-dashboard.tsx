@@ -711,6 +711,30 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     }
   }
 
+  async function cleanupOldProductionActivities() {
+    if (deletingJobId || workerStatus !== "connected" || !workerToken.trim()) {
+      setNotice("Connect your PC worker before deleting older production activities.");
+      return;
+    }
+    if (!window.confirm("Delete older completed and failed production activities from this PC? The latest finished production and every active production will be kept. Shared cache, Story Bibles still in use and Asset Library files are preserved.")) return;
+    setDeletingJobId("cleanup");
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\\/+$/, "") + "/jobs/cleanup/older",
+        { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
+      );
+      const data = await response.json().catch(() => ({})) as { detail?: string; deleted_count?: number; deleted_job_ids?: string[] };
+      if (!response.ok) throw new Error(data.detail ?? "Production activity cleanup failed.");
+      const deletedIds = new Set((data.deleted_job_ids ?? []).map((id) => "local:" + id));
+      setJobs((current) => current.filter((item) => !deletedIds.has(item.id)));
+      setNotice(`Deleted ${data.deleted_count ?? deletedIds.size} older production activities. The latest finished production and all active jobs were preserved.`);
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Production activity cleanup failed.");
+    } finally {
+      setDeletingJobId(null);
+    }
+  }
+
   async function startLocalAutomaticProduction() {
     if (!topic.trim() || localAutoBusy) return;
     if (workerStatus !== "connected" || !workerToken.trim()) {
@@ -833,19 +857,18 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "The local production could not be retried.");
       }
+      // Keep the same project/job identity; the worker resets its attempt in place.
       const nextId = "local:" + data.id;
-      setJobs((current) => [{
-        ...selectedJob,
-        id: nextId,
+      setJobs((current) => current.map((item) => item.id === nextId ? {
+        ...item,
         status: "running",
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
         error: null,
         videoReady: false,
         checkpoints: data.checkpoints ?? [],
-        createdAtEpoch: data.created,
         updatedAtEpoch: data.updated,
-      }, ...current.filter((item) => item.id !== nextId)]);
+      } : item));
       setSelectedJobId(nextId);
       setLocalRenderJob({
         id: data.id,
@@ -858,8 +881,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         updated: data.updated,
       });
       setWorkerMessage(data.replanned
-        ? "Retry queued. The saved topic and story continuity will be reused, and Ollama will regenerate narration to meet the requested duration before Blender starts."
-        : "Retry queued. The saved research and storyboard will be reused when available.");
+        ? "Retry started in the same project. Previous attempt activity and temporary files were cleared; Ollama will regenerate narration."
+        : "Retry started in the same project. Previous attempt activity was cleared and its saved plan will be reused.");
     } catch (reason) {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not retry the local production.");
     } finally {
@@ -1289,6 +1312,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="overview-shortcuts">
               <Link className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></Link>
               <Link className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></Link>
+              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || workerStatus !== "connected"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
               <Link className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></Link>
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
