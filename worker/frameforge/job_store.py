@@ -182,12 +182,18 @@ class JobStore:
                 "output_path=NULL,error=NULL,updated=? WHERE id=?",
                 (json.dumps(payload, ensure_ascii=False), now, job_id),
             )
-            connection.execute("DELETE FROM checkpoints WHERE job_id=?", (job_id,))
-            connection.execute("DELETE FROM production_events WHERE job_id=?", (job_id,))
-        jobs_root = (self.root / "jobs").resolve()
-        job_dir = (jobs_root / job_id).resolve()
-        if job_dir.parent == jobs_root and job_dir.is_dir() and not job_dir.is_symlink():
-            shutil.rmtree(job_dir)
+            # Keep the durable checkpoint history and job workspace. The pipeline
+            # validates each artifact before reuse; failed/running checkpoints are
+            # retried in place and completed outputs remain available.
+            connection.execute(
+                "UPDATE checkpoints SET status='interrupted',detail='Retry requested; validating saved artifact before reuse.',updated=? "
+                "WHERE job_id=? AND status IN ('running','failed')",
+                (now, job_id),
+            )
+            connection.execute(
+                "INSERT INTO production_events (job_id,stage,status,detail,created) VALUES (?,?,?,?,?)",
+                (job_id, "retry", "queued", "Retry queued; preserving prior checkpoints and artifacts for validated resume.", now),
+            )
         return self.get(job_id)
 
     def cleanup_old_finished_jobs(self) -> dict[str, Any]:
