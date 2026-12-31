@@ -381,7 +381,7 @@ def generate_production_plan(
     ):
         research_topic = f"{topic} Ramayana"
     if progress_callback:
-        progress_callback("research_sources", "running", "Searching public source references for the selected Ramayana tradition and sequence.")
+        progress_callback("research_sources", "running", "Searching public source references for the requested topic and production brief.")
     sources = search_sources(
         research_topic,
         production_mode=production_mode,
