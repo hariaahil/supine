@@ -157,6 +157,7 @@ type StoredWorkerJob = {
     plan?: LocalPlanPayload;
     story_bible_id?: string;
     story_bible?: Record<string, unknown>;
+    source_project_id?: string;
   };
   video_available?: boolean;
   checkpoints?: WorkerCheckpoint[];
@@ -927,6 +928,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           storyboard: selectedJob.storyboard ?? [],
           visual_plan: selectedJob.visualPlan ?? [],
           duration_label: selectedJob.duration,
+          source_project_id: selectedJob.projectId,
         }),
       });
       const data = await response.json() as {
@@ -1173,18 +1175,23 @@ export default function StudioDashboard({ section }: { section: StudioSection })
 
   async function deleteProduction(job: Job) {
     if (deletingJobId) return;
-    const localWorkerJobId = job.id.startsWith("local:")
-      ? job.id.slice(6)
+    const linkedLocalJob = job.id.startsWith("local:")
+      ? job
+      : jobs.find((item) => item.id.startsWith("local:") && !!job.projectId && item.projectId === job.projectId);
+    const localWorkerJobId = linkedLocalJob
+      ? linkedLocalJob.id.slice(6)
       : localRenderJob?.cloudJobId === job.id ? localRenderJob.id : null;
-    const linkedRenderActive = localRenderJob?.cloudJobId === job.id &&
-      (localRenderJob.status === "queued" || localRenderJob.status === "running");
-    if (linkedRenderActive) {
-      setNotice("This production is still rendering on your PC. Wait for the worker to finish before deleting it.");
+    const cloudProjectId = job.projectId ?? linkedLocalJob?.projectId;
+    const linkedRenderActive = (localRenderJob?.cloudJobId === job.id &&
+      (localRenderJob.status === "queued" || localRenderJob.status === "running")) ||
+      (linkedLocalJob?.status === "queued" || linkedLocalJob?.status === "running");
+    if (linkedRenderActive || job.status === "queued" || job.status === "running") {
+      setNotice("This production is still running. Wait for its cloud planning and PC rendering stages to finish before deleting it.");
       return;
     }
     const scope = job.id.startsWith("local:")
-      ? "this production and all files/logs owned by it on your PC"
-      : "this cloud project and its planning records" + (localWorkerJobId ? ", plus its completed/failed PC render and owned files" : "");
+      ? "this PC production, its owned files/logs" + (cloudProjectId ? " and its linked cloud project records" : "")
+      : "this cloud project and its planning records" + (localWorkerJobId ? ", plus its linked PC render and owned files" : "");
     if (!window.confirm(`Delete "${job.topic}"? This permanently deletes ${scope}. Shared cache assets and unrelated files are preserved.`)) return;
 
     setDeletingJobId(job.id);
@@ -1201,11 +1208,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         if (!localResponse.ok) throw new Error(localData.detail ?? "The PC production could not be deleted.");
       }
 
-      if (!job.id.startsWith("local:")) {
+      if (cloudProjectId) {
         const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
         const tokenData = await tokenResponse.json().catch(() => ({})) as { token?: string; error?: string };
         if (!tokenResponse.ok || !tokenData.token) throw new Error(tokenData.error ?? "Your session expired. Sign in again to delete this project.");
-        const projectResponse = await fetch("/api/production?projectId=" + encodeURIComponent(job.projectId ?? job.id), {
+        const projectResponse = await fetch("/api/production?projectId=" + encodeURIComponent(cloudProjectId), {
           method: "DELETE",
           headers: { Authorization: "Bearer " + tokenData.token },
           cache: "no-store",
@@ -1214,9 +1221,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         if (!projectResponse.ok) throw new Error(projectData.error ?? "The cloud project could not be deleted.");
       }
 
-      setJobs((current) => current.filter((item) => item.id !== job.id));
-      if (selectedJobId === job.id) setSelectedJobId(null);
-      if (localRenderJob?.cloudJobId === job.id || job.id.startsWith("local:")) {
+      setJobs((current) => current.filter((item) =>
+        item.id !== job.id && (!cloudProjectId || item.projectId !== cloudProjectId)
+      ));
+      setSelectedJobId((current) => current === job.id || (linkedLocalJob && current === linkedLocalJob.id) ? null : current);
+      if (localRenderJob?.cloudJobId === job.id || localWorkerJobId || job.id.startsWith("local:")) {
         setLocalRenderJob(null);
         if (videoUrl) URL.revokeObjectURL(videoUrl);
         setVideoUrl(null);
@@ -1406,7 +1415,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
                   {pipelineJobs.map((job) => {
                     const selected = selectedPipelineJob?.id === job.id;
                     const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
-                    const active = job.status === "queued" || job.status === "running";
+                    const linkedLocalJob = pipelineJobs.find((item) => item.id.startsWith("local:") && !!job.projectId && item.projectId === job.projectId);
+                    const active = job.status === "queued" || job.status === "running" || linkedLocalJob?.status === "queued" || linkedLocalJob?.status === "running";
                     return <article className={`pipeline-job-row ${selected ? "pipeline-job-selected" : ""}`} key={job.id}>
                       <button type="button" className="pipeline-job-select" onClick={() => setSelectedJobId(job.id)} aria-pressed={selected}>
                         <span className="pipeline-job-kind">{job.id.startsWith("local:") ? "PC" : "CLOUD"}</span>
@@ -1523,6 +1533,7 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
     : job.status === "queued" ? "queued" : "running";
   return {
     id: "local:" + job.id,
+    projectId: job.payload?.source_project_id,
     topic: job.payload?.topic ?? job.title,
     format: aspectRatio + " · Local production",
     duration: job.payload?.duration_label ?? "2–3 minutes",
