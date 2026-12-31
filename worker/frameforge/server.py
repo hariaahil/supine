@@ -342,6 +342,9 @@ def retry_payload_for_failed_job(existing: dict[str, Any]) -> tuple[dict[str, An
         if not str(retry_payload.get("topic") or "").strip():
             raise ValueError("The failed short-narration job has no saved topic to re-plan.")
         retry_payload["auto_plan"] = True
+        # A re-planned script invalidates scene/audio artifacts from the prior
+        # narration; the retry still preserves the workspace for diagnosis.
+        retry_payload["_invalidate_render_cache"] = True
         return retry_payload, True
     return retry_payload, False
 
