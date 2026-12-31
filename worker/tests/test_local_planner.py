@@ -227,12 +227,14 @@ class LocalPlannerTests(unittest.TestCase):
         ] * 13)
         ollama_chat.side_effect = [
             json.dumps(self._short_plan_document()),
+            json.dumps({"scene_narration": ["wrong scene count", "extra scene"]}),
             json.dumps({"scene_narration": [revised_narration]}),
         ]
 
         plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
 
-        self.assertEqual(ollama_chat.call_count, 2)
+        self.assertEqual(ollama_chat.call_count, 3)
+        self.assertIn("strict data-repair task", ollama_chat.call_args_list[2].args[0][1]["content"])
         self.assertGreaterEqual(plan["narration_word_count"], 194)
         self.assertLessEqual(plan["narration_word_count"], 291)
         self.assertEqual(plan["narration"], revised_narration)
@@ -242,6 +244,23 @@ class LocalPlannerTests(unittest.TestCase):
             plan["visual_plan"][0]["accuracy_checks"],
             ["Keep flow direction accurate."],
         )
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
+    def test_malformed_narration_correction_retries_once_then_reports_clear_error(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "Source", "href": "https://example.org/source", "body": "A source excerpt with enough useful information."},
+        ]
+        ollama_chat.side_effect = [
+            json.dumps(self._short_plan_document()),
+            json.dumps({"scene_narration": ["only one line", "unexpected second line"]}),
+            json.dumps({"scene_narration": ["still", "the wrong", "count"]}),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, "failed twice.*expected 1 complete scene lines"):
+            generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertEqual(ollama_chat.call_count, 3)
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
