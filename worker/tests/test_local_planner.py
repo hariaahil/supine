@@ -222,11 +222,11 @@ class LocalPlannerTests(unittest.TestCase):
         # Keep the fixture under the storyboard's 2,000-character scene limit
         # while exceeding the measured 185 WPM upper word-count bound.
         long_narration = " ".join([
-            "Air enters; fuel burns; exhaust drives the turbine."
-        ] * 33)
+            "Air flows; fuel burns; turbines spin."
+        ] * 49)
         revised_narration = " ".join([
-            "Air enters; fuel burns; exhaust drives the turbine."
-        ] * 22)
+            "Air flows; fuel burns; turbines spin."
+        ] * 34)
         document = self._short_plan_document()
         document["narration"] = long_narration
         document["storyboard"][0]["narration"] = long_narration
