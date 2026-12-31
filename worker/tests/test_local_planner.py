@@ -247,6 +247,48 @@ class LocalPlannerTests(unittest.TestCase):
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
+    def test_three_scene_narration_prompt_requires_three_entries_and_repairs_truncated_response(self, ddgs_class, ollama_chat):
+        ddgs_class.return_value.text.return_value = [
+            {"title": "Source", "href": "https://example.org/source", "body": "A source excerpt with enough useful information."},
+        ]
+        lines = [
+            " ".join(["Air moves across the folded wing and changes the surrounding pressure distribution."] * 24),
+            " ".join(["The paper airplane moves forward as airflow and its shape produce aerodynamic forces."] * 24),
+            " ".join(["A stable glide depends on balance, wing shape, and the direction of the moving air."] * 24),
+        ]
+        document = self._short_plan_document()
+        document["storyboard"] = [
+            {
+                "scene": index,
+                "duration_seconds": 5,
+                "narration": "This scene is too short.",
+                "visual_description": f"Paper airplane scene {index}.",
+                "camera": "Tracking shot",
+                "motion": "The airplane glides forward",
+                "transition": "Cut",
+            }
+            for index in range(1, 4)
+        ]
+        ollama_chat.side_effect = [
+            json.dumps(document),
+            json.dumps({"scene_narration": [lines[0], lines[1]]}),
+            json.dumps({"scene_narration": lines}),
+        ]
+
+        plan = generate_production_plan("paper airplane flight", "16:9", "60–90 seconds")
+
+        self.assertEqual(ollama_chat.call_count, 3)
+        first_revision_prompt = ollama_chat.call_args_list[1].args[0][1]["content"]
+        repair_prompt = ollama_chat.call_args_list[2].args[0][1]["content"]
+        self.assertIn('"scene 3 narration"', first_revision_prompt)
+        self.assertIn('"scene 3 narration"', repair_prompt)
+        self.assertEqual(len(plan["storyboard"]), 3)
+        self.assertEqual([scene["narration"] for scene in plan["storyboard"]], lines)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
+        self.assertLessEqual(plan["narration_word_count"], 291)
+
+    @patch("frameforge.local_planner._ollama_chat")
+    @patch("frameforge.local_planner.DDGS")
     def test_malformed_narration_correction_retries_once_then_reports_clear_error(self, ddgs_class, ollama_chat):
         ddgs_class.return_value.text.return_value = [
             {"title": "Source", "href": "https://example.org/source", "body": "A source excerpt with enough useful information."},
