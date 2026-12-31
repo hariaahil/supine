@@ -728,11 +728,25 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         workerUrl.replace(/\\/+$/, "") + "/jobs/cleanup/older",
         { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
       );
-      const data = await response.json().catch(() => ({})) as { detail?: string; deleted_count?: number; deleted_job_ids?: string[] };
+      const data = await response.json().catch(() => ({})) as { detail?: string; deleted_count?: number; deleted_job_ids?: string[]; deleted_project_ids?: string[] };
       if (!response.ok) throw new Error(data.detail ?? "Production activity cleanup failed.");
       const deletedIds = new Set((data.deleted_job_ids ?? []).map((id) => "local:" + id));
-      setJobs((current) => current.filter((item) => !deletedIds.has(item.id)));
-      setNotice(`Deleted ${data.deleted_count ?? deletedIds.size} older production activities. The latest finished production and all active jobs were preserved.`);
+      const projectIds = Array.from(new Set(data.deleted_project_ids ?? []));
+      if (projectIds.length) {
+        const authResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        const authData = await authResponse.json().catch(() => ({})) as { token?: string };
+        if (!authResponse.ok || !authData.token) throw new Error("Older PC activities were deleted, but sign in again to finish removing their linked cloud project history.");
+        for (const projectId of projectIds) {
+          const cloudResponse = await fetch("/api/production?projectId=" + encodeURIComponent(projectId), {
+            method: "DELETE",
+            headers: { Authorization: "Bearer " + authData.token },
+            cache: "no-store",
+          });
+          if (!cloudResponse.ok) throw new Error("Older PC activities were deleted, but one linked cloud project could not be removed.");
+        }
+      }
+      setJobs((current) => current.filter((item) => !deletedIds.has(item.id) && (!item.projectId || !projectIds.includes(item.projectId))));
+      setNotice(`Deleted ${data.deleted_count ?? deletedIds.size} older production activities and their linked cloud history. The latest finished production and all active jobs were preserved.`);
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : "Production activity cleanup failed.");
     } finally {
