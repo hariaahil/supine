@@ -225,7 +225,7 @@ try {
     if (-not $health -or $health.service -ne "frameforge-local-worker") {
         throw "The worker did not become healthy within 45 seconds. Check the new worker PowerShell window."
     }
-    if ([version]$health.version -lt [version]"0.4.2") {
+    if ([version]$health.version -lt [version]"0.4.5") {
         throw "The running worker reports version $($health.version), not 0.4.5+."
     }
 
@@ -252,7 +252,8 @@ try {
     Write-Host "Worker version: $($health.version)"
     Write-Host "Production commit: $CommitSha"
     Write-Host "Story-bible API: available"
-    Write-Host "Live Studio event API: available"\n    Write-Host "Local asset library API: available"
+    Write-Host "Live Studio event API: available"
+    Write-Host "Local asset library API: available"
     Write-Host "Your existing jobs, MP4 files, cache, worker token and GPU applications remain in place."
     if ($BackupDir) {
         Write-Host "Code backup: $BackupDir"
