@@ -362,9 +362,12 @@ def retry_job(
         retry_payload, replanned = retry_payload_for_failed_job(existing)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    retry = store.create(existing["title"], retry_payload)
-    background.add_task(run_job, retry["id"], store, cache)
-    return {**public_job(retry), "replanned": replanned}
+    try:
+        retry = store.reset_for_retry(job_id, retry_payload)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    background.add_task(run_job, job_id, store, cache)
+    return {**public_job(retry), "replanned": replanned, "reused_job": True}
 
 
 @app.get("/jobs/{job_id}/events")
@@ -472,6 +475,13 @@ def delete_local_job(job_id: str, authorization: str | None = Header(default=Non
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True, "job_id": job_id, **deleted}
+
+
+@app.delete("/jobs/cleanup/older")
+def cleanup_older_productions(authorization: str | None = Header(default=None)):
+    """Remove older finished/failed production activities while preserving the latest."""
+    auth(authorization)
+    return {"ok": True, **store.cleanup_old_finished_jobs()}
 
 
 @app.get("/jobs/{job_id}")
