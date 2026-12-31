@@ -70,7 +70,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         long_narration = " ".join([
             "A wing changes the airflow around it and creates a pressure distribution that contributes to aerodynamic lift."
-        ] * 10)
+        ] * 12)
         document = {
             "title": "How wings create lift",
             "narration": long_narration,
@@ -113,7 +113,7 @@ class LocalPlannerTests(unittest.TestCase):
         )
         self.assertIn("Needs source verification: This uncited claim must not be verified.", plan["fact_check"]["open_questions"])
         self.assertIn("Only search excerpts were used", plan["research_notes"])
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
         self.assertGreater(plan["estimated_narration_seconds"], 60)
         self.assertEqual(plan["narration"], long_narration)
 
@@ -176,7 +176,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         revised_narration = " ".join([
             "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 11)
+        ] * 13)
         ollama_chat.side_effect = [
             json.dumps(self._short_plan_document()),
             json.dumps({"scene_narration": [revised_narration]}),
@@ -186,7 +186,7 @@ class LocalPlannerTests(unittest.TestCase):
 
         self.assertEqual(ollama_chat.call_count, 2)
         self.assertGreaterEqual(plan["narration_word_count"], 117)
-        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertLessEqual(plan["narration_word_count"], 292)
         self.assertEqual(plan["narration"], revised_narration)
         self.assertEqual(len(plan["storyboard"]), 1)
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
@@ -221,7 +221,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         long_narration = " ".join([
             "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 18)
+        ] * 20)
         revised_narration = " ".join([
             "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
         ] * 11)
@@ -267,7 +267,7 @@ class LocalPlannerTests(unittest.TestCase):
         }]
         narration = " ".join([
             "Rama walked along the forest path while Sita and Lakshmana continued beside him."
-        ] * 12)
+        ] * 16)
         document = {
             "title": "Rama, Sita and Lakshmana enter the forest",
             "narration": narration,
@@ -340,7 +340,7 @@ class LocalPlannerTests(unittest.TestCase):
         }]
         narration = " ".join([
             "Rama, Sita and Lakshmana continue their journey along the quiet forest path."
-        ] * 14)
+        ] * 17)
         ollama_chat.return_value = json.dumps({
             "title": "The journey continues",
             "narration": narration,
