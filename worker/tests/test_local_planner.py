@@ -252,9 +252,9 @@ class LocalPlannerTests(unittest.TestCase):
             {"title": "Source", "href": "https://example.org/source", "body": "A source excerpt with enough useful information."},
         ]
         lines = [
-            " ".join(["Air moves across the folded wing and changes the surrounding pressure distribution."] * 24),
-            " ".join(["The paper airplane moves forward as airflow and its shape produce aerodynamic forces."] * 24),
-            " ".join(["A stable glide depends on balance, wing shape, and the direction of the moving air."] * 24),
+            " ".join(["Air moves across the folded wing and changes the surrounding pressure distribution."] * 6),
+            " ".join(["The paper airplane moves forward as airflow and its shape produce aerodynamic forces."] * 6),
+            " ".join(["A stable glide depends on balance, wing shape, and the direction of the moving air."] * 6),
         ]
         document = self._short_plan_document()
         document["storyboard"] = [
