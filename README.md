@@ -14,6 +14,8 @@ Independent workspace for planning realistic 3D educational and engineering vide
 
 ## Local asset storage
 
+The web dashboard includes a local-only Asset library for importing, browsing, renaming, downloading and deleting files on the paired Windows PC. Its default location is `%USERPROFILE%\\.frameforge\\library`; users can choose another absolute local folder from the dashboard. File bytes are never sent to cloud object storage or kept in browser localStorage. See [docs/local-asset-library.md](docs/local-asset-library.md) for the folder structure, API and safety limits.
+
 Reusable assets belong on the local worker PC, not in browser localStorage. By default, FrameForge stores them under `~/.frameforge/assets` with metadata in `~/.frameforge/asset-cache.sqlite3`. Set `FRAMEFORGE_DATA_DIR` to move the complete store to another drive, for example a dedicated folder on the 1TB SSD.
 
 Assets are keyed by their type and canonical generation settings. A later production with the same model, prompt, seed, dimensions and workflow settings can reuse the cached file instead of generating it again. Checksums prevent damaged files from being silently reused.
