@@ -6,9 +6,35 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from frameforge.pipeline import _probe_duration, _probe_video_duration, _run_blender_with_progress, _validate_mp4
+from frameforge.local_planner import validate_narration_duration
 
 
 class PipelineValidationTests(unittest.TestCase):
+    def test_story_determined_short_narration_is_rejected_before_blender(self):
+        narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 15)
+        with self.assertRaisesRegex(RuntimeError, "approximately 73.0s.*below the 90s minimum"):
+            validate_narration_duration(narration, "Story-determined (90 seconds minimum)")
+
+    def test_story_determined_narration_with_safety_margin_passes_preflight(self):
+        narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 20)
+        self.assertGreaterEqual(
+            validate_narration_duration(narration, "Story-determined (90 seconds minimum)"),
+            94.5,
+        )
+
+    def test_short_format_keeps_its_60_second_minimum(self):
+        narration = " ".join([
+            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
+        ] * 15)
+        self.assertGreaterEqual(
+            validate_narration_duration(narration, "60–90 seconds"),
+            63.0,
+        )
+
     def test_final_mp4_requires_video_and_audio_streams_and_expected_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "render.mp4"

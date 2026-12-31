@@ -62,3 +62,22 @@ test("the production and local render flows remain wired", () => {
     "forgetSavedWorker",
   ]) assert.ok(dashboard.includes(required), `missing workflow function ${required}`);
 });
+
+
+test("opening a production switches from the history list to a focused control room", () => {
+  assert.match(dashboard, /const selectedPipelineJob = pipelineJobs\.find\(\(job\) => job\.id === selectedJobId\) \?\? null/);
+  assert.match(dashboard, /!selectedPipelineJob \?\s*\(/);
+  assert.match(dashboard, /selectedPipelineJob &&/);
+  assert.match(dashboard, /All productions/);
+  assert.match(dashboard, /Delete production/);
+});
+
+test("live production monitor separates process logs, activity and generated assets", () => {
+  const monitor = read("../src/components/live-production-monitor.tsx");
+  assert.match(monitor, /activeView === "logs"/);
+  assert.match(monitor, /activeView === "activity"/);
+  assert.match(monitor, /activeView === "assets"/);
+  assert.match(monitor, /Live terminal/);
+  assert.match(monitor, /Ollama, Blender, Piper, FFmpeg and FFprobe/);
+  assert.match(monitor, /AUTO · 1\.8S/);
+});

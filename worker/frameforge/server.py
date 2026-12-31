@@ -1,6 +1,7 @@
 """Loopback-only authenticated API for the FrameForge desktop worker."""
 from __future__ import annotations
 
+import mimetypes
 import os
 import secrets
 from urllib.parse import unquote
@@ -17,7 +18,7 @@ from .local_library import LocalLibrary
 from .job_store import JobStore
 from .pipeline import run_job
 from .provider_manager import ProviderManager
-from .tooling import probe_tools
+from .tooling import probe_tools, test_tool
 from .storyboard_renderer import MAX_SCENES
 from .cors import resolve_allowed_origins
 from .movie_engine import comfyui_status
@@ -38,7 +39,7 @@ store = JobStore(ROOT)
 cache = AssetCache(ROOT)
 library = LocalLibrary(ROOT)
 provider_manager = ProviderManager.from_environment()
-WORKER_VERSION = "0.4.5"
+WORKER_VERSION = "0.4.9"
 app = FastAPI(title="FrameForge Local Worker", version=WORKER_VERSION)
 
 ALLOWED_ORIGINS = resolve_allowed_origins(os.environ.get("FRAMEFORGE_ALLOWED_ORIGINS"))
@@ -68,6 +69,7 @@ class JobRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] | None = None
     visual_engine: Literal["blender", "wan22"] = "blender"
+    source_project_id: str | None = Field(default=None, max_length=64)
     storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=MAX_SCENES)
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_SCENES)
 
@@ -130,6 +132,16 @@ def health():
 def tools(authorization: str | None = Header(default=None)):
     auth(authorization)
     return {"tools": probe_tools()}
+
+
+@app.post("/tools/test/{tool_name}")
+def run_tool_diagnostic(tool_name: str, authorization: str | None = Header(default=None)):
+    """Run one authenticated, bounded diagnostic for a local production tool."""
+    auth(authorization)
+    if tool_name not in {"ollama", "blender", "piper", "ffmpeg", "ffprobe"}:
+        raise HTTPException(404, "Unknown local tool diagnostic.")
+    result = test_tool(tool_name)
+    return {"tool": tool_name, **result}
 
 
 @app.get("/movie-engine/status")
@@ -314,6 +326,26 @@ def list_job_summaries(authorization: str | None = Header(default=None)):
     return {"jobs": store.list_summaries()}
 
 
+def retry_payload_for_failed_job(existing: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Re-plan narration when a failed job's saved script cannot meet its audio duration."""
+    payload = existing.get("payload")
+    if not isinstance(payload, dict):
+        raise ValueError("The failed job has no saved production payload.")
+    retry_payload = dict(payload)
+    error = str(existing.get("error") or "").casefold()
+    duration_failure = (
+        "generated voice track is" in error and "outside the requested" in error
+    ) or (
+        "planned narration is approximately" in error and "below the" in error
+    )
+    if duration_failure:
+        if not str(retry_payload.get("topic") or "").strip():
+            raise ValueError("The failed short-narration job has no saved topic to re-plan.")
+        retry_payload["auto_plan"] = True
+        return retry_payload, True
+    return retry_payload, False
+
+
 @app.post("/jobs/{job_id}/retry", status_code=202)
 def retry_job(
     job_id: str,
@@ -326,12 +358,16 @@ def retry_job(
         raise HTTPException(404, "Job not found")
     if existing.get("status") != "failed":
         raise HTTPException(409, "Only failed jobs can be retried.")
-    payload = existing.get("payload")
-    if not isinstance(payload, dict):
-        raise HTTPException(409, "The failed job has no saved production payload.")
-    retry = store.create(existing["title"], payload)
-    background.add_task(run_job, retry["id"], store, cache)
-    return public_job(retry)
+    try:
+        retry_payload, replanned = retry_payload_for_failed_job(existing)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        retry = store.reset_for_retry(job_id, retry_payload)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    background.add_task(run_job, job_id, store, cache)
+    return {**public_job(retry), "replanned": replanned, "reused_job": True}
 
 
 @app.get("/jobs/{job_id}/events")
@@ -345,6 +381,107 @@ def get_job_events(
     if not store.get(job_id):
         raise HTTPException(404, "Job not found")
     return {"events": store.list_events(job_id, after=after, limit=limit)}
+
+
+@app.get("/jobs/{job_id}/artifacts")
+def list_job_artifacts(job_id: str, authorization: str | None = Header(default=None)):
+    """List files owned by one production without exposing absolute PC paths."""
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    if job_dir.parent != (ROOT / "jobs").resolve() or not job_dir.is_dir():
+        return {"artifacts": []}
+    artifacts = []
+    for path in sorted(job_dir.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            relative = path.relative_to(job_dir).as_posix()
+            stat = path.stat()
+        except OSError:
+            continue
+        artifacts.append({
+            "path": relative,
+            "name": path.name,
+            "size_bytes": stat.st_size,
+            "modified": stat.st_mtime,
+            "media_type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        })
+        if len(artifacts) >= 250:
+            break
+    return {"artifacts": artifacts}
+
+
+@app.get("/jobs/{job_id}/artifact")
+def read_job_artifact(
+    job_id: str,
+    path: str = Query(..., min_length=1, max_length=1000),
+    authorization: str | None = Header(default=None),
+):
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    target = (job_dir / path).resolve()
+    if job_dir not in target.parents or target.is_symlink() or not target.is_file():
+        raise HTTPException(404, "Production artifact not found")
+    return FileResponse(
+        target,
+        filename=target.name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/jobs/{job_id}/logs")
+def read_job_logs(job_id: str, authorization: str | None = Header(default=None)):
+    """Return bounded tails of actual process log files from this production."""
+    auth(authorization)
+    if not store.get(job_id):
+        raise HTTPException(404, "Job not found")
+    job_dir = (ROOT / "jobs" / job_id).resolve()
+    if job_dir.parent != (ROOT / "jobs").resolve() or not job_dir.is_dir():
+        return {"logs": []}
+    logs = []
+    for path in sorted(job_dir.rglob("*.log")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+            with path.open("rb") as handle:
+                handle.seek(max(0, size - 65536))
+                content = handle.read(65536).decode("utf-8", errors="replace")
+            logs.append({
+                "path": path.relative_to(job_dir).as_posix(),
+                "content": content,
+                "size_bytes": size,
+                "modified": path.stat().st_mtime,
+                "truncated": size > 65536,
+            })
+        except OSError:
+            continue
+        if len(logs) >= 20:
+            break
+    return {"logs": logs}
+
+
+@app.delete("/jobs/{job_id}")
+def delete_local_job(job_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        deleted = store.delete_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "job_id": job_id, **deleted}
+
+
+@app.delete("/jobs/cleanup/older")
+def cleanup_older_productions(authorization: str | None = Header(default=None)):
+    """Remove older finished/failed production activities while preserving the latest."""
+    auth(authorization)
+    return {"ok": True, **store.cleanup_old_finished_jobs()}
 
 
 @app.get("/jobs/{job_id}")

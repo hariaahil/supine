@@ -21,7 +21,14 @@ from .story_continuity import detect_production_mode, detect_story_universe, nor
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 DEFAULT_MODEL = "qwen2.5:7b"
 MAX_SEARCH_RESULTS = 8
-TARGET_SPEAKING_RATE_WPM = 130
+# Measured against the configured Piper voice on the FrameForge PC: 230 words -> 74.6s (~185 WPM).
+# Keep the target configurable for a different voice model or speaking style.
+try:
+    TARGET_SPEAKING_RATE_WPM = int(os.environ.get("FRAMEFORGE_PIPER_TARGET_WPM", "185"))
+except ValueError as exc:
+    raise RuntimeError("FRAMEFORGE_PIPER_TARGET_WPM must be an integer.") from exc
+if not 100 <= TARGET_SPEAKING_RATE_WPM <= 240:
+    raise RuntimeError("FRAMEFORGE_PIPER_TARGET_WPM must be between 100 and 240.")
 MAX_NARRATION_REVISIONS = 2
 
 # Conservative defaults validated on the FrameForge RTX 3060 12 GB setup.
@@ -210,6 +217,96 @@ def _word_count(value: str) -> int:
     return len(re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?", value))
 
 
+def _normalize_visual_plan(
+    raw_visual_plan: Any,
+    storyboard: list[dict[str, Any]],
+    visual_engine: str,
+    production_mode: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Keep every storyboard scene renderable if Ollama omits part of its visual plan."""
+    default_method = (
+        "Wan 2.2 text-to-video shot"
+        if visual_engine == "wan22"
+        else "Procedural Blender 3D scene"
+    )
+    default_checks = (
+        [
+            "Preserve established character identities, costumes, props, geography, and action continuity.",
+            "Do not invent events or details that conflict with the selected source tradition.",
+        ]
+        if production_mode == "narrative"
+        else [
+            "Match the source-grounded narration and the scene visual description.",
+            "Do not add unsupported facts, measurements, mechanisms, or physical behavior.",
+        ]
+    )
+    defaults = [
+        {
+            "scene": int(scene.get("scene", index + 1)),
+            "method": default_method,
+            "assets": [],
+            "accuracy_checks": default_checks,
+        }
+        for index, scene in enumerate(storyboard)
+    ]
+    if not isinstance(raw_visual_plan, list):
+        return defaults, True
+
+    by_scene: dict[int, dict[str, Any]] = {}
+    for index, item in enumerate(raw_visual_plan):
+        if not isinstance(item, dict):
+            continue
+        scene_number = item.get("scene", index + 1)
+        if isinstance(scene_number, int) and 1 <= scene_number <= len(storyboard):
+            by_scene[scene_number] = item
+
+    normalized: list[dict[str, Any]] = []
+    used_fallback = len(raw_visual_plan) != len(storyboard)
+    for index, default in enumerate(defaults):
+        candidate = by_scene.get(default["scene"])
+        if candidate is None and index < len(raw_visual_plan) and isinstance(raw_visual_plan[index], dict):
+            candidate = raw_visual_plan[index]
+        if candidate is None:
+            normalized.append(default)
+            used_fallback = True
+            continue
+
+        method = _clean(candidate.get("method"), 160) or default_method
+        assets = candidate.get("assets")
+        if not isinstance(assets, list):
+            assets = []
+        checks = candidate.get("accuracy_checks")
+        if not isinstance(checks, list) or not any(isinstance(item, str) and item.strip() for item in checks):
+            checks = default_checks
+            used_fallback = True
+        normalized.append({
+            "scene": default["scene"],
+            "method": method,
+            "assets": [_clean(item, 200) for item in assets if isinstance(item, str) and _clean(item, 200)],
+            "accuracy_checks": [_clean(item, 300) for item in checks if isinstance(item, str) and _clean(item, 300)],
+        })
+
+    return normalized, used_fallback
+
+
+def validate_narration_duration(narration: str, duration_label: str) -> float | None:
+    """Reject underlength scripts before expensive scene rendering, using measured Piper pace."""
+    duration = DURATION_SECONDS.get(duration_label)
+    if duration is None:
+        return None
+    _, minimum_seconds, _ = duration
+    words = _word_count(narration)
+    estimated_seconds = round(words / TARGET_SPEAKING_RATE_WPM * 60, 1)
+    required_seconds = minimum_seconds * 1.05
+    if estimated_seconds < required_seconds:
+        raise RuntimeError(
+            f"The planned narration is approximately {estimated_seconds:.1f}s at the measured "
+            f"Piper rate ({TARGET_SPEAKING_RATE_WPM} words/minute), below the {minimum_seconds}s "
+            f"minimum for {duration_label}. Revise the script before Blender rendering."
+        )
+    return estimated_seconds
+
+
 def _revise_scene_narration(
     storyboard: list[dict[str, Any]],
     title: str,
@@ -356,7 +453,7 @@ def generate_production_plan(
     ):
         research_topic = f"{topic} Ramayana"
     if progress_callback:
-        progress_callback("research_sources", "running", "Searching public source references for the selected Ramayana tradition and sequence.")
+        progress_callback("research_sources", "running", "Searching public source references for the requested topic and production brief.")
     sources = search_sources(
         research_topic,
         production_mode=production_mode,
@@ -372,7 +469,7 @@ def generate_production_plan(
         duration_label, DURATION_SECONDS["2–3 minutes"]
     )
     target_words = round(target_seconds * TARGET_SPEAKING_RATE_WPM / 60)
-    minimum_words = round(minimum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 0.90)
+    minimum_words = round(minimum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 1.05)
     maximum_words = round(maximum_seconds * TARGET_SPEAKING_RATE_WPM / 60 * 1.05)
     scene_count = {
         "60–90 seconds": "3 to 4",
@@ -453,10 +550,15 @@ Director requirements:
 """
 
     if progress_callback:
+        planning_context = (
+            "saved story-bible continuity details"
+            if production_mode == "narrative" and previous_story_bible
+            else "the topic-specific production brief"
+        )
         progress_callback(
             "ollama_planning",
             "running",
-            f"Sending {len(sources)} source excerpts and the character-continuity brief to local Ollama for narration and scene planning.",
+            f"Sending {len(sources)} source excerpts and {planning_context} to local Ollama for narration and scene planning.",
         )
     raw = _ollama_chat([
         {
@@ -470,7 +572,16 @@ Director requirements:
         {"role": "user", "content": prompt},
     ], progress_callback=progress_callback)
     if progress_callback:
-        progress_callback("ollama_planning", "complete", "Local Ollama returned a draft. FrameForge is validating the script, scene order, source references and character continuity.")
+        validation_focus = (
+            "script, scene order, source references, and character continuity"
+            if production_mode == "narrative"
+            else "script, scene order, source references, and educational claims"
+        )
+        progress_callback(
+            "ollama_planning",
+            "complete",
+            f"Local Ollama returned a draft. FrameForge is validating the {validation_focus}.",
+        )
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -493,15 +604,18 @@ Director requirements:
     })
     if not narration:
         narration = " ".join(scene["narration"] for scene in storyboard)
-    visual_plan = document.get("visual_plan")
-    if not isinstance(visual_plan, list):
-        raise RuntimeError("Local model did not return a visual production plan.")
-    visual_plan = [
-        item for item in visual_plan[:len(storyboard)]
-        if isinstance(item, dict)
-    ]
-    if len(visual_plan) != len(storyboard):
-        raise RuntimeError("Local model returned an incomplete visual plan. Retry planning before rendering.")
+    visual_plan, visual_plan_fallback = _normalize_visual_plan(
+        document.get("visual_plan"),
+        storyboard,
+        visual_engine,
+        production_mode,
+    )
+    if visual_plan_fallback and progress_callback:
+        progress_callback(
+            "script_storyboard",
+            "running",
+            "Ollama omitted some visual-plan details. FrameForge supplied conservative scene-aligned defaults so rendering can continue without inventing assets.",
+        )
 
     # Piper speaks the scene narration. Do not trust a separate top-level
     # narration string that does not match the scene-by-scene script. Give the
@@ -616,6 +730,7 @@ Director requirements:
         },
         "storyboard": storyboard,
         "visual_plan": visual_plan,
+        "visual_plan_fallback": visual_plan_fallback,
         "research_notes": research_notes,
         "sources": sources,
         "planner": {"name": "Ollama", "model": os.environ.get("FRAMEFORGE_OLLAMA_MODEL", DEFAULT_MODEL)},

@@ -5,11 +5,24 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from frameforge.local_planner import _ollama_chat, generate_production_plan, search_sources
+from frameforge.local_planner import _normalize_visual_plan, _ollama_chat, generate_production_plan, search_sources
 from frameforge.story_continuity import default_story_bible
 
 
 class LocalPlannerTests(unittest.TestCase):
+    def test_missing_visual_plan_uses_safe_wan_defaults(self):
+        visual_plan, used_fallback = _normalize_visual_plan(
+            None,
+            [{"scene": 1, "visual_description": "A seed begins to germinate."}],
+            "wan22",
+            "educational",
+        )
+
+        self.assertTrue(used_fallback)
+        self.assertEqual(len(visual_plan), 1)
+        self.assertEqual(visual_plan[0]["method"], "Wan 2.2 text-to-video shot")
+        self.assertIn("Do not add unsupported facts", visual_plan[0]["accuracy_checks"][1])
+
     @patch("frameforge.local_planner.urllib.request.urlopen")
     def test_ollama_chat_uses_rtx_3060_memory_safe_defaults(self, urlopen):
         response = urlopen.return_value.__enter__.return_value
@@ -70,7 +83,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         long_narration = " ".join([
             "A wing changes the airflow around it and creates a pressure distribution that contributes to aerodynamic lift."
-        ] * 10)
+        ] * 12)
         document = {
             "title": "How wings create lift",
             "narration": long_narration,
@@ -103,7 +116,34 @@ class LocalPlannerTests(unittest.TestCase):
             }],
         }
         ollama_chat.return_value = json.dumps(document)
-        plan = generate_production_plan("aircraft wing lift", "16:9", "60–90 seconds")
+        progress = []
+        plan = generate_production_plan(
+            "aircraft wing lift",
+            "16:9",
+            "60–90 seconds",
+            progress_callback=lambda stage, status, detail: progress.append((stage, status, detail)),
+        )
+        research_start = next(
+            detail for stage, status, detail in progress
+            if stage == "research_sources" and status == "running"
+        )
+        self.assertEqual(
+            research_start,
+            "Searching public source references for the requested topic and production brief.",
+        )
+        self.assertNotIn("Ramayana", research_start)
+        planning_start = next(
+            detail for stage, status, detail in progress
+            if stage == "ollama_planning" and status == "running"
+        )
+        self.assertIn("topic-specific production brief", planning_start)
+        self.assertNotIn("character-continuity", planning_start)
+        planning_complete = next(
+            detail for stage, status, detail in progress
+            if stage == "ollama_planning" and status == "complete"
+        )
+        self.assertIn("educational claims", planning_complete)
+        self.assertNotIn("character continuity", planning_complete)
         self.assertEqual(plan["planner"]["name"], "Ollama")
         self.assertEqual(plan["storyboard"][0]["category"], "aircraft")
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
@@ -113,7 +153,7 @@ class LocalPlannerTests(unittest.TestCase):
         )
         self.assertIn("Needs source verification: This uncited claim must not be verified.", plan["fact_check"]["open_questions"])
         self.assertIn("Only search excerpts were used", plan["research_notes"])
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
         self.assertGreater(plan["estimated_narration_seconds"], 60)
         self.assertEqual(plan["narration"], long_narration)
 
@@ -127,24 +167,32 @@ class LocalPlannerTests(unittest.TestCase):
 
     @patch("frameforge.local_planner._ollama_chat")
     @patch("frameforge.local_planner.DDGS")
-    def test_incomplete_visual_plan_is_rejected(self, ddgs_class, ollama_chat):
+    def test_incomplete_visual_plan_is_filled_with_safe_scene_defaults(self, ddgs_class, ollama_chat):
         ddgs_class.return_value.text.return_value = [
             {"title": "Source", "href": "https://example.org/source", "body": "This source contains a useful evidence excerpt."},
         ]
+        sentence = "A seed absorbs water, the seed coat softens, and the embryo begins to grow as the first root pushes into the soil."
+        scene_narration = " ".join([sentence] * 5)
         ollama_chat.return_value = json.dumps({
             "title": "A topic",
-            "narration": "One narration.",
+            "narration": scene_narration,
             "fact_check": {"verified_claims": [], "open_questions": []},
             "storyboard": [
-                {"scene": 1, "duration_seconds": 4, "narration": "One.", "visual_description": "First diagram."},
-                {"scene": 2, "duration_seconds": 4, "narration": "Two.", "visual_description": "Second diagram."},
+                {"scene": 1, "duration_seconds": 4, "narration": scene_narration, "visual_description": "A seed begins germination."},
+                {"scene": 2, "duration_seconds": 4, "narration": scene_narration, "visual_description": "The first root grows into the soil."},
             ],
             "visual_plan": [
-                {"scene": 1, "method": "Diagram", "assets": [], "accuracy_checks": []},
+                {"scene": 1, "method": "Diagram", "assets": [], "accuracy_checks": ["Match the narration."]},
             ],
         })
-        with self.assertRaisesRegex(RuntimeError, "incomplete visual plan"):
-            generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
+
+        self.assertTrue(plan["visual_plan_fallback"])
+        self.assertEqual(len(plan["visual_plan"]), 2)
+        self.assertEqual(plan["visual_plan"][0]["method"], "Diagram")
+        self.assertEqual(plan["visual_plan"][1]["method"], "Procedural Blender 3D scene")
+        self.assertTrue(plan["visual_plan"][1]["accuracy_checks"])
 
     def _short_plan_document(self):
         return {
@@ -176,7 +224,7 @@ class LocalPlannerTests(unittest.TestCase):
         ]
         revised_narration = " ".join([
             "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 11)
+        ] * 13)
         ollama_chat.side_effect = [
             json.dumps(self._short_plan_document()),
             json.dumps({"scene_narration": [revised_narration]}),
@@ -185,8 +233,8 @@ class LocalPlannerTests(unittest.TestCase):
         plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
 
         self.assertEqual(ollama_chat.call_count, 2)
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
-        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
+        self.assertLessEqual(plan["narration_word_count"], 291)
         self.assertEqual(plan["narration"], revised_narration)
         self.assertEqual(len(plan["storyboard"]), 1)
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
@@ -219,12 +267,14 @@ class LocalPlannerTests(unittest.TestCase):
         ddgs_class.return_value.text.return_value = [
             {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
         ]
+        # Keep the fixture under the storyboard's 2,000-character scene limit
+        # while exceeding the measured 185 WPM upper word-count bound.
         long_narration = " ".join([
-            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 18)
+            "Air flows; fuel burns; turbines spin."
+        ] * 49)
         revised_narration = " ".join([
-            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 11)
+            "Air flows; fuel burns; turbines spin."
+        ] * 34)
         document = self._short_plan_document()
         document["narration"] = long_narration
         document["storyboard"][0]["narration"] = long_narration
@@ -236,8 +286,8 @@ class LocalPlannerTests(unittest.TestCase):
         plan = generate_production_plan("a topic", "16:9", "60–90 seconds")
 
         self.assertEqual(ollama_chat.call_count, 2)
-        self.assertGreaterEqual(plan["narration_word_count"], 117)
-        self.assertLessEqual(plan["narration_word_count"], 205)
+        self.assertGreaterEqual(plan["narration_word_count"], 194)
+        self.assertLessEqual(plan["narration_word_count"], 291)
         self.assertEqual(plan["narration"], revised_narration)
 
 
@@ -267,7 +317,7 @@ class LocalPlannerTests(unittest.TestCase):
         }]
         narration = " ".join([
             "Rama walked along the forest path while Sita and Lakshmana continued beside him."
-        ] * 12)
+        ] * 16)
         document = {
             "title": "Rama, Sita and Lakshmana enter the forest",
             "narration": narration,
@@ -340,7 +390,7 @@ class LocalPlannerTests(unittest.TestCase):
         }]
         narration = " ".join([
             "Rama, Sita and Lakshmana continue their journey along the quiet forest path."
-        ] * 14)
+        ] * 17)
         ollama_chat.return_value = json.dumps({
             "title": "The journey continues",
             "narration": narration,

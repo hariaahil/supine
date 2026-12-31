@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .job_store import JobStore
-from .local_planner import generate_production_plan
+from .local_planner import generate_production_plan, validate_narration_duration
 from .movie_engine import ComfyUIClient, ComfyUIError, build_cinematic_shot_prompt, stable_shot_seed
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
@@ -18,16 +18,66 @@ from .tooling import find_tool
 _PIPELINE_LOCK = threading.Lock()
 
 
-def _run(command: list[str], timeout: int, label: str) -> subprocess.CompletedProcess[str]:
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"{label} timed out after {timeout} seconds.") from exc
+def _append_job_log(path: Path, tool: str, detail: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(f"\n[{time.strftime('%H:%M:%S')}] {tool}: {detail}\n")
+        handle.flush()
+
+
+def _run(
+    command: list[str],
+    timeout: int,
+    label: str,
+    log_path: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    if log_path is None:
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"{label} timed out after {timeout} seconds.") from exc
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "No diagnostic output.")[-3000:]
+            raise RuntimeError(f"{label} failed: {detail}")
+        return result
+
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    output_lines: list[str] = []
+    with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
+        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START {label}\n")
+        log_file.flush()
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+        )
+
+        def capture_output() -> None:
+            if process.stdout is None:
+                return
+            for line in process.stdout:
+                output_lines.append(line)
+                log_file.write(line)
+                log_file.flush()
+
+        reader = threading.Thread(target=capture_output, daemon=True)
+        reader.start()
+        try:
+            return_code = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.wait()
+            reader.join(timeout=5)
+            log_file.write(f"\n[{time.strftime('%H:%M:%S')}] TIMEOUT {label} after {timeout}s\n")
+            log_file.flush()
+            raise RuntimeError(f"{label} timed out after {timeout} seconds.") from exc
+        reader.join(timeout=5)
+        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT {label}: {return_code}\n")
+        log_file.flush()
+    result = subprocess.CompletedProcess(command, return_code, "".join(output_lines), "")
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "No diagnostic output.")[-3000:]
+        detail = result.stdout[-3000:] or "No diagnostic output."
         raise RuntimeError(f"{label} failed: {detail}")
     return result
-
 
 def _run_blender_with_progress(
     command: list[str],
@@ -42,7 +92,9 @@ def _run_blender_with_progress(
     started = time.monotonic()
     completed_scenes = 0
     active_scene = 0
-    with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
+    with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
+        log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START Blender storyboard render\n")
+        log_file.flush()
         process = subprocess.Popen(command, stdout=log_file, stderr=subprocess.STDOUT, text=True)
         try:
             while process.poll() is None:
@@ -89,17 +141,20 @@ def _run_blender_with_progress(
                 log_file.flush()
                 log_contents = log_path.read_text(encoding="utf-8", errors="replace")
                 raise RuntimeError("Blender storyboard rendering failed: " + log_contents[-3000:])
+            log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT Blender storyboard render: 0\n")
+            log_file.flush()
         finally:
             if process.poll() is None:
                 process.kill()
                 process.wait()
 
 
-def _probe_duration(ffprobe: str, path: Path) -> float:
+def _probe_duration(ffprobe: str, path: Path, log_path: Path | None = None) -> float:
     result = _run(
         [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
         45,
         f"Audio validation for {path.name}",
+        log_path,
     )
     try:
         duration = float(json.loads(result.stdout)["format"]["duration"])
@@ -110,7 +165,7 @@ def _probe_duration(ffprobe: str, path: Path) -> float:
     return duration
 
 
-def _probe_video_duration(ffprobe: str, path: Path) -> float:
+def _probe_video_duration(ffprobe: str, path: Path, log_path: Path | None = None) -> float:
     result = _run(
         [
             ffprobe, "-v", "error", "-show_entries",
@@ -118,6 +173,7 @@ def _probe_video_duration(ffprobe: str, path: Path) -> float:
         ],
         45,
         f"Shot video validation for {path.name}",
+        log_path,
     )
     try:
         data = json.loads(result.stdout)
@@ -130,7 +186,7 @@ def _probe_video_duration(ffprobe: str, path: Path) -> float:
     return duration
 
 
-def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int]) -> dict:
+def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int], log_path: Path | None = None) -> dict:
     if not output.is_file() or output.stat().st_size < 50_000:
         raise RuntimeError("MP4 validation failed: the output file is missing or unexpectedly small.")
     result = _run(
@@ -141,6 +197,7 @@ def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int]) ->
         ],
         45,
         "Final MP4 validation",
+        log_path,
     )
     try:
         data = json.loads(result.stdout)
@@ -178,6 +235,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
     current_stage = "preflight"
     work = store.root / "jobs" / jid
     work.mkdir(parents=True, exist_ok=True)
+    process_log = work / "process.log"
 
     try:
         store.update(jid, status="running", stage="preflight", progress=2, error=None)
@@ -217,6 +275,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 previous_story_bible = saved_bible["payload"]
             def planner_progress(activity_stage: str, activity_status: str, detail: str) -> None:
                 store.checkpoint(jid, activity_stage, activity_status, detail)
+                _append_job_log(process_log, "Ollama / research", f"{activity_stage} {activity_status}: {detail}")
                 if activity_stage == "research_sources":
                     progress = 7 if activity_status == "complete" else 5
                 elif activity_stage == "ollama_planning":
@@ -280,6 +339,18 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
 
         current_stage = "preflight"
         scenes = normalize_storyboard(payload)
+        duration_label = payload.get("duration_label")
+        planned_narration = " ".join(scene.get("narration", "") for scene in scenes)
+        estimated_spoken_seconds = validate_narration_duration(
+            planned_narration, str(duration_label or "")
+        )
+        if estimated_spoken_seconds is not None:
+            store.checkpoint(
+                jid,
+                "narration_preflight",
+                "complete",
+                f"Planned narration is approximately {estimated_spoken_seconds:.1f}s at the measured Piper speaking rate.",
+            )
         aspect_ratio = str(payload.get("aspect_ratio", "16:9"))
         width, height = resolution_for_aspect_ratio(aspect_ratio)
         store.checkpoint(jid, "preflight", "complete", json.dumps({
@@ -315,7 +386,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 shot_path = scene_dir / f"shot_{scene_number:03d}.mp4"
                 if shot_path.is_file() and shot_path.stat().st_size > 50_000:
                     try:
-                        cached_duration = _probe_video_duration(ffprobe, shot_path)
+                        cached_duration = _probe_video_duration(ffprobe, shot_path, process_log)
                         generated_video_paths.append(shot_path)
                         store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Reused validated Wan shot {shot_path.name} ({cached_duration:.1f}s).")
                         continue
@@ -334,7 +405,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} failed: {exc}") from exc
                 if not shot_path.is_file() or shot_path.stat().st_size < 50_000:
                     raise RuntimeError(f"Wan 2.2 shot {scene_number} is missing or too small after download.")
-                shot_duration = _probe_video_duration(ffprobe, shot_path)
+                shot_duration = _probe_video_duration(ffprobe, shot_path, process_log)
                 generated_video_paths.append(shot_path)
                 store.checkpoint(jid, f"wan22_scene_{scene_number:03d}", "complete", f"Generated and validated moving shot {shot_path.name} ({shot_duration:.1f}s, {shot_path.stat().st_size:,} bytes).")
                 store.update(jid, stage="wan22_render", progress=25 + int(25 * (index + 1) / len(scenes)))
@@ -367,7 +438,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             _run_blender_with_progress(
                 [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
                 7200,
-                work / "blender-render.log",
+                process_log,
                 progress_path,
                 jid,
                 scenes,
@@ -404,19 +475,25 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 f"Piper is synthesizing voice audio for scene {scene_number} of {total_scenes}: {scene['title']}.",
             )
             try:
-                tts = subprocess.run(
-                    [piper, "--model", model, "--output_file", str(wav)],
-                    input=scene["narration"],
-                    text=True,
-                    capture_output=True,
-                    timeout=600,
-                )
+                with process_log.open("a", encoding="utf-8", errors="replace") as log_file:
+                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] START Piper scene {scene_number}\n")
+                    log_file.flush()
+                    tts = subprocess.run(
+                        [piper, "--model", model, "--output_file", str(wav)],
+                        input=scene["narration"],
+                        text=True,
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
+                        timeout=600,
+                    )
+                    log_file.write(f"\n[{time.strftime('%H:%M:%S')}] EXIT Piper scene {scene_number}: {tts.returncode}\n")
+                    log_file.flush()
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"Piper narration for scene {index + 1} timed out.") from exc
             if tts.returncode != 0 or not wav.is_file() or wav.stat().st_size < 1000:
-                detail = (tts.stderr or tts.stdout or "No diagnostic output.")[-2000:]
+                detail = process_log.read_text(encoding="utf-8", errors="replace")[-2000:]
                 raise RuntimeError(f"Piper narration for scene {index + 1} failed: {detail}")
-            audio_duration = _probe_duration(ffprobe, wav)
+            audio_duration = _probe_duration(ffprobe, wav, process_log)
             audio_durations.append(audio_duration)
             store.checkpoint(
                 jid,
@@ -456,6 +533,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     ],
                     1800,
                     f"FFmpeg Wan shot and narration mux for scene {index + 1}",
+                    process_log,
                 )
             else:
                 _run(
@@ -471,6 +549,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                     ],
                     1800,
                     f"FFmpeg assembly for scene {index + 1}",
+                    process_log,
                 )
             clip_paths.append(clip)
             store.checkpoint(
@@ -524,13 +603,14 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             ],
             3600,
             "Final MP4 assembly",
+            process_log,
         )
         store.checkpoint(jid, "assembly", "complete", "Final MP4 assembly finished. FFprobe validation is next.")
 
         current_stage = "validation"
         store.update(jid, stage="validation", progress=96)
         store.checkpoint(jid, "validation", "running", "FFprobe is checking duration, resolution, frame rate, and audio/video streams.")
-        metadata = _validate_mp4(ffprobe, output, (width, height))
+        metadata = _validate_mp4(ffprobe, output, (width, height), process_log)
         if duration_bounds:
             allowed_output_max = duration_bounds[1] + len(scenes) * 0.4
             if not duration_bounds[0] <= metadata["duration_seconds"] <= allowed_output_max:

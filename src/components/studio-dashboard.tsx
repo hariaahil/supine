@@ -48,6 +48,7 @@ type WorkerCheckpoint = {
 
 type Job = {
   id: string;
+  projectId?: string;
   topic: string;
   format: string;
   duration: string;
@@ -86,6 +87,8 @@ type ProductionProject = {
 };
 
 type LocalWorkerTools = Record<string, { available: boolean; version?: string | null }>;
+type LocalToolTestResult = { success: boolean; detail: string; duration_ms?: number; testedAt: string };
+const LOCAL_TOOL_NAMES = ["ollama", "blender", "piper", "ffmpeg", "ffprobe"] as const;
 
 type StoryBibleSummary = {
   id: string;
@@ -130,6 +133,7 @@ type StoredWorkerJobSummary = {
   topic?: string;
   aspect_ratio?: string;
   duration_label?: string | null;
+  source_project_id?: string;
   video_available?: boolean;
   updated?: number;
 };
@@ -154,6 +158,7 @@ type StoredWorkerJob = {
     plan?: LocalPlanPayload;
     story_bible_id?: string;
     story_bible?: Record<string, unknown>;
+    source_project_id?: string;
   };
   video_available?: boolean;
   checkpoints?: WorkerCheckpoint[];
@@ -194,6 +199,7 @@ async function fetchLocalWorker(url: string, init: RequestInit = {}) {
 function mapProject(project: ProductionProject): Job {
   return {
     id: project.jobId ?? project.projectId,
+    projectId: project.projectId,
     topic: project.title,
     format: `${project.aspectRatio} · Free Cloud plan`,
     duration: project.duration,
@@ -221,6 +227,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [localAutoBusy, setLocalAutoBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
   const [workerUrl, setWorkerUrl] = useState(DEFAULT_REMOTE_WORKER_URL);
   const [workerToken, setWorkerToken] = useState("");
   const [credentialSaved, setCredentialSaved] = useState(false);
@@ -230,8 +237,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [workerSupportsJobSummary, setWorkerSupportsJobSummary] = useState(false);
   const [workerSupportsStoryBibles, setWorkerSupportsStoryBibles] = useState(false);
   const [workerSupportsLiveEvents, setWorkerSupportsLiveEvents] = useState(false);
+  const [workerSupportsActivityCleanup, setWorkerSupportsActivityCleanup] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
+  const [toolTestResults, setToolTestResults] = useState<Record<string, LocalToolTestResult>>({});
+  const [toolTestBusy, setToolTestBusy] = useState<string | null>(null);
   const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
   const [selectedStoryBibleId, setSelectedStoryBibleId] = useState("");
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
@@ -272,6 +282,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             setWorkerSupportsJobSummary(false);
             setWorkerSupportsStoryBibles(false);
             setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
             setWorkerStatus("disconnected");
           }
           return;
@@ -379,6 +390,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               : summary.status === "queued" ? "queued" : "running";
             byId.set(id, {
               id,
+              projectId: summary.source_project_id ?? previous?.projectId,
               topic: summary.topic ?? previous?.topic ?? summary.title,
               format: (summary.aspect_ratio ?? "16:9") + " · Local production",
               duration: summary.duration_label ?? previous?.duration ?? "2–3 minutes",
@@ -486,8 +498,11 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         (major > 0 || (major === 0 && minor > 4) || (major === 0 && minor === 4 && patch >= 0));
       setWorkerSupportsStoryBibles(supportsStoryBibles);
       const supportsLiveEvents = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
-        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 2))));
+        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 7))));
       setWorkerSupportsLiveEvents(supportsLiveEvents);
+      const supportsActivityCleanup = Number.isFinite(major) && Number.isFinite(minor) && Number.isFinite(patch) &&
+        (major > 0 || (major === 0 && (minor > 4 || (minor === 4 && patch >= 9))));
+      setWorkerSupportsActivityCleanup(supportsActivityCleanup);
       const toolsResponse = await fetchLocalWorker(baseUrl + "/tools", {
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
@@ -500,6 +515,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerUrl(baseUrl);
       setWorkerToken(token);
       setWorkerTools(toolsData.tools);
+      setToolTestResults({});
       setWorkerStatus("connected");
       try {
         const storyResponse = await fetchLocalWorker(baseUrl + "/story-bibles", {
@@ -607,10 +623,58 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerSupportsJobSummary(false);
       setWorkerSupportsStoryBibles(false);
       setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
       setWorkerStatus("error");
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
         : "Could not connect to your local worker.");
+    }
+  }
+
+  async function testLocalTool(tool: string) {
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect your PC before running a tool diagnostic.");
+      return;
+    }
+    setToolTestBusy(tool);
+    setToolTestResults((current) => {
+      const next = { ...current };
+      delete next[tool];
+      return next;
+    });
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/tools/test/" + encodeURIComponent(tool),
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+          cache: "no-store",
+        },
+      );
+      const data = await response.json() as { tool?: string; success?: boolean; detail?: string; duration_ms?: number };
+      if (!response.ok) {
+        throw new Error(data.detail ?? "Tool diagnostic returned HTTP " + response.status + ".");
+      }
+      setToolTestResults((current) => ({
+        ...current,
+        [tool]: {
+          success: data.success === true,
+          detail: data.detail ?? "The worker returned no diagnostic detail.",
+          duration_ms: data.duration_ms,
+          testedAt: new Date().toLocaleTimeString(),
+        },
+      }));
+    } catch (reason) {
+      setToolTestResults((current) => ({
+        ...current,
+        [tool]: {
+          success: false,
+          detail: reason instanceof Error ? reason.message : "The tool diagnostic failed.",
+          testedAt: new Date().toLocaleTimeString(),
+        },
+      }));
+    } finally {
+      setToolTestBusy(null);
     }
   }
 
@@ -639,16 +703,57 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerToken("");
       setWorkerUrl(DEFAULT_REMOTE_WORKER_URL);
       setWorkerTools(null);
+      setToolTestResults({});
       setStoryBibles([]);
       setSelectedStoryBibleId("");
       setWorkerSupportsJobSummary(false);
       setWorkerSupportsStoryBibles(false);
+      setWorkerSupportsLiveEvents(false);
+      setWorkerSupportsActivityCleanup(false);
       setWorkerStatus("disconnected");
       setWorkerMessage("Saved PC credential removed from your FrameForge account.");
     } catch (reason) {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not remove the saved PC.");
     } finally {
       setForgetBusy(false);
+    }
+  }
+
+  async function cleanupOldProductionActivities() {
+    if (deletingJobId || !workerSupportsActivityCleanup || workerStatus !== "connected" || !workerToken.trim()) {
+      setNotice("Connect your PC worker before deleting older production activities.");
+      return;
+    }
+    if (!window.confirm("Delete older completed and failed production activities from this PC? The latest finished production and every active production will be kept. Shared cache, Story Bibles still in use and Asset Library files are preserved.")) return;
+    setDeletingJobId("cleanup");
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\/+$/, "") + "/jobs/cleanup/older",
+        { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
+      );
+      const data = await response.json().catch(() => ({})) as { detail?: string; deleted_count?: number; deleted_job_ids?: string[]; deleted_project_ids?: string[] };
+      if (!response.ok) throw new Error(data.detail ?? "Production activity cleanup failed.");
+      const deletedIds = new Set((data.deleted_job_ids ?? []).map((id) => "local:" + id));
+      const projectIds = Array.from(new Set(data.deleted_project_ids ?? []));
+      if (projectIds.length) {
+        const authResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        const authData = await authResponse.json().catch(() => ({})) as { token?: string };
+        if (!authResponse.ok || !authData.token) throw new Error("Older PC activities were deleted, but sign in again to finish removing their linked cloud project history.");
+        for (const projectId of projectIds) {
+          const cloudResponse = await fetch("/api/production?projectId=" + encodeURIComponent(projectId), {
+            method: "DELETE",
+            headers: { Authorization: "Bearer " + authData.token },
+            cache: "no-store",
+          });
+          if (!cloudResponse.ok) throw new Error("Older PC activities were deleted, but one linked cloud project could not be removed.");
+        }
+      }
+      setJobs((current) => current.filter((item) => !deletedIds.has(item.id) && (!item.projectId || !projectIds.includes(item.projectId))));
+      setNotice(`Deleted ${data.deleted_count ?? deletedIds.size} older production activities and their linked cloud history. The latest finished production and all active jobs were preserved.`);
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Production activity cleanup failed.");
+    } finally {
+      setDeletingJobId(null);
     }
   }
 
@@ -695,6 +800,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created?: number;
         updated?: number;
         checkpoints?: WorkerCheckpoint[];
+        replanned?: boolean;
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "Local Automatic Production could not start (HTTP " + response.status + ").");
@@ -768,23 +874,23 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created?: number;
         updated?: number;
         checkpoints?: WorkerCheckpoint[];
+        replanned?: boolean;
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "The local production could not be retried.");
       }
+      // Keep the same project/job identity; the worker resets its attempt in place.
       const nextId = "local:" + data.id;
-      setJobs((current) => [{
-        ...selectedJob,
-        id: nextId,
+      setJobs((current) => current.map((item) => item.id === nextId ? {
+        ...item,
         status: "running",
         stage: data.stage ?? "queued",
         progress: data.progress ?? 0,
         error: null,
         videoReady: false,
         checkpoints: data.checkpoints ?? [],
-        createdAtEpoch: data.created,
         updatedAtEpoch: data.updated,
-      }, ...current.filter((item) => item.id !== nextId)]);
+      } : item));
       setSelectedJobId(nextId);
       setLocalRenderJob({
         id: data.id,
@@ -796,7 +902,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created: data.created,
         updated: data.updated,
       });
-      setWorkerMessage("Retry queued. The saved research and storyboard will be reused when available.");
+      setWorkerMessage(data.replanned
+        ? "Retry started in the same project. Previous attempt activity and temporary files were cleared; Ollama will regenerate narration."
+        : "Retry started in the same project. Previous attempt activity was cleared and its saved plan will be reused.");
     } catch (reason) {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not retry the local production.");
     } finally {
@@ -871,6 +979,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           storyboard: selectedJob.storyboard ?? [],
           visual_plan: selectedJob.visualPlan ?? [],
           duration_label: selectedJob.duration,
+          source_project_id: selectedJob.projectId,
         }),
       });
       const data = await response.json() as {
@@ -1107,6 +1216,85 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     }
   }
 
+  const pipelineJobs = jobs.slice().sort((a, b) => (b.updatedAtEpoch ?? b.createdAtEpoch ?? 0) - (a.updatedAtEpoch ?? a.createdAtEpoch ?? 0));
+  const selectedPipelineJob = pipelineJobs.find((job) => job.id === selectedJobId) ?? null;
+  const linkedSelectedLocalJob = selectedPipelineJob?.projectId
+    ? pipelineJobs.find((job) => job.id.startsWith("local:") && job.projectId === selectedPipelineJob.projectId)
+    : undefined;
+  const selectedPipelineWorkerJobId = selectedPipelineJob?.id.startsWith("local:")
+    ? selectedPipelineJob.id.slice(6)
+    : linkedSelectedLocalJob
+      ? linkedSelectedLocalJob.id.slice(6)
+      : localRenderJob && localRenderJob.cloudJobId === selectedPipelineJob?.id
+        ? localRenderJob.id
+        : null;
+
+  async function deleteProduction(job: Job) {
+    if (deletingJobId) return;
+    const linkedLocalJob = job.id.startsWith("local:")
+      ? job
+      : jobs.find((item) => item.id.startsWith("local:") && !!job.projectId && item.projectId === job.projectId);
+    const localWorkerJobId = linkedLocalJob
+      ? linkedLocalJob.id.slice(6)
+      : localRenderJob?.cloudJobId === job.id ? localRenderJob.id : null;
+    const cloudProjectId = job.projectId ?? linkedLocalJob?.projectId;
+    const linkedRenderActive = (localRenderJob?.cloudJobId === job.id &&
+      (localRenderJob.status === "queued" || localRenderJob.status === "running")) ||
+      (linkedLocalJob?.status === "queued" || linkedLocalJob?.status === "running");
+    if (linkedRenderActive || job.status === "queued" || job.status === "running") {
+      setNotice("This production is still running. Wait for its cloud planning and PC rendering stages to finish before deleting it.");
+      return;
+    }
+    const scope = job.id.startsWith("local:")
+      ? "this PC production, its owned files/logs" + (cloudProjectId ? " and its linked cloud project records" : "")
+      : "this cloud project and its planning records" + (localWorkerJobId ? ", plus its linked PC render and owned files" : "");
+    if (!window.confirm(`Delete "${job.topic}"? This permanently deletes ${scope}. Shared cache assets and unrelated files are preserved.`)) return;
+
+    setDeletingJobId(job.id);
+    try {
+      if (localWorkerJobId) {
+        if (workerStatus !== "connected" || !workerToken.trim()) {
+          throw new Error("Connect the PC worker before deleting its production files.");
+        }
+        const localResponse = await fetchLocalWorker(
+          workerUrl.replace(/\/+$/, "") + "/jobs/" + encodeURIComponent(localWorkerJobId),
+          { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
+        );
+        const localData = await localResponse.json().catch(() => ({})) as { detail?: string; deleted_files?: number };
+        if (!localResponse.ok) throw new Error(localData.detail ?? "The PC production could not be deleted.");
+      }
+
+      if (cloudProjectId) {
+        const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        const tokenData = await tokenResponse.json().catch(() => ({})) as { token?: string; error?: string };
+        if (!tokenResponse.ok || !tokenData.token) throw new Error(tokenData.error ?? "Your session expired. Sign in again to delete this project.");
+        const projectResponse = await fetch("/api/production?projectId=" + encodeURIComponent(cloudProjectId), {
+          method: "DELETE",
+          headers: { Authorization: "Bearer " + tokenData.token },
+          cache: "no-store",
+        });
+        const projectData = await projectResponse.json().catch(() => ({})) as { error?: string };
+        if (!projectResponse.ok) throw new Error(projectData.error ?? "The cloud project could not be deleted.");
+      }
+
+      setJobs((current) => current.filter((item) =>
+        item.id !== job.id && (!cloudProjectId || item.projectId !== cloudProjectId)
+      ));
+      setSelectedJobId((current) => current === job.id || (linkedLocalJob && current === linkedLocalJob.id) ? null : current);
+      if (localRenderJob?.cloudJobId === job.id || localWorkerJobId || job.id.startsWith("local:")) {
+        setLocalRenderJob(null);
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        setVideoUrl(null);
+        setVideoJobId(null);
+      }
+      setNotice("Production deleted. Its owned job files, logs and database records were removed; shared cache and unrelated files were preserved.");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Production deletion failed.");
+    } finally {
+      setDeletingJobId(null);
+    }
+  }
+
   return (
     <main className="shell">
       <aside className="sidebar">
@@ -1146,6 +1334,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
             <div className="overview-shortcuts">
               <Link className="shortcut-card" href="/production/new"><span className="shortcut-icon">＋</span><span><b>Start a production</b><small>Turn a topic into a researched, scripted video plan.</small></span><strong>→</strong></Link>
               <Link className="shortcut-card" href="/projects"><span className="shortcut-icon">▤</span><span><b>Browse projects</b><small>{jobs.length} saved projects · {activeCount} active</small></span><strong>→</strong></Link>
+              <button className="shortcut-card" type="button" onClick={() => void cleanupOldProductionActivities()} disabled={!!deletingJobId || workerStatus !== "connected" || !workerSupportsActivityCleanup} title={workerSupportsActivityCleanup && workerStatus === "connected" ? "Delete older production activities" : "Update the PC worker to 0.4.9 or newer"}><span className="shortcut-icon">⌫</span><span><b>Delete production activities</b><small>Remove older finished pipelines and keep the latest production.</small></span><strong>×</strong></button>
               <Link className="shortcut-card" href="/settings/connections"><span className="shortcut-icon">⌁</span><span><b>PC &amp; render tools</b><small>{workerStatus === "connected" ? "Your PC is connected and ready." : "Connect the local rendering engine."}</small></span><strong>→</strong></Link>
             </div>
             <div className="overview-footer-line"><span>PRODUCTION WORKSPACE</span><span>Research · Story · 3D · Narration · Render · QA</span></div>
@@ -1261,36 +1450,64 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           </section>}
 </>}
           {activeSection === "pipeline" && <>
-            <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
-            <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
-            <section className="create-card" id="production-activity">
-              <div className="section-heading">
-                <div><div className="eyebrow">LIVE JOB HISTORY</div><h2>Production activity</h2></div>
-                <Link className="muted-link" href="/projects">All productions →</Link>
+            {!selectedPipelineJob && <div className="pipeline" id="pipeline">
+              <div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Production workspace</h2><p>Choose a production to open its dedicated live control room.</p></div>
+              <div className="pipeline-steps">
+                <div className="pipeline-step"><span>01</span><b>Research</b><small>Ollama / source review</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>02</span><b>Storyboard</b><small>Script & scene plan</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>03</span><b>3D visuals</b><small>Blender frames</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>04</span><b>Narration</b><small>Piper audio</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>05</span><b>MP4 + QA</b><small>FFmpeg / FFprobe</small></div>
               </div>
-              {jobs.length === 0 && <p className="lead">{loadingProjects ? "Loading saved productions…" : "No productions yet. Start a production to see its stages and results here."}</p>}
-              <div className="project-list">
-                {jobs.slice(0, 10).map((job) => {
-                  const label = job.videoReady ? "Video ready" : statusLabel[job.status];
-                  const statusClass = job.videoReady || job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
-                  const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
-                  return <article className="project" key={job.id}>
-                    <div className="project-thumb"><div className="thumb-ring"></div><span>{job.productionMode === "local" ? "PC" : "AI"}</span></div>
-                    <div className="project-info">
-                      <b>{job.topic}</b>
-                      <small>{job.format} · {job.duration} · {job.stage ?? "saved"}</small>
-                      <div role="progressbar" aria-label={job.topic + " progress"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} style={{ height: 5, width: "100%", maxWidth: 260, marginTop: 8, borderRadius: 99, background: "rgba(128, 150, 170, .22)", overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: progress + "%", background: job.status === "failed" ? "#d45e5e" : "#3eae8c", borderRadius: 99 }} />
-                      </div>
-                      {job.error && <small className="notice" style={{ marginTop: 8, whiteSpace: "normal" }}>{job.error}</small>}
-                    </div>
-                    <div className={"job-status " + statusClass}><i></i>{label}</div>
-                    <div className="project-date">{job.createdAt}</div>
-                    <Link className="more" href="/projects">Project history</Link>
-                  </article>;
-                })}
-              </div>
-            </section>
+            </div>}
+            {!selectedPipelineJob ? (
+              <section className="pipeline-library" id="production-activity">
+                <div className="pipeline-library-head">
+                  <div><div className="eyebrow">YOUR WORKSPACE</div><h2>Production history</h2><p>Select one production to open its dedicated control room.</p></div>
+                  <span className="pipeline-library-count">{pipelineJobs.length} PRODUCTIONS</span>
+                </div>
+                {pipelineJobs.length === 0 ? (
+                  <div className="pipeline-empty"><span className="pipeline-empty-icon">⌘</span><b>No production activity yet</b><p>Start Automatic Production to see live progress, tool output and generated assets here.</p><Link href="/production/new" className="primary">Start a production →</Link></div>
+                ) : (
+                  <div className="pipeline-library-list">
+                    {pipelineJobs.map((job) => {
+                      const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
+                      const linkedLocalJob = pipelineJobs.find((item) => item.id.startsWith("local:") && !!job.projectId && item.projectId === job.projectId);
+                      const active = job.status === "queued" || job.status === "running" || linkedLocalJob?.status === "queued" || linkedLocalJob?.status === "running";
+                      return <button type="button" className="pipeline-library-item" key={job.id} onClick={() => setSelectedJobId(job.id)}>
+                        <span className="pipeline-library-mark">{job.id.startsWith("local:") ? "PC" : "FF"}</span>
+                        <span className="pipeline-library-main"><b>{job.topic}</b><small>{job.stage ? job.stage.replace(/_/g, " ") : "Production"} · {job.createdAt}</small><span className="pipeline-library-track"><i style={{ width: progress + "%" }} /></span></span>
+                        <span className={`pipeline-library-status ${active ? "is-active" : job.status === "failed" ? "is-failed" : "is-ready"}`}><i />{active ? "IN PROGRESS" : job.videoReady ? "VIDEO READY" : statusLabel[job.status].toUpperCase()}</span>
+                        <span className="pipeline-library-open">Open <b>↗</b></span>
+                      </button>;
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="pipeline-detail-view" aria-label="Selected production control room">
+                <div className="pipeline-detail-toolbar">
+                  <button type="button" className="pipeline-back-button" onClick={() => setSelectedJobId(null)}>← All productions</button>
+                  <div className="pipeline-detail-actions">
+                    <span className={`pipeline-detail-state ${selectedPipelineJob.status === "failed" ? "is-failed" : selectedPipelineJob.status === "queued" || selectedPipelineJob.status === "running" ? "is-active" : "is-ready"}`}><i />{selectedPipelineJob.videoReady ? "VIDEO READY" : statusLabel[selectedPipelineJob.status].toUpperCase()}</span>
+                    <button type="button" className="pipeline-detail-delete" onClick={() => void deleteProduction(selectedPipelineJob)} disabled={!!deletingJobId || selectedPipelineJob.status === "queued" || selectedPipelineJob.status === "running" || (localRenderJob?.cloudJobId === selectedPipelineJob.id && (localRenderJob.status === "queued" || localRenderJob.status === "running"))}>{deletingJobId === selectedPipelineJob.id ? "Deleting…" : "Delete production"}</button>
+                  </div>
+                </div>
+                <div className="pipeline-detail-hero">
+                  <div><div className="eyebrow">PRODUCTION CONTROL ROOM · {selectedPipelineJob.id.startsWith("local:") ? "LOCAL PC" : "CLOUD PROJECT"}</div><h2>{selectedPipelineJob.script?.title ?? selectedPipelineJob.topic}</h2><p>{selectedPipelineJob.format} <span>·</span> {selectedPipelineJob.duration} <span>·</span> Created {selectedPipelineJob.createdAt}</p></div>
+                  <div className="pipeline-detail-progress"><strong>{Math.round(selectedPipelineJob.progress ?? (selectedPipelineJob.videoReady ? 100 : 0))}%</strong><span>PROGRESS</span></div>
+                </div>
+                {selectedPipelineJob.productionMode === "local" && <ProductionProgressPanel job={selectedPipelineJob} nowMs={progressClock} />}
+                {selectedPipelineWorkerJobId && workerStatus === "connected" && workerSupportsLiveEvents ? (
+                  <LiveProductionMonitor jobId={selectedPipelineWorkerJobId} workerUrl={workerUrl} workerToken={workerToken} />
+                ) : selectedPipelineJob.id.startsWith("local:") ? (
+                  <div className="pipeline-plan-state"><b>Connect to live production telemetry</b><p>Reconnect your PC worker to stream real Ollama, Blender, Piper, FFmpeg and FFprobe activity, process logs and generated frames.</p><Link className="secondary" href="/settings/connections">Open PC connection settings →</Link></div>
+                ) : (
+                  <div className="pipeline-plan-state"><b>Cloud planning record</b><p>This project has not started a PC render yet. Open its project details to start a local render and attach live telemetry.</p><Link className="secondary" href="/projects">Open project history →</Link></div>
+                )}
+                {selectedPipelineJob.error && <div className="pipeline-detail-error"><b>Production error</b><p>{selectedPipelineJob.error}</p></div>}
+              </section>
+            )}
           </>}
           {activeSection === "assets" && <LocalAssetLibrary workerUrl={workerUrl} workerToken={workerToken} connected={workerStatus === "connected"} />}
           {activeSection === "pc-tools" && <>
@@ -1322,13 +1539,34 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
               <span>{workerMessage}</span>
             </div>
-            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
-              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
-                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
-                <b>{tool}</b>
-                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
-              </div>)}
-            </div>}
+            {workerStatus === "connected" && workerTools && <section aria-label="Local tool diagnostics" style={{ marginTop: 16 }}>
+              <div className="section-heading" style={{ marginBottom: 10 }}>
+                <div><div className="eyebrow">INDEPENDENT DIAGNOSTICS</div><h3>Test each local tool</h3></div>
+              </div>
+              <p className="lead" style={{ marginBottom: 12 }}>Each test runs a real, temporary operation on your PC. Test results are independent and do not start a production or change your saved files.</p>
+              <div className="pipeline-steps">
+                {LOCAL_TOOL_NAMES.map((tool) => {
+                  const result = toolTestResults[tool];
+                  const available = workerTools[tool]?.available;
+                  return <article className="pipeline-step" key={tool} style={{ minWidth: 0, alignItems: "flex-start", gap: 8, padding: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                      <span aria-hidden="true">{result ? (result.success ? "✓" : "!") : (available ? "●" : "○")}</span>
+                      <b style={{ textTransform: "uppercase" }}>{tool}</b>
+                      <small style={{ marginLeft: "auto" }}>{result ? (result.success ? "TEST PASSED" : "TEST FAILED") : (available ? "DETECTED" : "NOT DETECTED")}</small>
+                    </div>
+                    <small style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{workerTools[tool]?.version ?? (available ? "Executable detected" : "Executable not found")}</small>
+                    <button className="secondary" type="button" onClick={() => void testLocalTool(tool)} disabled={toolTestBusy !== null || !available} style={{ minHeight: 36, padding: "7px 10px", width: "100%" }}>
+                      {toolTestBusy === tool ? "Testing…" : "Test " + tool}
+                    </button>
+                    {result && <div role="status" aria-live="polite" style={{ width: "100%", fontSize: 12, lineHeight: 1.5, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                      <b>{result.success ? "Passed" : "Failed"} · {result.testedAt}</b>
+                      {typeof result.duration_ms === "number" && <span> · {(result.duration_ms / 1000).toFixed(1)}s</span>}
+                      <div>{result.detail}</div>
+                    </div>}
+                  </article>;
+                })}
+              </div>
+            </section>}
             <p className="lead"><b>Easy worker updates:</b> download the updater above and double-click the .bat file on Windows. It fetches the latest worker from the production branch, checks for active jobs, backs up worker code, updates the runtime and verifies the required APIs. If a production is running, the updater refuses to interrupt it; rerun after it finishes. Your saved jobs, MP4s, cache, SQLite data, worker token, Piper voice model and GPU applications are preserved. Keep this page open; the PC worker may disconnect briefly and then reconnect. Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
           </section>
 </>}
@@ -1358,6 +1596,7 @@ function mapLocalWorkerJob(job: StoredWorkerJob): Job {
     : job.status === "queued" ? "queued" : "running";
   return {
     id: "local:" + job.id,
+    projectId: job.payload?.source_project_id,
     topic: job.payload?.topic ?? job.title,
     format: aspectRatio + " · Local production",
     duration: job.payload?.duration_label ?? "2–3 minutes",

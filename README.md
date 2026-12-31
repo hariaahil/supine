@@ -55,4 +55,18 @@ The cloud account database is a dedicated Neon PostgreSQL project. Its migration
 - The existing local worker and SQLite job store remain local-only and do not consume cloud wallet credits.
 
 This is the account/wallet foundation, not yet a complete paid billing or model-usage metering integration. No paid provider is enabled by this migration.
-\n\n## Free Cloud production\n\nThe dashboard now connects to an authenticated, persistent cloud planning API. It uses Groq's free-plan `openai/gpt-oss-20b` model with built-in browser search to prepare source-linked research notes, a fact-check summary, narration script, storyboard and visual plan. Configure the server-only `GROQ_API_KEY` and apply `database/migrations/0003_free_cloud_production.sql` before using it. Free-tier requests do not deduct the FrameForge wallet, and there is no paid fallback. See [docs/free-cloud-production.md](docs/free-cloud-production.md) for setup and limitations.\n
+
+
+## Free Cloud production
+
+The dashboard now connects to an authenticated, persistent cloud planning API. It uses Groq's free-plan `openai/gpt-oss-20b` model with built-in browser search to prepare source-linked research notes, a fact-check summary, narration script, storyboard and visual plan. Configure the server-only `GROQ_API_KEY` and apply `database/migrations/0003_free_cloud_production.sql` before using it. Free-tier requests do not deduct the FrameForge wallet, and there is no paid fallback. See [docs/free-cloud-production.md](docs/free-cloud-production.md) for setup and limitations.
+
+## Production dashboard and current verification
+
+Production dashboard: https://frameforge-studio.thari6262.workers.dev/
+
+Read [PROJECT.md](PROJECT.md) for the current architecture, branch/deployment mapping, TargetBud browser verification and outstanding recovery steps. Read [AGENTS.md](AGENTS.md) before making repository changes.
+
+TargetBud MCP verified that the production dashboard overview and Asset Library route load. The Asset Library currently reports that the local Windows worker must be version 0.4.5 or newer. During the same verification, `https://frameforge-worker.targetbud.com/health` returned HTTP 502, so worker health and end-to-end asset operations are not currently verified. The dashboard being live does not prove the paired local worker or its tunnel is online.
+
+The Cloudflare deployment workflow is currently manual and checks out `feature/3d-video-creator-studio`. Cloudflare's active Worker version/traffic record is not, by itself, proof of the exact Git commit deployed. Do not claim a commit-to-deployment mapping without an explicit build/deployment record.

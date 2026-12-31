@@ -91,6 +91,7 @@ Authenticated endpoints:
 - `GET /providers` — provider names, models, capability flags and availability; never returns credentials.
 - `POST /ai/chat` — OpenAI-compatible chat request; tries eligible providers in priority order and cools down a provider after failure.
 - `GET /tools` — detect Blender, FFmpeg, ffprobe, Ollama and Piper.
+- `POST /tools/test/{tool}` — run an authenticated, bounded diagnostic for one of `ollama`, `blender`, `piper`, `ffmpeg` or `ffprobe`. The tests perform actual local inference, a temporary Blender render, Piper speech synthesis, an FFmpeg MP4 encode or an FFprobe media inspection. Temporary test files are removed automatically. Ollama uses `FRAMEFORGE_OLLAMA_MODEL` (default `qwen2.5:7b`); Piper requires `FRAMEFORGE_PIPER_MODEL` to point to an installed voice model.
 - `GET /movie-engine/status` — authenticated local ComfyUI/Wan 2.2 readiness, queue depth and GPU/VRAM status. See [Wan 2.2 local engine setup](../docs/wan22-local-engine.md). The adapter does not download weights or incur paid inference charges.
 - Set `visual_engine` to `wan22` in a `/productions` or `/jobs` request to render each storyboard scene as a moving ComfyUI shot, then mux Piper narration with FFmpeg. The default remains `blender` for backward compatibility.
 - The default local production length is `Story-determined (90 seconds minimum)`. Long-form storyboard capacity is configurable with `FRAMEFORGE_MAX_SCENES` (default 500; safety ceiling 2,000). Very long movies still need chunked screenplay planning beyond this first milestone.
@@ -216,3 +217,37 @@ ledger. Those operations must be implemented behind real account
 authentication and a shared cloud database; the local worker's SQLite store
 must not be used as a multi-user cloud wallet. Paid Cloud billing and Local
 Personal mode must remain separate from the Free Cloud allowance.
+
+
+## Live production control room and pipeline deletion
+
+Worker version **0.4.8 or newer** is required for the complete live Pipeline screen.
+
+- `GET /jobs/{job_id}/events` returns durable, cursor-based SQLite production events.
+- `GET /jobs/{job_id}/artifacts` lists files created inside that production's private job folder.
+- `GET /jobs/{job_id}/artifact?path=...` streams one owned artifact after path-containment validation.
+- `GET /jobs/{job_id}/logs` returns bounded tails of the live-growing process log and Blender render log.
+- The pipeline writes actual subprocess output from Ollama stage progress, Blender, Piper, FFmpeg and FFprobe into one job-local `process.log`. The dashboard polls this single log, the artifact list and the persisted event stream, and previews the newest generated image frame.
+
+Deleting a local production uses authenticated `DELETE /jobs/{job_id}`. Only completed or failed jobs can be deleted; queued/running jobs return HTTP 409. Deletion removes that job's SQLite row, checkpoints, event history and private `jobs/{job_id}` files. A Story Bible is removed only if no remaining production references it. Cloud-linked local renders persist their source project ID in the job payload so dashboard deletion can remove both sides after a reload. Shared content-addressed cache files and unrelated Local Asset Library files are intentionally preserved because they may be reused by other productions. This endpoint never deletes the whole library or shared cache.
+
+
+### Piper narration duration calibration (0.4.8)
+
+The 2026-12-31 paper-airplane render measured 230 spoken words at 74.6 seconds (approximately 185 words/minute). The previous planner assumed 130 words/minute and accepted a script that the real Piper voice could not stretch to the requested 90-second minimum.
+
+- Default planner rate is now 185 words/minute, calibrated from the actual worker output. Override with `FRAMEFORGE_PIPER_TARGET_WPM` (100–240) when changing voice model or speech settings.
+- Planner minimum word counts include a 5% safety margin above the requested minimum duration.
+- A local narration-duration preflight rejects an underlength supplied plan before Blender/Wan rendering begins.
+- Retrying a job whose failure was caused by narration duration automatically re-runs local Ollama planning from the saved topic and story bible instead of blindly reusing the too-short script. Other failures continue to reuse the saved plan.
+- The post-Piper FFprobe measurement remains authoritative; final audio and MP4 duration checks are retained.
+- This avoids spending time rendering all scene images and clips for a narration that cannot meet the requested duration.
+
+
+## Retry identity and production activity cleanup (0.4.9)
+
+- Retrying a failed local production now reuses its existing job/project identity instead of creating a duplicate project entry.
+- The retry resets status, progress, error, checkpoints and prior attempt events, and clears only that job's previous temporary/render output folder. The saved topic, production settings and Story Bible reference are retained.
+- The Overview page includes **Delete production activities** after **Browse projects**. It removes older completed/failed local productions while preserving the most recently updated finished production and every active job.
+- Shared content-addressed cache, unrelated Local Asset Library files and Story Bibles still referenced by another job are preserved.
+- The cleanup API is authenticated and requires worker version 0.4.9 or newer.

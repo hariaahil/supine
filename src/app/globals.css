@@ -143,3 +143,138 @@
 .live-monitor-foot{margin-top:11px}
 @media(max-width:850px){.live-tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.live-monitor{padding:14px}.live-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.live-event-row{grid-template-columns:56px 45px minmax(0,1fr);gap:6px}.live-event-row time,.live-event-status{font-size:7px}}
+
+
+/* Unified production control room */
+.pipeline-control-card{margin-top:18px}
+.pipeline-job-list{display:grid;gap:8px}
+.pipeline-job-row{display:flex;align-items:stretch;gap:8px;padding:8px;border:1px solid var(--line);border-radius:9px;background:rgba(12,18,24,.48)}
+.pipeline-job-selected{border-color:#7e9b70;background:rgba(126,155,112,.08)}
+.pipeline-job-select{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:5px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.pipeline-job-kind{display:grid;place-items:center;flex:0 0 42px;height:38px;border:1px solid var(--line);border-radius:7px;color:var(--muted);font:9px 'DM Mono';letter-spacing:.5px}
+.pipeline-job-copy{display:grid;gap:4px;flex:1;min-width:0}
+.pipeline-job-copy>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.pipeline-job-copy>small{color:var(--muted);font-size:9px}
+.pipeline-job-progress{display:block;height:4px;max-width:420px;border-radius:99px;background:#25303a;overflow:hidden}
+.pipeline-job-progress i{display:block;height:100%;background:var(--lime);border-radius:inherit}
+.pipeline-job-status{align-self:center;white-space:nowrap;font:8px 'DM Mono';letter-spacing:.5px;color:#aab6c0}
+.pipeline-job-status-running,.pipeline-job-status-queued{color:var(--lime)}
+.pipeline-job-status-failed{color:#ff9389}
+.pipeline-delete-button{align-self:center;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:76px;padding:8px 10px;border:1px solid #633c3b;border-radius:6px;background:transparent;color:#ff9c92;font-size:10px;cursor:pointer}
+.pipeline-delete-button:disabled{opacity:.45;cursor:not-allowed}
+.pipeline-plan-state{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:8px;background:rgba(12,18,24,.45)}
+.pipeline-plan-state b{font-size:12px}
+.pipeline-plan-state p{margin:6px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
+.button-spinner{width:12px;height:12px;border:2px solid #ff9c9240;border-top-color:#ff9c92;border-radius:50%;animation:frameforge-spin .8s linear infinite}
+.live-work-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-top:16px}
+.live-preview-panel,.live-files-panel{min-width:0;padding:12px;border:1px solid #26323d;border-radius:7px;background:#0b1117}
+.live-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.live-panel-heading b{font-size:10px}
+.live-panel-heading span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#82919d;font:8px 'DM Mono'}
+.live-preview-panel img{display:block;width:100%;max-height:340px;object-fit:contain;border-radius:5px;background:#05080d}
+.live-preview-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;min-height:180px;padding:20px;color:#82919d;text-align:center;font-size:10px;line-height:1.6}
+.live-spinner{width:34px;height:34px;color:var(--lime);animation:frameforge-spin .9s linear infinite}
+@keyframes frameforge-spin{to{transform:rotate(360deg)}}
+.live-artifact-list{max-height:340px;overflow:auto}
+.live-artifact-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto 24px;align-items:center;gap:7px;padding:8px 0;border-bottom:1px solid #1d2831}
+.live-artifact-row:last-child{border-bottom:0}
+.live-artifact-type{color:#8ea4b1;font:8px 'DM Mono'}
+.live-artifact-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d5dee5;font-size:9px}
+.live-artifact-row small{color:#758491;font:8px 'DM Mono'}
+.live-artifact-row button{width:24px;height:24px;border:1px solid #34414b;border-radius:4px;background:#17212a;color:#dce7ee;cursor:pointer}
+.live-artifact-row button:disabled{opacity:.5}
+.live-log-list{display:grid;gap:7px;max-height:420px;overflow:auto}
+.live-log-file{border:1px solid #26323d;border-radius:6px;background:#0b1117;overflow:hidden}
+.live-log-file summary{display:flex;justify-content:space-between;gap:10px;padding:9px 11px;cursor:pointer;color:#cbd5dc;font-size:9px}
+.live-log-file summary span{color:#788894;font:8px 'DM Mono'}
+.live-log-file pre{max-height:280px;overflow:auto;margin:0;padding:10px;border-top:1px solid #26323d;color:#aab7c1;font:9px/1.55 'DM Mono';white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.live-work-grid{grid-template-columns:1fr}.pipeline-job-row{gap:4px}.pipeline-job-select{gap:7px}.pipeline-job-kind{flex-basis:34px}.pipeline-job-status{font-size:7px}.pipeline-delete-button{min-width:58px;padding:7px 6px;font-size:9px}}
+
+button.shortcut-card{font:inherit;text-align:left;width:100%;cursor:pointer}button.shortcut-card:disabled{opacity:.55;cursor:not-allowed;transform:none}
+
+
+/* Focused production library and single-production control room */
+.pipeline-library{margin-top:20px;min-width:0}
+.pipeline-library-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:14px}
+.pipeline-library-head h2{margin:6px 0 4px;font:600 23px 'Space Grotesk';letter-spacing:-.6px}
+.pipeline-library-head p{margin:0;color:var(--muted);font-size:11px}
+.pipeline-library-count{padding:7px 10px;border:1px solid var(--line);border-radius:6px;color:#9cabaa;font:9px 'DM Mono';letter-spacing:.8px;white-space:nowrap}
+.pipeline-library-list{display:grid;gap:8px}
+.pipeline-library-item{display:flex;align-items:center;gap:14px;width:100%;min-width:0;padding:15px 16px;text-align:left;color:var(--text);background:linear-gradient(115deg,#151e25,#111820);border:1px solid #2a3740;border-radius:10px;cursor:pointer;transition:transform .16s ease,border-color .16s ease,background .16s ease}
+.pipeline-library-item:hover{transform:translateY(-1px);border-color:#718b60;background:linear-gradient(115deg,#1a2825,#111a20)}
+.pipeline-library-mark{display:grid;place-items:center;flex:0 0 42px;height:42px;border:1px solid #394a4b;border-radius:9px;background:#1b2928;color:var(--lime);font:10px 'DM Mono';letter-spacing:.6px}
+.pipeline-library-main{display:grid;gap:5px;flex:1;min-width:0}
+.pipeline-library-main>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12px 'Space Grotesk'}
+.pipeline-library-main>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8998a3;font-size:9px;text-transform:capitalize}
+.pipeline-library-track{display:block;max-width:460px;height:3px;overflow:hidden;border-radius:99px;background:#29343c;margin-top:3px}
+.pipeline-library-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#6c9e61,#c7f36b)}
+.pipeline-library-status,.pipeline-detail-state{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;color:#a8b5bf;font:8px 'DM Mono';letter-spacing:.6px}
+.pipeline-library-status i,.pipeline-detail-state i{width:7px;height:7px;border-radius:50%;background:#7c8a94}
+.pipeline-library-status.is-active,.pipeline-detail-state.is-active{color:var(--lime)}
+.pipeline-library-status.is-active i,.pipeline-detail-state.is-active i{background:var(--lime);box-shadow:0 0 10px #c7f36b80;animation:frameforgeActivityPulse 1.6s infinite}
+.pipeline-library-status.is-failed,.pipeline-detail-state.is-failed{color:#ff9c92}
+.pipeline-library-status.is-failed i,.pipeline-detail-state.is-failed i{background:#ff8f83}
+.pipeline-library-status.is-ready,.pipeline-detail-state.is-ready{color:#9cc8b1}
+.pipeline-library-status.is-ready i,.pipeline-detail-state.is-ready i{background:#83c6a5}
+.pipeline-library-open{display:flex;align-items:center;gap:8px;color:#93a1ab;font-size:10px}
+.pipeline-library-open b{color:var(--lime);font-size:15px}
+.pipeline-empty{display:grid;justify-items:center;gap:9px;padding:50px 20px;border:1px dashed #35434b;border-radius:12px;background:#111920;text-align:center}
+.pipeline-empty-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:#202d29;color:var(--lime);font-size:22px}
+.pipeline-empty>b{font:600 14px 'Space Grotesk'}
+.pipeline-empty>p{max-width:360px;margin:0 0 8px;color:var(--muted);font-size:11px;line-height:1.6}
+.pipeline-detail-view{min-width:0}
+.pipeline-detail-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 18px}
+.pipeline-back-button{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid #33414a;border-radius:7px;background:#141e25;color:#dce5e9;font-size:10px;cursor:pointer}
+.pipeline-back-button:hover{border-color:#718b60;color:var(--lime)}
+.pipeline-detail-actions{display:flex;align-items:center;gap:12px}
+.pipeline-detail-delete{padding:8px 11px;border:1px solid #633c3b;border-radius:7px;background:transparent;color:#ff9c92;font-size:9px;cursor:pointer}
+.pipeline-detail-delete:disabled{opacity:.4;cursor:not-allowed}
+.pipeline-detail-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:22px 24px;background:radial-gradient(circle at 90% 20%,#263a2d 0,transparent 34%),linear-gradient(130deg,#18242a,#10171e);border:1px solid #34433e;border-radius:12px}
+.pipeline-detail-hero h2{max-width:800px;margin:7px 0 8px;font:600 clamp(20px,3vw,29px)/1.15 'Space Grotesk';letter-spacing:-.7px}
+.pipeline-detail-hero p{margin:0;color:#95a3ad;font-size:10px}
+.pipeline-detail-hero p span{padding:0 5px;color:#52636b}
+.pipeline-detail-progress{display:grid;justify-items:end;gap:3px;flex:0 0 auto}
+.pipeline-detail-progress strong{font:600 31px 'Space Grotesk';color:var(--lime);font-variant-numeric:tabular-nums}
+.pipeline-detail-progress span{font:8px 'DM Mono';letter-spacing:1px;color:#85948e}
+.pipeline-detail-error{margin-top:14px;padding:13px 15px;border:1px solid #69413c;border-radius:8px;background:#241715;color:#f2b5ab}
+.pipeline-detail-error b{font:9px 'DM Mono';letter-spacing:1px;text-transform:uppercase}
+.pipeline-detail-error p{margin:6px 0 0;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:650px){.pipeline-library-head{align-items:flex-start;flex-direction:column}.pipeline-library-head h2{font-size:20px}.pipeline-library-item{gap:9px;padding:12px 10px;flex-wrap:wrap}.pipeline-library-mark{flex-basis:34px;height:34px}.pipeline-library-main{flex-basis:calc(100% - 55px)}.pipeline-library-status{margin-left:43px}.pipeline-library-open{margin-left:auto}.pipeline-detail-toolbar{align-items:flex-start}.pipeline-detail-actions{align-items:flex-end;flex-direction:column;gap:7px}.pipeline-detail-hero{padding:17px;align-items:flex-start}.pipeline-detail-progress strong{font-size:24px}.pipeline-detail-hero h2{font-size:20px}}
+
+/* Compact monitor tabs keep logs, events and assets in separate workspaces */
+.live-monitor-tabs{display:flex;align-items:center;gap:5px;margin:18px 0 0;padding:5px;border:1px solid #293740;border-radius:9px;background:#0c1319;overflow-x:auto}
+.live-monitor-tabs button{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;padding:9px 13px;border:1px solid transparent;border-radius:6px;background:transparent;color:#8998a2;font:10px 'DM Sans';cursor:pointer}
+.live-monitor-tabs button>span{font-size:13px}
+.live-monitor-tabs button small{display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;background:#1d2930;color:#9cabb5;font:8px 'DM Mono'}
+.live-monitor-tabs button.active{border-color:#435641;background:#1b2924;color:var(--lime)}
+.live-monitor-tabs button.active small{background:#2b3d2d;color:#d5f2b1}
+.live-monitor-view{min-width:0;margin-top:13px}
+.live-view-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px;padding:15px 16px;border:1px solid #293740;border-radius:9px;background:linear-gradient(120deg,#121d23,#0c1319)}
+.live-view-heading h4{margin:5px 0 4px;font:600 15px 'Space Grotesk';color:#e3e9eb}
+.live-view-heading p{margin:0;color:#8998a2;font-size:10px;line-height:1.55}
+.live-auto-pill{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 8px;border:1px solid #344737;border-radius:5px;color:#a9c68d;font:8px 'DM Mono'}
+.live-auto-pill i{width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 8px #c7f36b80}
+.live-log-list{display:grid;gap:8px;max-height:560px;overflow:auto;padding:1px}
+.live-log-file{border-color:#2a3942;background:#091017}
+.live-log-file summary{align-items:center;min-height:36px}
+.live-log-title{display:inline-flex;align-items:center;gap:9px;min-width:0}
+.live-log-title b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-log-title i{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#70818a}
+.live-log-ollama{border-color:#607b4b;box-shadow:inset 3px 0 #a8ce7a}
+.live-log-ollama .live-log-title i{background:var(--lime);box-shadow:0 0 8px #c7f36b80}
+.live-log-ollama summary{color:#d9edc8}
+.live-log-file pre{max-height:420px;min-height:100px;padding:13px;background:repeating-linear-gradient(0deg,#091017,#091017 22px,#0c151d 23px);color:#b7c5ce;font:10px/1.65 'DM Mono';tab-size:2}
+.live-empty-state{display:grid;justify-items:center;gap:7px;padding:45px 18px;border:1px dashed #34434c;border-radius:9px;background:#0c141b;text-align:center}
+.live-empty-state>b{color:#d8e1e6;font:600 12px 'Space Grotesk'}
+.live-empty-state>p{max-width:420px;margin:0;color:#82919d;font-size:10px;line-height:1.6}
+.live-empty-spinner{width:23px;height:23px;border:2px solid #34463a;border-top-color:var(--lime);border-radius:50%;animation:frameforge-spin .8s linear infinite}
+.live-event-panel{min-width:0;padding:12px;border:1px solid #26323d;border-radius:7px;background:#0b1117}
+.live-asset-grid{display:grid;gap:7px}
+.live-asset-card{display:flex;align-items:center;gap:11px;min-width:0;padding:11px 12px;border:1px solid #273640;border-radius:7px;background:#0c141b}
+.live-asset-icon{display:grid;place-items:center;flex:0 0 36px;height:32px;border-radius:5px;background:#1b2929;color:#a8c58a;font:8px 'DM Mono'}
+.live-asset-copy{display:grid;gap:4px;flex:1;min-width:0}
+.live-asset-copy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dce4e8;font-size:10px}
+.live-asset-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7d8d98;font:8px 'DM Mono'}
+.live-asset-card button{flex:0 0 30px;height:29px;border:1px solid #3a4a53;border-radius:5px;background:#17232b;color:#dce8ee;cursor:pointer}
+.live-asset-card button:disabled{opacity:.45}
+@media(max-width:650px){.live-monitor-tabs button{padding:8px 10px;font-size:9px}.live-view-heading{flex-direction:column}.live-work-grid{grid-template-columns:1fr}.live-log-file pre{font-size:9px}}
