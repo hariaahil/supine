@@ -219,12 +219,14 @@ class LocalPlannerTests(unittest.TestCase):
         ddgs_class.return_value.text.return_value = [
             {"title": "NASA Lift", "href": "https://nasa.gov/lift", "body": "Wing airflow changes pressure."},
         ]
+        # Keep the fixture under the storyboard's 2,000-character scene limit
+        # while exceeding the measured 185 WPM upper word-count bound.
         long_narration = " ".join([
-            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 20)
+            "Air enters; fuel burns; exhaust drives the turbine."
+        ] * 33)
         revised_narration = " ".join([
-            "The engine draws air inward, compresses it, and releases energy through carefully controlled exhaust flow."
-        ] * 13)
+            "Air enters; fuel burns; exhaust drives the turbine."
+        ] * 22)
         document = self._short_plan_document()
         document["narration"] = long_narration
         document["storyboard"][0]["narration"] = long_narration
