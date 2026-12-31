@@ -137,3 +137,15 @@ The failed job's generated scene files were preserved. This source fix is commit
 
 
 Live verification on 2026-12-31: the connected PC worker health endpoint returned **0.4.7**, while the branch now contains **0.4.8**. The fix is therefore not active on the PC yet. No active production was restarted or modified. Automated tests and a real retry using the updated worker remain pending.
+
+
+## Retry identity and production activity cleanup — 2026-12-31 (branch implementation)
+
+- Failed local production retries now reset and reuse the same worker job ID, so retry attempts do not create another project/history entry.
+- A retry clears only the failed attempt's status/progress/error, checkpoints, activity events and job-owned output folder. It preserves the topic, production settings and Story Bible reference, then starts the pipeline again under the same identity.
+- Added authenticated `DELETE /jobs/cleanup/older`, which removes older completed/failed productions and keeps the most recently updated finished production. Active jobs are always protected.
+- Added **Delete production activities** immediately after **Browse projects** on the Overview page. It is enabled only when the connected PC worker is version 0.4.9 or newer.
+- Worker version bumped to 0.4.9. Shared asset cache and unrelated Asset Library files are not touched; Story Bibles are removed only when no remaining production references them.
+- Added unit tests for same-ID retry/reset and cleanup preserving the latest and active productions.
+
+**Verification:** source changes are committed to the feature branch. Automated Python tests, TypeScript checks, UI browser testing, Windows worker update and live cleanup API verification have not yet been run. The deployed dashboard and connected PC worker have not been updated by these commits.
