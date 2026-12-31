@@ -239,5 +239,6 @@ The 2026-12-31 paper-airplane render measured 230 spoken words at 74.6 seconds (
 - Default planner rate is now 185 words/minute, calibrated from the actual worker output. Override with `FRAMEFORGE_PIPER_TARGET_WPM` (100–240) when changing voice model or speech settings.
 - Planner minimum word counts include a 5% safety margin above the requested minimum duration.
 - A local narration-duration preflight rejects an underlength supplied plan before Blender/Wan rendering begins.
+- Retrying a job whose failure was caused by narration duration automatically re-runs local Ollama planning from the saved topic and story bible instead of blindly reusing the too-short script. Other failures continue to reuse the saved plan.
 - The post-Piper FFprobe measurement remains authoritative; final audio and MP4 duration checks are retained.
 - This avoids spending time rendering all scene images and clips for a narration that cannot meet the requested duration.
