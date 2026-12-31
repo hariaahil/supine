@@ -478,10 +478,15 @@ Director requirements:
 """
 
     if progress_callback:
+        planning_context = (
+            "saved story-bible continuity details"
+            if production_mode == "narrative" and previous_story_bible
+            else "the topic-specific production brief"
+        )
         progress_callback(
             "ollama_planning",
             "running",
-            f"Sending {len(sources)} source excerpts and the character-continuity brief to local Ollama for narration and scene planning.",
+            f"Sending {len(sources)} source excerpts and {planning_context} to local Ollama for narration and scene planning.",
         )
     raw = _ollama_chat([
         {
@@ -495,7 +500,16 @@ Director requirements:
         {"role": "user", "content": prompt},
     ], progress_callback=progress_callback)
     if progress_callback:
-        progress_callback("ollama_planning", "complete", "Local Ollama returned a draft. FrameForge is validating the script, scene order, source references and character continuity.")
+        validation_focus = (
+            "script, scene order, source references, and character continuity"
+            if production_mode == "narrative"
+            else "script, scene order, source references, and educational claims"
+        )
+        progress_callback(
+            "ollama_planning",
+            "complete",
+            f"Local Ollama returned a draft. FrameForge is validating the {validation_focus}.",
+        )
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as exc:
