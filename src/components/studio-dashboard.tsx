@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import LiveProductionMonitor from "@/components/live-production-monitor";
+import LiveProductionMonitor from "@/components/live-production-monitor";\nimport LocalAssetLibrary from "@/components/local-asset-library";
 import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
-type StudioSection = "overview" | "create" | "projects" | "pipeline" | "pc-tools";
+type StudioSection = "overview" | "create" | "projects" | "pipeline" | "assets" | "pc-tools";
 const STUDIO_SECTION_TITLES: Record<StudioSection, string> = {
   overview: "Overview", create: "New production", projects: "Projects",
-  pipeline: "Production pipeline", "pc-tools": "PC & tools",
+  pipeline: "Production pipeline", assets: "Asset library", "pc-tools": "PC & tools",
 };
 type Scene = {
   scene: number;
