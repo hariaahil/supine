@@ -194,7 +194,7 @@ class JobStore:
         """Keep the newest finished/failed production and remove older finished activity."""
         with self.connect() as connection:
             rows = connection.execute(
-                "SELECT id FROM jobs WHERE status IN ('completed','failed') ORDER BY created DESC,id DESC"
+                "SELECT id FROM jobs WHERE status IN ('completed','failed') ORDER BY updated DESC,id DESC"
             ).fetchall()
         job_ids = [str(row["id"]) for row in rows]
         removed = []
