@@ -221,7 +221,7 @@ Personal mode must remain separate from the Free Cloud allowance.
 
 ## Live production control room and pipeline deletion
 
-Worker version **0.4.7 or newer** is required for the complete live Pipeline screen.
+Worker version **0.4.8 or newer** is required for the complete live Pipeline screen.
 
 - `GET /jobs/{job_id}/events` returns durable, cursor-based SQLite production events.
 - `GET /jobs/{job_id}/artifacts` lists files created inside that production's private job folder.
@@ -230,3 +230,14 @@ Worker version **0.4.7 or newer** is required for the complete live Pipeline scr
 - The pipeline writes actual subprocess output from Ollama stage progress, Blender, Piper, FFmpeg and FFprobe into one job-local `process.log`. The dashboard polls this single log, the artifact list and the persisted event stream, and previews the newest generated image frame.
 
 Deleting a local production uses authenticated `DELETE /jobs/{job_id}`. Only completed or failed jobs can be deleted; queued/running jobs return HTTP 409. Deletion removes that job's SQLite row, checkpoints, event history and private `jobs/{job_id}` files. A Story Bible is removed only if no remaining production references it. Cloud-linked local renders persist their source project ID in the job payload so dashboard deletion can remove both sides after a reload. Shared content-addressed cache files and unrelated Local Asset Library files are intentionally preserved because they may be reused by other productions. This endpoint never deletes the whole library or shared cache.
+
+
+### Piper narration duration calibration (0.4.8)
+
+The 2026-12-31 paper-airplane render measured 230 spoken words at 74.6 seconds (approximately 185 words/minute). The previous planner assumed 130 words/minute and accepted a script that the real Piper voice could not stretch to the requested 90-second minimum.
+
+- Default planner rate is now 185 words/minute, calibrated from the actual worker output. Override with `FRAMEFORGE_PIPER_TARGET_WPM` (100–240) when changing voice model or speech settings.
+- Planner minimum word counts include a 5% safety margin above the requested minimum duration.
+- A local narration-duration preflight rejects an underlength supplied plan before Blender/Wan rendering begins.
+- The post-Piper FFprobe measurement remains authoritative; final audio and MP4 duration checks are retained.
+- This avoids spending time rendering all scene images and clips for a narration that cannot meet the requested duration.
