@@ -103,7 +103,22 @@ class LocalPlannerTests(unittest.TestCase):
             }],
         }
         ollama_chat.return_value = json.dumps(document)
-        plan = generate_production_plan("aircraft wing lift", "16:9", "60–90 seconds")
+        progress = []
+        plan = generate_production_plan(
+            "aircraft wing lift",
+            "16:9",
+            "60–90 seconds",
+            progress_callback=lambda stage, status, detail: progress.append((stage, status, detail)),
+        )
+        research_start = next(
+            detail for stage, status, detail in progress
+            if stage == "research_sources" and status == "running"
+        )
+        self.assertEqual(
+            research_start,
+            "Searching public source references for the requested topic and production brief.",
+        )
+        self.assertNotIn("Ramayana", research_start)
         self.assertEqual(plan["planner"]["name"], "Ollama")
         self.assertEqual(plan["storyboard"][0]["category"], "aircraft")
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
