@@ -452,3 +452,63 @@ export async function POST(request: Request) {
     client?.release();
   }
 }
+
+export async function DELETE(request: Request) {
+  let userId: string;
+  try {
+    userId = await requireNeonUser(request);
+  } catch {
+    return jsonError("Sign in to delete a production.", 401);
+  }
+
+  const projectId = new URL(request.url).searchParams.get("projectId")?.trim() ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) {
+    return jsonError("A valid project identifier is required.", 400);
+  }
+
+  try {
+    const result = await getFrameForgePool().query(
+      `WITH owned_project AS MATERIALIZED (
+         SELECT id FROM frameforge.cloud_projects
+         WHERE id = $1::uuid AND user_id = $2::uuid
+       ),
+       active_jobs AS MATERIALIZED (
+         SELECT id FROM frameforge.cloud_production_jobs
+         WHERE project_id = (SELECT id FROM owned_project)
+           AND user_id = $2::uuid AND status IN ('queued', 'running')
+       ),
+       deleted_jobs AS (
+         DELETE FROM frameforge.cloud_production_jobs
+         WHERE project_id = (SELECT id FROM owned_project)
+           AND user_id = $2::uuid
+           AND NOT EXISTS (SELECT 1 FROM active_jobs)
+         RETURNING id
+       ),
+       deleted_project AS (
+         DELETE FROM frameforge.cloud_projects
+         WHERE id = (SELECT id FROM owned_project)
+           AND user_id = $2::uuid
+           AND NOT EXISTS (SELECT 1 FROM active_jobs)
+           AND (SELECT count(*) FROM deleted_jobs) >= 0
+         RETURNING id
+       )
+       SELECT (SELECT count(*)::int FROM deleted_jobs) AS "deletedJobs",
+              (SELECT count(*)::int FROM deleted_project) AS "deletedProjects",
+              EXISTS (SELECT 1 FROM active_jobs) AS "hasActiveJob"`,
+      [projectId, userId],
+    );
+
+    const row = result.rows[0] as { deletedJobs: number; deletedProjects: number; hasActiveJob: boolean } | undefined;
+    if (row?.hasActiveJob) return jsonError("This production is still running. Wait for it to finish before deleting it.", 409);
+    if (!row?.deletedProjects) return jsonError("Production not found.", 404);
+    return NextResponse.json({
+      ok: true,
+      projectId,
+      deletedJobs: row.deletedJobs,
+      deletedProjects: row.deletedProjects,
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("FrameForge production deletion failed:", error instanceof Error ? error.message : "Unknown error");
+    return jsonError("The production could not be deleted. No files on your PC were changed.", 503);
+  }
+}
