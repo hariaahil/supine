@@ -1,0 +1,89 @@
+# FrameForge Studio — Project State and Handoff
+
+Last verified: 2026-12-31 (UTC)
+Repository: https://github.com/hariaahil/supine
+Working branch: `feature/3d-video-creator-studio`
+Production dashboard: https://frameforge-studio.thari6262.workers.dev/
+Cloudflare Worker script: `frameforge-studio`
+
+## Product goal
+
+FrameForge is an autonomous video production studio. The intended pipeline is:
+
+IDEA → RESEARCH → FACT-CHECK → SCRIPT → STORYBOARD → VISUAL PLAN → ASSETS → 3D / VIDEO → NARRATION → EDITING → QA → MP4.
+
+The Production Director coordinates persistent production state and specialist capabilities. A dashboard button or animation is not evidence that a production stage is implemented. Report each capability as implemented, tested, integrated and deployed separately.
+
+## Current architecture
+
+- Web dashboard: Next.js / React / TypeScript, deployed as a Cloudflare Worker.
+- Local production worker: Python FastAPI on the user's Windows PC, authenticated and bound to loopback; remote access is through the user's Cloudflare Tunnel.
+- Local rendering: Blender, Piper, FFmpeg and FFprobe.
+- Local planning: Ollama; DDGS public-web discovery is used for source discovery. Hosted research/planning is an optional separate path.
+- Job state/checkpoints: local SQLite.
+- Asset cache: content-addressed files with SQLite metadata and SHA-256 integrity checks.
+- Local asset library: managed by the dashboard but stored on the paired Windows PC only. It is not Cloudflare R2, S3 or browser localStorage.
+- Optional video engine: ComfyUI/Wan 2.2 adapter. Model weights, custom nodes, hardware performance and a complete Wan render must be verified on the user's PC before claiming it is operational.
+- Cloud account/wallet foundation: Neon. It is not proof that paid generation or full usage metering is enabled.
+
+## Local asset library
+
+Default location: `%USERPROFILE%\.frameforge\library`.
+
+Managed folders:
+- `projects/`
+- `assets/models/`
+- `assets/images/`
+- `assets/videos/`
+- `assets/audio/`
+- `renders/`
+- `cache/`
+- `backups/`
+
+The dashboard can browse, create folders, import, rename, download and delete local files. Upload limit is 512 MiB per file. The local worker must be version 0.4.5 or newer for these routes. Changing the library root does not migrate existing files. See [docs/local-asset-library.md](docs/local-asset-library.md).
+
+## Production deployment and branch mapping
+
+- Canonical dashboard: https://frameforge-studio.thari6262.workers.dev/
+- The Cloudflare script is `frameforge-studio`.
+- On 2026-12-31, Cloudflare showed active version **111** (`568eba8c-eb6f-44ae-8963-e2a29c8925ce`) at **100% traffic**, deployment `e2166846-cb87-41ac-88d6-ebe922f922bd`.
+- Cloudflare reported the deployment source as `cf_cli`. That metadata does not prove which Git commit was deployed.
+- The current `.github/workflows/cloudflare-deploy.yml` is manually dispatched and checks out `feature/3d-video-creator-studio`. It is not an automatic deployment on every merge to `master`.
+- Do not state that a Git commit is deployed unless the workflow/deployment metadata or a reproducible build/deploy record ties that commit to the live Worker.
+- Do not trigger production deployment without explicit authorization.
+
+## Live browser verification — 2026-12-31 via TargetBud MCP
+
+Tested against the canonical dashboard:
+
+1. `/` — loaded successfully; title was “FrameForge Studio — 3D Video Creator”; dashboard overview rendered; showed 3 saved projects and 0 active productions. No console errors were reported on the initial overview load.
+2. `/assets` — loaded successfully; Asset library UI rendered and clearly stated assets remain on the PC, not cloud storage. The page displayed: “Update the PC worker to version 0.4.5 or newer … to enable the Asset library.” The UI route is deployed, but asset operations were not verified because the worker endpoint was unavailable.
+3. `/settings/connections` — loaded; showed a saved/connecting local worker connection and the updater link.
+4. `https://frameforge-worker.targetbud.com/health` — returned HTTP **502 Bad Gateway** at test time. This blocks verification of worker health and asset API integration. It may mean the local worker or Cloudflare Tunnel is offline; diagnose on the user's PC before concluding which.
+5. No file was uploaded, renamed or deleted during browser testing. No production job was submitted.
+
+### Current operational status
+
+- Dashboard UI: live and browser-verified.
+- Asset Library UI: live and browser-verified.
+- Local worker tunnel health: failed (502 at last test).
+- Asset API end-to-end: not verified; dashboard says worker 0.4.5+ is required.
+- Local render pipeline on the user's PC: not verified in this test.
+- Cloudflare deployment commit mapping: not verified.
+
+## Next recovery steps
+
+1. On the Windows PC, check that FrameForge Worker is running and that the Cloudflare Tunnel process is online.
+2. Open the PC & tools page and use **Download worker updater**; run the downloaded updater on Windows. It is designed to preserve jobs, renders, cache, SQLite data, credentials and Piper assets.
+3. Confirm the worker reports version 0.4.5 or newer and `/health` returns HTTP 200 through the configured tunnel.
+4. Reload the dashboard, verify the worker connection, then test Asset Library listing and a harmless test-file upload/download/delete cycle.
+5. Only after those checks, mark the local worker and asset integration as verified.
+
+## Test discipline
+
+- Run web lint/build/security tests and worker unit/API tests after relevant changes.
+- Use TargetBud MCP against the deployed dashboard for browser smoke tests; inspect page snapshots, console errors and relevant network requests.
+- Test worker endpoints independently through the configured tunnel.
+- Never create/delete user data as part of a smoke test without explicit approval.
+- Preserve local files, credentials, jobs and existing project state.
+- Report exact commands and results. If a test could not run, say why.
