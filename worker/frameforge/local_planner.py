@@ -217,6 +217,24 @@ def _word_count(value: str) -> int:
     return len(re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?", value))
 
 
+def validate_narration_duration(narration: str, duration_label: str) -> float | None:
+    """Reject underlength scripts before expensive scene rendering, using measured Piper pace."""
+    duration = DURATION_SECONDS.get(duration_label)
+    if duration is None:
+        return None
+    _, minimum_seconds, _ = duration
+    words = _word_count(narration)
+    estimated_seconds = round(words / TARGET_SPEAKING_RATE_WPM * 60, 1)
+    required_seconds = minimum_seconds * 1.05
+    if estimated_seconds < required_seconds:
+        raise RuntimeError(
+            f"The planned narration is approximately {estimated_seconds:.1f}s at the measured "
+            f"Piper rate ({TARGET_SPEAKING_RATE_WPM} words/minute), below the {minimum_seconds}s "
+            f"minimum for {duration_label}. Revise the script before Blender rendering."
+        )
+    return estimated_seconds
+
+
 def _revise_scene_narration(
     storyboard: list[dict[str, Any]],
     title: str,
