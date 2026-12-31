@@ -355,7 +355,7 @@ Task:
 - Do not add stage directions, headings, bullets, scene labels or words that should not be spoken.
 - Preserve the existing scene count and scene order. Do not change visual descriptions or the visual plan.
 - Each narration string must be non-empty and no longer than 2,000 characters.
-- Return valid JSON only, with exactly this shape: {{"scene_narration":["first scene narration","second scene narration"]}}.
+- Return valid JSON only, with exactly this shape: {{"scene_narration":{json.dumps([f"scene {index + 1} narration" for index in range(len(storyboard))], ensure_ascii=False)}}}.
 """
     if production_mode == "narrative":
         prompt = f"""Revise narration for this continuous narrative film sequence.
@@ -431,7 +431,7 @@ Research evidence:
 {source_text}
 
 Required JSON shape:
-{{"scene_narration":["scene 1 narration"{', "scene 2 narration"' if len(storyboard) > 1 else ''}]}}
+{{"scene_narration":{json.dumps([f"scene {index + 1} narration" for index in range(len(storyboard))], ensure_ascii=False)}}}
 """
         raw = _ollama_chat([
             {"role": "system", "content": system_message},
