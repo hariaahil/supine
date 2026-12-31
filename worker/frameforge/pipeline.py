@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .job_store import JobStore
-from .local_planner import generate_production_plan
+from .local_planner import generate_production_plan, validate_narration_duration
 from .movie_engine import ComfyUIClient, ComfyUIError, build_cinematic_shot_prompt, stable_shot_seed
 from .storyboard_renderer import BLENDER_SCRIPT, blender_payload, normalize_storyboard, resolution_for_aspect_ratio
 from .tooling import find_tool
@@ -339,6 +339,18 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
 
         current_stage = "preflight"
         scenes = normalize_storyboard(payload)
+        duration_label = payload.get("duration_label")
+        planned_narration = " ".join(scene.get("narration", "") for scene in scenes)
+        estimated_spoken_seconds = validate_narration_duration(
+            planned_narration, str(duration_label or "")
+        )
+        if estimated_spoken_seconds is not None:
+            store.checkpoint(
+                jid,
+                "narration_preflight",
+                "complete",
+                f"Planned narration is approximately {estimated_spoken_seconds:.1f}s at the measured Piper speaking rate.",
+            )
         aspect_ratio = str(payload.get("aspect_ratio", "16:9"))
         width, height = resolution_for_aspect_ratio(aspect_ratio)
         store.checkpoint(jid, "preflight", "complete", json.dumps({
