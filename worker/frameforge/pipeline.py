@@ -92,7 +92,9 @@ def _run_blender_with_progress(
     started = time.monotonic()
     completed_scenes = 0
     active_scene = 0
-    with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
+    with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
+        log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] START Blender storyboard render\\n")
+        log_file.flush()
         process = subprocess.Popen(command, stdout=log_file, stderr=subprocess.STDOUT, text=True)
         try:
             while process.poll() is None:
@@ -139,6 +141,8 @@ def _run_blender_with_progress(
                 log_file.flush()
                 log_contents = log_path.read_text(encoding="utf-8", errors="replace")
                 raise RuntimeError("Blender storyboard rendering failed: " + log_contents[-3000:])
+            log_file.write(f"\\n[{time.strftime('%H:%M:%S')}] EXIT Blender storyboard render: 0\\n")
+            log_file.flush()
         finally:
             if process.poll() is None:
                 process.kill()
@@ -422,7 +426,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             _run_blender_with_progress(
                 [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
                 7200,
-                work / "blender-render.log",
+                process_log,
                 progress_path,
                 jid,
                 scenes,
