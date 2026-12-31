@@ -754,6 +754,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created?: number;
         updated?: number;
         checkpoints?: WorkerCheckpoint[];
+        replanned?: boolean;
       };
       if (!response.ok || !data.id) {
         throw new Error(data.detail ?? "Local Automatic Production could not start (HTTP " + response.status + ").");
@@ -855,7 +856,9 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         created: data.created,
         updated: data.updated,
       });
-      setWorkerMessage("Retry queued. The saved research and storyboard will be reused when available.");
+      setWorkerMessage(data.replanned
+        ? "Retry queued. The saved topic and story continuity will be reused, and Ollama will regenerate narration to meet the requested duration before Blender starts."
+        : "Retry queued. The saved research and storyboard will be reused when available.");
     } catch (reason) {
       setWorkerMessage(reason instanceof Error ? reason.message : "Could not retry the local production.");
     } finally {
