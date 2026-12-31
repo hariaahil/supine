@@ -41,7 +41,7 @@ class LocalLibrary:
         if not candidate.is_absolute():
             raise ValueError("Storage location must be an absolute local folder path.")
         resolved = candidate.resolve()
-        if resolved == self.data_root or self.data_root in resolved.parents:
+        if resolved == self.data_root or self.data_root in resolved.parents or resolved in self.data_root.parents:
             raise ValueError("Choose a library folder outside the FrameForge system-data folder.")
         resolved.mkdir(parents=True, exist_ok=True)
         self.root = resolved
