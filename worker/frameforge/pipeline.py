@@ -264,6 +264,9 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
         return
 
     payload = job["payload"]
+    invalidate_render_cache = bool(payload.pop("_invalidate_render_cache", False))
+    if "_invalidate_render_cache" in job["payload"]:
+        store.update_payload(jid, payload)
     title = job["title"]
     current_stage = "preflight"
     work = store.root / "jobs" / jid
@@ -417,7 +420,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             for index, scene in enumerate(scenes):
                 scene_number = index + 1
                 shot_path = scene_dir / f"shot_{scene_number:03d}.mp4"
-                if shot_path.is_file() and shot_path.stat().st_size > 50_000:
+                if not invalidate_render_cache and shot_path.is_file() and shot_path.stat().st_size > 50_000:
                     try:
                         cached_duration = _probe_video_duration(ffprobe, shot_path, process_log)
                         generated_video_paths.append(shot_path)
@@ -457,9 +460,9 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 scene_number = index + 1
                 poster = Path(image_paths[index])
                 scene_video = Path(video_paths[index])
-                poster_valid = poster.is_file() and poster.stat().st_size > 10_000
+                poster_valid = not invalidate_render_cache and poster.is_file() and poster.stat().st_size > 10_000
                 video_valid = False
-                if scene_video.is_file() and scene_video.stat().st_size > 50_000:
+                if not invalidate_render_cache and scene_video.is_file() and scene_video.stat().st_size > 50_000:
                     try:
                         cached_duration = _probe_video_duration(ffprobe, scene_video, process_log)
                         video_valid = cached_duration >= 1.0
@@ -527,7 +530,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
                 "running",
                 f"Piper is synthesizing voice audio for scene {scene_number} of {total_scenes}: {scene['title']}.",
             )
-            wav_valid = wav.is_file() and wav.stat().st_size >= 1000
+            wav_valid = not invalidate_render_cache and wav.is_file() and wav.stat().st_size >= 1000
             if wav_valid:
                 try:
                     audio_duration = _probe_duration(ffprobe, wav, process_log)
@@ -569,7 +572,7 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             scene_duration = audio_duration + 0.25
             clip = clips_dir / f"clip_{index + 1:02d}.mp4"
             source_video = generated_video_paths[index]
-            clip_valid = clip.is_file() and clip.stat().st_size > 50_000
+            clip_valid = not invalidate_render_cache and clip.is_file() and clip.stat().st_size > 50_000
             if clip_valid:
                 try:
                     clip_duration = _probe_av_duration(ffprobe, clip, process_log)
