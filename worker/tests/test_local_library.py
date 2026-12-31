@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from frameforge.local_library import LocalLibrary, MAX_UPLOAD_BYTES
@@ -66,9 +67,10 @@ class LocalLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             library = LocalLibrary(Path(directory) / "worker")
             async def too_large():
-                yield b"x" * (MAX_UPLOAD_BYTES + 1)
-            with self.assertRaises(ValueError):
-                asyncio.run(library.save_upload_stream("assets/videos", "large.mp4", too_large()))
+                yield b"12345"
+            with patch("frameforge.local_library.MAX_UPLOAD_BYTES", 4):
+                with self.assertRaises(ValueError):
+                    asyncio.run(library.save_upload_stream("assets/videos", "large.mp4", too_large()))
             async def one_chunk():
                 yield b"first"
             asyncio.run(library.save_upload_stream("assets/videos", "same.mp4", one_chunk()))
