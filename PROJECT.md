@@ -79,6 +79,22 @@ Tested against the canonical dashboard:
 4. Reload the dashboard, verify the worker connection, then test Asset Library listing and a harmless test-file upload/download/delete cycle.
 5. Only after those checks, mark the local worker and asset integration as verified.
 
+## Per-tool diagnostics — 2026-12-31 (branch implementation)
+
+The `feature/3d-video-creator-studio` branch now includes independent real diagnostic buttons in **PC & tools** for Ollama, Blender, Piper, FFmpeg and FFprobe.
+
+- Dashboard: each tool has its own **Test** button, in-progress state and timestamped pass/fail result with diagnostic detail.
+- Worker API: authenticated `POST /tools/test/{tool}`; supported names are allow-listed.
+- Ollama: checks the configured model is installed and sends a real local inference request to `127.0.0.1:11434`.
+- Blender: launches headless Blender, creates a temporary scene and renders a temporary PNG.
+- Piper: synthesizes a short temporary WAV using `FRAMEFORGE_PIPER_MODEL`.
+- FFmpeg: encodes a temporary MP4 using a generated color source.
+- FFprobe: inspects a temporary WAV generated with Python's standard library.
+- All diagnostic artifacts are created in a temporary directory and removed after the test. No production job is started and no existing user media is changed.
+- Worker version is bumped to 0.4.6. The Windows worker must be updated before the new diagnostic API is available.
+
+**Verification status:** source changes and a focused worker unit-test file are committed to the feature branch. Automated tests, TypeScript lint/build, and the updated UI/worker integration have not yet been executed in the user's Windows environment. The existing deployed dashboard and worker have not been updated by these branch commits. Do not claim these controls are deployed or operational until the worker is updated and the dashboard deployment is separately authorized and verified.
+
 ## Test discipline
 
 - Run web lint/build/security tests and worker unit/API tests after relevant changes.
