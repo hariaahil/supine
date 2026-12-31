@@ -128,6 +128,7 @@ Branch fix:
 - Default narration planning rate changed to 185 WPM, with `FRAMEFORGE_PIPER_TARGET_WPM` override (100–240).
 - Planner minimum spoken word count now includes a 5% safety margin over the requested minimum duration.
 - A local narration-duration preflight now rejects underlength supplied plans before Blender/Wan rendering.
+- Retrying a job failed specifically by narration-duration validation now automatically sets `auto_plan` and regenerates the script with Ollama from the saved topic and story bible; unrelated failures continue to reuse the saved plan.
 - Final measured Piper/FFprobe duration validation remains in place.
 - Worker version bumped to 0.4.8.
 - Tests updated for calibrated word-count targets and pre-render duration validation.
