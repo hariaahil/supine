@@ -242,3 +242,12 @@ The 2026-12-31 paper-airplane render measured 230 spoken words at 74.6 seconds (
 - Retrying a job whose failure was caused by narration duration automatically re-runs local Ollama planning from the saved topic and story bible instead of blindly reusing the too-short script. Other failures continue to reuse the saved plan.
 - The post-Piper FFprobe measurement remains authoritative; final audio and MP4 duration checks are retained.
 - This avoids spending time rendering all scene images and clips for a narration that cannot meet the requested duration.
+
+
+## Retry identity and production activity cleanup (0.4.9)
+
+- Retrying a failed local production now reuses its existing job/project identity instead of creating a duplicate project entry.
+- The retry resets status, progress, error, checkpoints and prior attempt events, and clears only that job's previous temporary/render output folder. The saved topic, production settings and Story Bible reference are retained.
+- The Overview page includes **Delete production activities** after **Browse projects**. It removes older completed/failed local productions while preserving the most recently updated finished production and every active job.
+- Shared content-addressed cache, unrelated Local Asset Library files and Story Bibles still referenced by another job are preserved.
+- The cleanup API is authenticated and requires worker version 0.4.9 or newer.
