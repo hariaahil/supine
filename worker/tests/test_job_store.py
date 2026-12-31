@@ -66,6 +66,7 @@ class JobStoreTests(unittest.TestCase):
                 "topic": "How a turbofan works",
                 "aspect_ratio": "9:16",
                 "duration_label": "60–90 seconds",
+                "source_project_id": "d3c0a5de-0d30-4ad9-a012-6f2f1b13f03e",
                 "research_notes": "A long research document that should not be returned.",
             })
             store.update(job["id"], status="failed", stage="failed", progress=5, error="Narration too short.")
@@ -81,6 +82,7 @@ class JobStoreTests(unittest.TestCase):
             self.assertEqual(summary["topic"], "How a turbofan works")
             self.assertEqual(summary["aspect_ratio"], "9:16")
             self.assertEqual(summary["duration_label"], "60–90 seconds")
+            self.assertEqual(summary["source_project_id"], "d3c0a5de-0d30-4ad9-a012-6f2f1b13f03e")
             self.assertEqual(summary["error"], "Narration too short.")
             self.assertFalse(summary["video_available"])
             self.assertNotIn("output_path", summary)
