@@ -48,6 +48,7 @@ type WorkerCheckpoint = {
 
 type Job = {
   id: string;
+  projectId?: string;
   topic: string;
   format: string;
   duration: string;
@@ -196,6 +197,7 @@ async function fetchLocalWorker(url: string, init: RequestInit = {}) {
 function mapProject(project: ProductionProject): Job {
   return {
     id: project.jobId ?? project.projectId,
+    projectId: project.projectId,
     topic: project.title,
     format: `${project.aspectRatio} · Free Cloud plan`,
     duration: project.duration,
@@ -223,6 +225,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [localAutoBusy, setLocalAutoBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
   const [workerUrl, setWorkerUrl] = useState(DEFAULT_REMOTE_WORKER_URL);
   const [workerToken, setWorkerToken] = useState("");
   const [credentialSaved, setCredentialSaved] = useState(false);
@@ -1160,6 +1163,73 @@ export default function StudioDashboard({ section }: { section: StudioSection })
     }
   }
 
+  const pipelineJobs = jobs.slice().sort((a, b) => (b.updatedAtEpoch ?? b.createdAtEpoch ?? 0) - (a.updatedAtEpoch ?? a.createdAtEpoch ?? 0));
+  const selectedPipelineJob = pipelineJobs.find((job) => job.id === selectedJobId) ?? pipelineJobs[0] ?? null;
+  const selectedPipelineWorkerJobId = selectedPipelineJob?.id.startsWith("local:")
+    ? selectedPipelineJob.id.slice(6)
+    : localRenderJob?.cloudJobId === selectedPipelineJob?.id
+      ? localRenderJob.id
+      : null;
+
+  async function deleteProduction(job: Job) {
+    if (deletingJobId) return;
+    const localWorkerJobId = job.id.startsWith("local:")
+      ? job.id.slice(6)
+      : localRenderJob?.cloudJobId === job.id ? localRenderJob.id : null;
+    const linkedRenderActive = localRenderJob?.cloudJobId === job.id &&
+      (localRenderJob.status === "queued" || localRenderJob.status === "running");
+    if (linkedRenderActive) {
+      setNotice("This production is still rendering on your PC. Wait for the worker to finish before deleting it.");
+      return;
+    }
+    const scope = job.id.startsWith("local:")
+      ? "this production and all files/logs owned by it on your PC"
+      : "this cloud project and its planning records" + (localWorkerJobId ? ", plus its completed/failed PC render and owned files" : "");
+    if (!window.confirm(`Delete "${job.topic}"? This permanently deletes ${scope}. Shared cache assets and unrelated files are preserved.`)) return;
+
+    setDeletingJobId(job.id);
+    try {
+      if (localWorkerJobId) {
+        if (workerStatus !== "connected" || !workerToken.trim()) {
+          throw new Error("Connect the PC worker before deleting its production files.");
+        }
+        const localResponse = await fetchLocalWorker(
+          workerUrl.replace(/\\/+$/, "") + "/jobs/" + encodeURIComponent(localWorkerJobId),
+          { method: "DELETE", headers: { Authorization: "Bearer " + workerToken.trim() }, cache: "no-store" },
+        );
+        const localData = await localResponse.json().catch(() => ({})) as { detail?: string; deleted_files?: number };
+        if (!localResponse.ok) throw new Error(localData.detail ?? "The PC production could not be deleted.");
+      }
+
+      if (!job.id.startsWith("local:")) {
+        const tokenResponse = await fetch("/api/auth/token", { credentials: "include", cache: "no-store" });
+        const tokenData = await tokenResponse.json().catch(() => ({})) as { token?: string; error?: string };
+        if (!tokenResponse.ok || !tokenData.token) throw new Error(tokenData.error ?? "Your session expired. Sign in again to delete this project.");
+        const projectResponse = await fetch("/api/production?projectId=" + encodeURIComponent(job.projectId ?? job.id), {
+          method: "DELETE",
+          headers: { Authorization: "Bearer " + tokenData.token },
+          cache: "no-store",
+        });
+        const projectData = await projectResponse.json().catch(() => ({})) as { error?: string };
+        if (!projectResponse.ok) throw new Error(projectData.error ?? "The cloud project could not be deleted.");
+      }
+
+      setJobs((current) => current.filter((item) => item.id !== job.id));
+      if (selectedJobId === job.id) setSelectedJobId(null);
+      if (localRenderJob?.cloudJobId === job.id || job.id.startsWith("local:")) {
+        setLocalRenderJob(null);
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        setVideoUrl(null);
+        setVideoJobId(null);
+      }
+      setNotice("Production deleted. Its owned job files, logs and database records were removed; shared cache and unrelated files were preserved.");
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Production deletion failed.");
+    } finally {
+      setDeletingJobId(null);
+    }
+  }
+
   return (
     <main className="shell">
       <aside className="sidebar">
@@ -1314,36 +1384,57 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           </section>}
 </>}
           {activeSection === "pipeline" && <>
-            <div className="pipeline" id="pipeline"><div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Free Cloud pipeline</h2><p>Cloud AI prepares the verified production plan. Rendering remains a local worker stage.</p></div><div className="pipeline-steps"><div className="pipeline-step"><span>01</span><b>Research</b><small>Browser search & sources</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>02</span><b>Fact-check</b><small>Claims & caveats</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>03</span><b>Script</b><small>Narration & pacing</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Scenes & visual plan</small></div><div className="pipeline-line"></div><div className="pipeline-step"><span>05</span><b>Local render</b><small>Blender / audio / MP4</small></div></div></div>
-            <div className="pipeline-note"><b>Production stages</b><p>Each project moves through research, fact-checking, scripting, storyboarding and local rendering. Completed work is retained so failed stages can be investigated and retried without discarding the project.</p></div>
-            <section className="create-card" id="production-activity">
+            <div className="pipeline" id="pipeline">
+              <div><div className="eyebrow">AUTONOMOUS WORKFLOW</div><h2>Production control room</h2><p>One workspace for the plan, local tool activity, generated files, live process logs and final output.</p></div>
+              <div className="pipeline-steps">
+                <div className="pipeline-step"><span>01</span><b>Research</b><small>Ollama / source review</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>02</span><b>Storyboard</b><small>Script & scene plan</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>03</span><b>3D visuals</b><small>Blender frames</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>04</span><b>Narration</b><small>Piper audio</small></div><div className="pipeline-line"></div>
+                <div className="pipeline-step"><span>05</span><b>MP4 + QA</b><small>FFmpeg / FFprobe</small></div>
+              </div>
+            </div>
+            <section className="create-card pipeline-control-card" id="production-activity">
               <div className="section-heading">
-                <div><div className="eyebrow">LIVE JOB HISTORY</div><h2>Production activity</h2></div>
-                <Link className="muted-link" href="/projects">All productions →</Link>
+                <div><div className="eyebrow">LIVE PIPELINE WORKSPACE</div><h2>Your productions</h2></div>
+                <span className="muted-link">{pipelineJobs.length} saved pipelines</span>
               </div>
-              {jobs.length === 0 && <p className="lead">{loadingProjects ? "Loading saved productions…" : "No productions yet. Start a production to see its stages and results here."}</p>}
-              <div className="project-list">
-                {jobs.slice(0, 10).map((job) => {
-                  const label = job.videoReady ? "Video ready" : statusLabel[job.status];
-                  const statusClass = job.videoReady || job.status === "ready_for_render" ? "planning" : job.status === "failed" ? "failed" : "queued";
-                  const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
-                  return <article className="project" key={job.id}>
-                    <div className="project-thumb"><div className="thumb-ring"></div><span>{job.productionMode === "local" ? "PC" : "AI"}</span></div>
-                    <div className="project-info">
-                      <b>{job.topic}</b>
-                      <small>{job.format} · {job.duration} · {job.stage ?? "saved"}</small>
-                      <div role="progressbar" aria-label={job.topic + " progress"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} style={{ height: 5, width: "100%", maxWidth: 260, marginTop: 8, borderRadius: 99, background: "rgba(128, 150, 170, .22)", overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: progress + "%", background: job.status === "failed" ? "#d45e5e" : "#3eae8c", borderRadius: 99 }} />
-                      </div>
-                      {job.error && <small className="notice" style={{ marginTop: 8, whiteSpace: "normal" }}>{job.error}</small>}
-                    </div>
-                    <div className={"job-status " + statusClass}><i></i>{label}</div>
-                    <div className="project-date">{job.createdAt}</div>
-                    <Link className="more" href="/projects">Project history</Link>
-                  </article>;
-                })}
-              </div>
+              {pipelineJobs.length === 0 ? (
+                <div className="notice"><span>{loadingProjects ? "Loading saved pipelines…" : "No saved pipelines yet. Start Automatic Production to create your first pipeline."}</span></div>
+              ) : (
+                <div className="pipeline-job-list">
+                  {pipelineJobs.map((job) => {
+                    const selected = selectedPipelineJob?.id === job.id;
+                    const progress = Math.max(0, Math.min(100, job.progress ?? (job.status === "ready_for_render" ? 100 : 0)));
+                    const active = job.status === "queued" || job.status === "running";
+                    return <article className={`pipeline-job-row ${selected ? "pipeline-job-selected" : ""}`} key={job.id}>
+                      <button type="button" className="pipeline-job-select" onClick={() => setSelectedJobId(job.id)} aria-pressed={selected}>
+                        <span className="pipeline-job-kind">{job.id.startsWith("local:") ? "PC" : "CLOUD"}</span>
+                        <span className="pipeline-job-copy"><b>{job.topic}</b><small>{job.stage ?? "Saved"} · {job.createdAt}</small><span className="pipeline-job-progress"><i style={{ width: progress + "%" }} /></span></span>
+                        <span className={`pipeline-job-status pipeline-job-status-${job.status}`}>{job.videoReady ? "VIDEO READY" : statusLabel[job.status].toUpperCase()}</span>
+                      </button>
+                      <button type="button" className="pipeline-delete-button" onClick={() => void deleteProduction(job)} disabled={!!deletingJobId || active || (localRenderJob?.cloudJobId === job.id && (localRenderJob.status === "queued" || localRenderJob.status === "running"))} aria-label={`Delete production ${job.topic}`}>
+                        {deletingJobId === job.id ? <><span className="button-spinner" />Deleting</> : "Delete"}
+                      </button>
+                    </article>;
+                  })}
+                </div>
+              )}
             </section>
+            {selectedPipelineJob && (
+              <section className="create-card">
+                <div className="section-heading"><div><div className="eyebrow">SELECTED PRODUCTION</div><h2>{selectedPipelineJob.script?.title ?? selectedPipelineJob.topic}</h2></div><span className="step-label">{selectedPipelineJob.id.startsWith("local:") ? "LOCAL PC" : "CLOUD PLAN"}</span></div>
+                {selectedPipelineJob.productionMode === "local" && <ProductionProgressPanel job={selectedPipelineJob} nowMs={progressClock} />}
+                {selectedPipelineWorkerJobId && workerStatus === "connected" && workerSupportsLiveEvents ? (
+                  <LiveProductionMonitor jobId={selectedPipelineWorkerJobId} workerUrl={workerUrl} workerToken={workerToken} />
+                ) : selectedPipelineJob.id.startsWith("local:") ? (
+                  <div className="notice">Connect the PC worker to stream real tool telemetry, generated frames, files and process logs for this pipeline.</div>
+                ) : (
+                  <div className="pipeline-plan-state"><b>Cloud research and storyboard plan</b><p>This project has not started a PC render yet. Open Projects and choose Create MP4 on this PC to attach a local render pipeline; its live tool monitor will appear here.</p></div>
+                )}
+                {selectedPipelineJob.error && <p className="notice">{selectedPipelineJob.error}</p>}
+              </section>
+            )}
           </>}
           {activeSection === "assets" && <LocalAssetLibrary workerUrl={workerUrl} workerToken={workerToken} connected={workerStatus === "connected"} />}
           {activeSection === "pc-tools" && <>
