@@ -36,6 +36,8 @@ def resolution_for_aspect_ratio(aspect_ratio: str) -> tuple[int, int]:
 def _category(text: str) -> str:
     value = text.lower()
     rules = (
+        ("paper_airplane", ("paper airplane", "paper plane", "paper-airplane", "paper glider")),
+        ("airfoil", ("airfoil", "camber", "wing cross-section", "wing cross section")),
         ("aircraft", ("aircraft", "airplane", "aeroplane", "wing", "flight", "aviation")),
         ("engine", ("engine", "turbine", "motor", "combustion", "propeller")),
         ("molecule", ("molecule", "atom", "chemical", "chemistry", "electron", "bond")),
@@ -214,6 +216,16 @@ def bond(name, start, end, radius, mat):
     obj.data.materials.append(mat)
     return obj
 
+def mesh_object(name, vertices, faces, mat):
+    mesh = bpy.data.meshes.new(name + " mesh")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(mat)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
 def text_obj(body, location, size, mat, name):
     curve = bpy.data.curves.new(name, type="FONT")
     curve.body = body
@@ -243,7 +255,41 @@ def wrap_text(value, max_chars=40, max_lines=3):
 
 def make_motif(category, metal, blue, cyan, orange):
     cx, cy = LAYOUT_CX, LAYOUT_CY
-    if category == "aircraft":
+    if category == "paper_airplane":
+        paper = material("Folded white paper", (0.88, 0.93, 0.98), metallic=0.0)
+        blue_paper = material("Paper blue edge", (0.08, 0.38, 0.78), metallic=0.05)
+        # Two folded triangular wings meet at a raised centre crease. The model
+        # is recognisably a paper dart, rather than a generic commercial aircraft.
+        left = mesh_object(
+            "Paper wing left",
+            [(3.0, 0.0, 0.28), (0.85, 0.0, 0.16), (-2.25, 0.0, 0.05), (-1.45, 2.25, -0.06)],
+            [(0, 1, 3), (1, 2, 3)],
+            paper,
+        )
+        right = mesh_object(
+            "Paper wing right",
+            [(3.0, 0.0, 0.28), (-1.45, -2.25, -0.06), (-2.25, 0.0, 0.05), (0.85, 0.0, 0.16)],
+            [(0, 1, 3), (1, 2, 3)],
+            paper,
+        )
+        bond("Paper centre fold", (3.0, cy, 0.31), (-2.25, cy, 0.06), 0.035, blue_paper)
+        bond("Left folded edge", (0.85, cy, 0.16), (-1.45, cy + 2.25, -0.06), 0.018, cyan)
+        bond("Right folded edge", (0.85, cy, 0.16), (-1.45, cy - 2.25, -0.06), 0.018, cyan)
+        left.location.y = cy
+        right.location.y = cy
+    elif category == "airfoil":
+        wing_mat = material("Airfoil composite", (0.12, 0.43, 0.78), metallic=0.22)
+        points = [(-2.7, 0.0), (-2.0, 0.25), (-1.0, 0.39), (0.3, 0.31), (1.7, 0.13), (2.7, 0.0),
+                  (1.7, -0.09), (0.3, -0.14), (-1.0, -0.12), (-2.0, -0.04)]
+        vertices = [(x, y, z) for y in (-1.65, 1.65) for x, z in points]
+        count = len(points)
+        faces = [tuple(range(count)), tuple(range(count, count * 2))]
+        faces.extend((i, (i + 1) % count, (i + 1) % count + count, i + count) for i in range(count))
+        mesh_object("Cambered wing section", vertices, faces, wing_mat)
+        for row in (-1.0, -0.35, 0.35, 1.0):
+            bond("Airflow path", (-3.5, cy + row, 0.48), (3.35, cy + row, 0.48), 0.018, cyan)
+            sphere("Airflow marker", (-3.2, cy + row, 0.5), 0.055, orange)
+    elif category == "aircraft":
         cylinder("Fuselage", (cx, cy, 0.7), 0.34, 5.4, metal, (0, math.pi / 2, 0))
         cube("Main wing", (cx, cy, 0.65), (1.0, 5.4, 0.13), blue, 0.04)
         cube("Horizontal stabilizer", (cx - 2.1, cy, 0.7), (0.75, 2.1, 0.10), metal, 0.03)
@@ -436,6 +482,83 @@ def build_epic_scene(item, story_bible):
     text_mat = material('Epic location text', (0.92, 0.82, 0.62), emission=0.25)
     text_obj(location.upper(), (LAYOUT_CX - 1.8, -4.55, 0.65), 0.16, text_mat, 'Scene location')
 
+def animate_scene(item, camera, scene):
+    # Animate the actual Blender subject and camera; FFmpeg must never turn a
+    # single still into a fake "animation" for the local Blender engine.
+    subject_objects = [
+        obj for obj in scene.objects
+        if obj.type == "MESH" and obj.name not in ("Backdrop", "Header rule")
+    ]
+    rig = bpy.data.objects.new("Animated subject rig", None)
+    scene.collection.objects.link(rig)
+    for obj in subject_objects:
+        world = obj.matrix_world.copy()
+        obj.parent = rig
+        obj.matrix_world = world
+
+    frames = max(48, int(round(float(item.get("duration_seconds", 8.0)) * 24)))
+    scene.frame_start = 1
+    scene.frame_end = frames
+    scene.render.fps = 24
+    middle = max(2, frames // 2)
+    motion = " ".join((
+        str(item.get("title", "")),
+        str(item.get("visual_description", "")),
+        str(item.get("motion", "")),
+    )).casefold()
+    is_flight = any(word in motion for word in ("fly", "flight", "thrown", "glide", "airborne", "soar"))
+    is_folding = "fold" in motion
+    is_rotation = any(word in motion for word in ("rotate", "turn", "spin", "orbit"))
+
+    if is_flight:
+        poses = [
+            (1, (-1.15, 0.0, 0.0), (math.radians(-3), math.radians(-8), math.radians(-7))),
+            (middle, (0.0, 0.0, 0.22), (math.radians(2), math.radians(3), math.radians(2))),
+            (frames, (1.15, 0.0, 0.0), (math.radians(-2), math.radians(8), math.radians(7))),
+        ]
+    elif is_rotation:
+        poses = [
+            (1, (0.0, 0.0, 0.0), (0.0, 0.0, math.radians(-18))),
+            (middle, (0.0, 0.0, 0.18), (math.radians(5), math.radians(8), math.radians(18))),
+            (frames, (0.0, 0.0, 0.0), (0.0, 0.0, math.radians(54))),
+        ]
+    else:
+        poses = [
+            (1, (-0.18, 0.0, 0.0), (math.radians(-2), math.radians(-4), math.radians(-5))),
+            (middle, (0.12, 0.0, 0.14), (math.radians(3), math.radians(4), math.radians(4))),
+            (frames, (0.18, 0.0, 0.0), (math.radians(-2), math.radians(2), math.radians(9))),
+        ]
+    for frame, location, rotation in poses:
+        rig.location = location
+        rig.rotation_euler = rotation
+        rig.keyframe_insert(data_path="location", frame=frame)
+        rig.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+    if item.get("category") == "paper_airplane" and is_folding:
+        left = next((obj for obj in subject_objects if obj.name.startswith("Paper wing left")), None)
+        right = next((obj for obj in subject_objects if obj.name.startswith("Paper wing right")), None)
+        if left and right:
+            for frame, angle in ((1, 0.0), (middle, 0.30), (frames, 0.12)):
+                left.rotation_euler.x = angle
+                right.rotation_euler.x = -angle
+                left.keyframe_insert(data_path="rotation_euler", frame=frame)
+                right.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+    target = Vector((LAYOUT_CX, LAYOUT_CY, 0.0))
+    for frame, offset, scale in (
+        (1, (-0.65, -14.5, 13.5), 18.2),
+        (middle, (0.0, -13.8, 12.8), 17.0),
+        (frames, (0.65, -14.5, 13.5), 17.8),
+    ):
+        camera.location = (target.x + offset[0], target.y + offset[1], target.z + offset[2])
+        camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
+        camera.data.ortho_scale = scale
+        camera.keyframe_insert(data_path="location", frame=frame)
+        camera.keyframe_insert(data_path="rotation_euler", frame=frame)
+        camera.data.keyframe_insert(data_path="ortho_scale", frame=frame)
+    scene.frame_set(1)
+
+
 def build_scene(item):
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -494,15 +617,31 @@ def build_scene(item):
     bpy.context.object.data.energy = 2600
     bpy.context.object.data.shape = "DISK"
     bpy.context.object.data.size = 11
-    bpy.ops.object.camera_add(location=(0, -1.0, 22))
+    bpy.ops.object.camera_add(location=(LAYOUT_CX, LAYOUT_CY - 14.5, 13.5))
     cam = bpy.context.object
-    cam.rotation_euler = (Vector((0, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    cam.rotation_euler = (Vector((LAYOUT_CX, LAYOUT_CY, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = 18
     scene.camera = cam
+    animate_scene(item, cam, scene)
     scene.render.filepath = item["image_path"]
     scene.render.image_settings.file_format = "PNG"
+    scene.frame_set(1)
     bpy.ops.render.render(write_still=True)
+
+    video_path = item.get("video_path")
+    if video_path:
+        scene.render.filepath = str(Path(video_path).with_suffix(""))
+        scene.render.image_settings.file_format = "FFMPEG"
+        scene.render.ffmpeg.format = "MPEG4"
+        scene.render.ffmpeg.codec = "H264"
+        try:
+            scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
+            scene.render.ffmpeg.ffmpeg_preset = "GOOD"
+        except (TypeError, ValueError):
+            pass
+        scene.frame_set(1)
+        bpy.ops.render.render(animation=True)
 
 total_scenes = len(data["scenes"])
 for scene_index, scene_spec in enumerate(data["scenes"], start=1):
@@ -519,6 +658,7 @@ def blender_payload(
     image_paths: list[str],
     story_bible: dict[str, Any] | None = None,
     progress_path: str | None = None,
+    video_paths: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         "width": width,
@@ -526,7 +666,11 @@ def blender_payload(
         "progress_path": progress_path,
         "story_bible": story_bible or {},
         "scenes": [
-            {**scene, "image_path": image_paths[index]}
+            {
+                **scene,
+                "image_path": image_paths[index],
+                "video_path": video_paths[index] if video_paths and index < len(video_paths) else "",
+            }
             for index, scene in enumerate(scenes)
         ],
     }
