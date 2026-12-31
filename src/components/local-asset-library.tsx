@@ -32,7 +32,8 @@ function bytes(value: number): string {
 async function localFetch(url: string, token: string, init: RequestInit = {}) {
   const parsed = validateWorkerRequestUrl(url);
   const headers = new Headers(init.headers);
-  headers.set("Authorization", "Bearer " + token);\n  const requestInit = { ...init, headers, redirect: "error" } as RequestInit & { targetAddressSpace?: "loopback" };
+  headers.set("Authorization", "Bearer " + token);
+  const requestInit = { ...init, headers, redirect: "error" } as RequestInit & { targetAddressSpace?: "loopback" };
   if (parsed.protocol === "http:") requestInit.targetAddressSpace = "loopback";
   return fetch(new Request(parsed.href, requestInit));
 }
