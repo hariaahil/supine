@@ -88,7 +88,7 @@ export default function LiveProductionMonitor({
       if (!active || inFlight) return;
       inFlight = true;
       try {
-        const base = workerUrl.replace(/\\/+$/, "");
+        const base = workerUrl.replace(/\/+$/, "");
         const eventUrl = validateWorkerRequestUrl(`${base}/jobs/${encodeURIComponent(jobId)}/events`);
         eventUrl.searchParams.set("after", String(cursor.current));
         eventUrl.searchParams.set("limit", "100");
@@ -131,7 +131,7 @@ export default function LiveProductionMonitor({
     setPreviewName("");
 
     async function fetchJson(path: string) {
-      const url = validateWorkerRequestUrl(workerUrl.replace(/\\/+$/, "") + path);
+      const url = validateWorkerRequestUrl(workerUrl.replace(/\/+$/, "") + path);
       const init = {
         headers: { Authorization: "Bearer " + workerToken },
         cache: "no-store",
@@ -165,7 +165,7 @@ export default function LiveProductionMonitor({
           if (previewKey.current !== key) {
             const previewPath = new URLSearchParams({ path: latest.path });
             const url = validateWorkerRequestUrl(
-              workerUrl.replace(/\\/+$/, "") + `/jobs/${encodeURIComponent(jobId)}/artifact?${previewPath.toString()}`,
+              workerUrl.replace(/\/+$/, "") + `/jobs/${encodeURIComponent(jobId)}/artifact?${previewPath.toString()}`,
             );
             const init = {
               headers: { Authorization: "Bearer " + workerToken },
@@ -222,7 +222,7 @@ export default function LiveProductionMonitor({
     try {
       const query = new URLSearchParams({ path: artifact.path });
       const url = validateWorkerRequestUrl(
-        workerUrl.replace(/\\/+$/, "") + `/jobs/${encodeURIComponent(jobId)}/artifact?${query.toString()}`,
+        workerUrl.replace(/\/+$/, "") + `/jobs/${encodeURIComponent(jobId)}/artifact?${query.toString()}`,
       );
       const init = {
         headers: { Authorization: "Bearer " + workerToken },
