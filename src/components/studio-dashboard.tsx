@@ -86,6 +86,8 @@ type ProductionProject = {
 };
 
 type LocalWorkerTools = Record<string, { available: boolean; version?: string | null }>;
+type LocalToolTestResult = { success: boolean; detail: string; duration_ms?: number; testedAt: string };
+const LOCAL_TOOL_NAMES = ["ollama", "blender", "piper", "ffmpeg", "ffprobe"] as const;
 
 type StoryBibleSummary = {
   id: string;
@@ -232,6 +234,8 @@ export default function StudioDashboard({ section }: { section: StudioSection })
   const [workerSupportsLiveEvents, setWorkerSupportsLiveEvents] = useState(false);
   const [workerMessage, setWorkerMessage] = useState("Start the local worker on your Windows PC, then connect it here.");
   const [workerTools, setWorkerTools] = useState<LocalWorkerTools | null>(null);
+  const [toolTestResults, setToolTestResults] = useState<Record<string, LocalToolTestResult>>({});
+  const [toolTestBusy, setToolTestBusy] = useState<string | null>(null);
   const [storyBibles, setStoryBibles] = useState<StoryBibleSummary[]>([]);
   const [selectedStoryBibleId, setSelectedStoryBibleId] = useState("");
   const [localRenderJob, setLocalRenderJob] = useState<LocalRenderJob | null>(null);
@@ -611,6 +615,53 @@ export default function StudioDashboard({ section }: { section: StudioSection })
       setWorkerMessage(reason instanceof Error
         ? reason.message + " Make sure the local worker is running or the Cloudflare Tunnel is connected."
         : "Could not connect to your local worker.");
+    }
+  }
+
+  async function testLocalTool(tool: string) {
+    if (workerStatus !== "connected" || !workerToken.trim()) {
+      setWorkerMessage("Connect your PC before running a tool diagnostic.");
+      return;
+    }
+    setToolTestBusy(tool);
+    setToolTestResults((current) => {
+      const next = { ...current };
+      delete next[tool];
+      return next;
+    });
+    try {
+      const response = await fetchLocalWorker(
+        workerUrl.replace(/\\/+$/, "") + "/tools/test/" + encodeURIComponent(tool),
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + workerToken.trim() },
+          cache: "no-store",
+        },
+      );
+      const data = await response.json() as { tool?: string; success?: boolean; detail?: string; duration_ms?: number };
+      if (!response.ok) {
+        throw new Error(data.detail ?? "Tool diagnostic returned HTTP " + response.status + ".");
+      }
+      setToolTestResults((current) => ({
+        ...current,
+        [tool]: {
+          success: data.success === true,
+          detail: data.detail ?? "The worker returned no diagnostic detail.",
+          duration_ms: data.duration_ms,
+          testedAt: new Date().toLocaleTimeString(),
+        },
+      }));
+    } catch (reason) {
+      setToolTestResults((current) => ({
+        ...current,
+        [tool]: {
+          success: false,
+          detail: reason instanceof Error ? reason.message : "The tool diagnostic failed.",
+          testedAt: new Date().toLocaleTimeString(),
+        },
+      }));
+    } finally {
+      setToolTestBusy(null);
     }
   }
 
@@ -1322,13 +1373,34 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               <span className={workerStatus === "connected" ? "job-status planning" : workerStatus === "error" ? "job-status failed" : "job-status queued"}>{workerStatus.toUpperCase()}</span>
               <span>{workerMessage}</span>
             </div>
-            {workerStatus === "connected" && workerTools && <div className="pipeline-steps" style={{ marginTop: 12 }}>
-              {["ollama", "blender", "piper", "ffmpeg", "ffprobe"].map((tool) => <div className="pipeline-step" key={tool}>
-                <span>{workerTools[tool]?.available ? "✓" : "!"}</span>
-                <b>{tool}</b>
-                <small>{workerTools[tool]?.available ? workerTools[tool]?.version ?? "Available" : "Not detected"}</small>
-              </div>)}
-            </div>}
+            {workerStatus === "connected" && workerTools && <section aria-label="Local tool diagnostics" style={{ marginTop: 16 }}>
+              <div className="section-heading" style={{ marginBottom: 10 }}>
+                <div><div className="eyebrow">INDEPENDENT DIAGNOSTICS</div><h3>Test each local tool</h3></div>
+              </div>
+              <p className="lead" style={{ marginBottom: 12 }}>Each test runs a real, temporary operation on your PC. Test results are independent and do not start a production or change your saved files.</p>
+              <div className="pipeline-steps">
+                {LOCAL_TOOL_NAMES.map((tool) => {
+                  const result = toolTestResults[tool];
+                  const available = workerTools[tool]?.available;
+                  return <article className="pipeline-step" key={tool} style={{ minWidth: 0, alignItems: "flex-start", gap: 8, padding: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                      <span aria-hidden="true">{result ? (result.success ? "✓" : "!") : (available ? "●" : "○")}</span>
+                      <b style={{ textTransform: "uppercase" }}>{tool}</b>
+                      <small style={{ marginLeft: "auto" }}>{result ? (result.success ? "TEST PASSED" : "TEST FAILED") : (available ? "DETECTED" : "NOT DETECTED")}</small>
+                    </div>
+                    <small style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{workerTools[tool]?.version ?? (available ? "Executable detected" : "Executable not found")}</small>
+                    <button className="secondary" type="button" onClick={() => void testLocalTool(tool)} disabled={toolTestBusy !== null || !available} style={{ minHeight: 36, padding: "7px 10px", width: "100%" }}>
+                      {toolTestBusy === tool ? "Testing…" : "Test " + tool}
+                    </button>
+                    {result && <div role="status" aria-live="polite" style={{ width: "100%", fontSize: 12, lineHeight: 1.5, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                      <b>{result.success ? "Passed" : "Failed"} · {result.testedAt}</b>
+                      {typeof result.duration_ms === "number" && <span> · {(result.duration_ms / 1000).toFixed(1)}s</span>}
+                      <div>{result.detail}</div>
+                    </div>}
+                  </article>;
+                })}
+              </div>
+            </section>}
             <p className="lead"><b>Easy worker updates:</b> download the updater above and double-click the .bat file on Windows. It fetches the latest worker from the production branch, checks for active jobs, backs up worker code, updates the runtime and verifies the required APIs. If a production is running, the updater refuses to interrupt it; rerun after it finishes. Your saved jobs, MP4s, cache, SQLite data, worker token, Piper voice model and GPU applications are preserved. Keep this page open; the PC worker may disconnect briefly and then reconnect. Start <code>worker/run-worker.ps1</code> on your PC and keep it running during production. Use the loopback URL for same-PC access or <code>https://frameforge-worker.targetbud.com</code> while the Cloudflare Tunnel is running. Paste <code>%USERPROFILE%\\.frameforge\\worker.token</code> only for the first pairing. After sign-in and a successful save, FrameForge encrypts the token and stores the approved worker URL with it, then reconnects automatically on future visits. Removing the saved connection deletes the account copy; it does not rotate the local token file.</p>
           </section>
 </>}
