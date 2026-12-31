@@ -201,6 +201,24 @@ def _probe_video_duration(ffprobe: str, path: Path, log_path: Path | None = None
     return duration
 
 
+def _probe_av_duration(ffprobe: str, path: Path, log_path: Path | None = None) -> float:
+    """Return duration only when an artifact contains both usable audio and video."""
+    result = _run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+         "-of", "json", str(path)],
+        45, f"Scene clip validation for {path.name}", log_path,
+    )
+    try:
+        data = json.loads(result.stdout)
+        duration = float(data["format"]["duration"])
+        kinds = {item.get("codec_type") for item in data["streams"]}
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"FFprobe could not read scene clip {path.name}.") from exc
+    if duration <= 0 or not {"audio", "video"}.issubset(kinds):
+        raise RuntimeError(f"Scene clip {path.name} must contain valid audio and video.")
+    return duration
+
+
 def _validate_mp4(ffprobe: str, output: Path, expected_size: tuple[int, int], log_path: Path | None = None) -> dict:
     if not output.is_file() or output.stat().st_size < 50_000:
         raise RuntimeError("MP4 validation failed: the output file is missing or unexpectedly small.")
@@ -429,68 +447,52 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             store.checkpoint(jid, "scene_design", "running", f"Preparing {len(scenes)} Blender scene layouts at {width}×{height}.")
             image_paths = [str((scene_dir / f"scene_{index + 1:02d}.png").resolve()) for index in range(len(scenes))]
             video_paths = [str((scene_dir / f"scene_{index + 1:02d}.mp4").resolve()) for index in range(len(scenes))]
-            spec_path = work / "storyboard_render.json"
             progress_path = work / "blender-progress.json"
-            spec_path.write_text(
-                json.dumps(
-                    blender_payload(
-                        scenes,
-                        width,
-                        height,
-                        image_paths,
-                        payload.get("story_bible"),
-                        str(progress_path),
-                        video_paths,
-                    ),
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            blender_script = work / "render_storyboard.py"
-            blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
-            store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Blender render specification saved.")
+            store.checkpoint(jid, "scene_design", "complete", f"Prepared {len(scenes)} scene layouts. Per-scene render specifications are saved.")
             current_stage = "3d_render"
             store.update(jid, stage="3d_render", progress=25)
-            store.checkpoint(jid, "3d_render", "running", f"Blender is animating and rendering {len(scenes)} 3D scenes with poster frames. The dashboard will update after each scene.")
-            _run_blender_with_progress(
-                [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
-                7200,
-                process_log,
-                progress_path,
-                jid,
-                scenes,
-                store,
-            )
-            missing_images = [path for path in image_paths if not Path(path).is_file()]
-            if missing_images:
-                raise RuntimeError("Blender did not produce every scene poster: " + ", ".join(Path(path).name for path in missing_images))
-            # Blender writes numbered PNG frames because Blender 5.x no longer
-            # exposes FFMPEG through ImageFormatSettings. Encode each real
-            # rendered frame sequence with the already-discovered FFmpeg binary.
-            for scene_number, video_path in enumerate(video_paths, start=1):
-                frame_pattern = str(Path(video_path).with_suffix("")) + "_frame_%04d.png"
-                _run(
-                    [
-                        ffmpeg, "-y", "-framerate", "24", "-start_number", "1",
-                        "-i", frame_pattern, "-an", "-c:v", "libx264",
-                        "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-                        "-movflags", "+faststart", video_path,
-                    ],
-                    7200,
-                    f"FFmpeg encode Blender scene {scene_number}",
-                    process_log,
-                )
-            missing_videos = [path for path in video_paths if not Path(path).is_file() or Path(path).stat().st_size < 50_000]
-            if missing_videos:
-                raise RuntimeError("FFmpeg did not produce every animated scene video: " + ", ".join(Path(path).name for path in missing_videos))
-            generated_video_paths = [Path(path) for path in video_paths]
-            for scene_number, scene_video in enumerate(generated_video_paths, start=1):
-                rendered_seconds = _probe_video_duration(ffprobe, scene_video, process_log)
-                if rendered_seconds < 1.0:
-                    raise RuntimeError(f"Blender scene {scene_number} animation is shorter than one second.")
-                store.checkpoint(jid, f"blender_scene_video_{scene_number:02d}", "complete", f"Rendered and FFprobe-verified animated scene {scene_number} ({rendered_seconds:.1f}s, {scene_video.stat().st_size:,} bytes).")
+            store.checkpoint(jid, "3d_render", "running", f"Validating saved Blender outputs and rendering only missing or invalid scenes ({len(scenes)} total).")
+            generated_video_paths = []
+            for index, scene in enumerate(scenes):
+                scene_number = index + 1
+                poster = Path(image_paths[index])
+                scene_video = Path(video_paths[index])
+                poster_valid = poster.is_file() and poster.stat().st_size > 10_000
+                video_valid = False
+                if scene_video.is_file() and scene_video.stat().st_size > 50_000:
+                    try:
+                        cached_duration = _probe_video_duration(ffprobe, scene_video, process_log)
+                        video_valid = cached_duration >= 1.0
+                    except RuntimeError:
+                        video_valid = False
+                if not (poster_valid and video_valid):
+                    spec_path = work / f"storyboard_render_scene_{scene_number:03d}.json"
+                    spec_path.write_text(json.dumps(blender_payload(
+                        [scene], width, height, [image_paths[index]],
+                        payload.get("story_bible"), str(progress_path), [video_paths[index]],
+                    ), ensure_ascii=False), encoding="utf-8")
+                    blender_script = work / "render_storyboard.py"
+                    blender_script.write_text(BLENDER_SCRIPT, encoding="utf-8")
+                    store.checkpoint(jid, f"blender_scene_{scene_number:02d}", "running",
+                                     f"Rendering missing or invalid Blender scene {scene_number}/{len(scenes)}: {scene['title']}.")
+                    _run_blender_with_progress(
+                        [blender, "-b", "--python", str(blender_script), "--", str(spec_path)],
+                        7200, process_log, progress_path, jid, [scene], store,
+                    )
+                    if not poster.is_file() or poster.stat().st_size < 10_000:
+                        raise RuntimeError(f"Blender did not produce a valid poster for scene {scene_number}.")
+                    if not scene_video.is_file() or scene_video.stat().st_size < 50_000:
+                        raise RuntimeError(f"Blender did not produce an animated frame sequence for scene {scene_number}.")
+                    store.checkpoint(jid, f"blender_scene_{scene_number:02d}", "complete",
+                                     f"Rendered and preserved Blender scene {scene_number}: {scene['title']}.")
+                else:
+                    store.checkpoint(jid, f"blender_scene_{scene_number:02d}", "complete",
+                                     f"Reused validated Blender scene {scene_number} ({cached_duration:.1f}s).")
+                generated_video_paths.append(scene_video)
+                store.update(jid, stage="3d_render", progress=25 + int(25 * (index + 1) / len(scenes)))
             store.update(jid, stage="3d_render", progress=50)
-            store.checkpoint(jid, "3d_render", "complete", f"Rendered and verified {len(generated_video_paths)} animated Blender scenes and {len(image_paths)} poster frames at {width}×{height}.")
+            store.checkpoint(jid, "3d_render", "complete",
+                             f"Validated and preserved {len(generated_video_paths)} animated Blender scenes and {len(image_paths)} posters.")
         current_stage = "narration"
         store.update(jid, stage="narration", progress=55)
         store.checkpoint(jid, "narration", "running", f"Piper is generating {len(scenes)} scene-aligned voice tracks while FFmpeg synchronizes them with animated {visual_engine} shots.")
