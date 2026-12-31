@@ -113,7 +113,7 @@ The feature branch now contains a consolidated Pipeline screen and local worker 
 - A selected local production shows its progress/checkpoints, five tool activity cards (Ollama, Blender, Piper, FFmpeg, FFprobe), a preview of the newest generated image, owned artifact files with download actions, live-growing process logs and the persisted event stream.
 - Worker version is **0.4.7**. The dashboard requires 0.4.7+ before enabling the complete live telemetry monitor.
 - Local worker endpoints added: `GET /jobs/{id}/artifacts`, `GET /jobs/{id}/artifact?path=...`, `GET /jobs/{id}/logs`, and authenticated `DELETE /jobs/{id}`.
-- Process output is appended to a job-local `process.log` while subprocesses run. Blender retains its existing `blender-render.log`; Ollama planning progress is recorded as timestamped stage messages. The dashboard polls the event, artifact and log endpoints.
+- All tool output is consolidated into one job-local `process.log`: Ollama stage messages plus live Blender, Piper, FFmpeg and FFprobe subprocess output. The dashboard polls the event, artifact and single-log endpoints.
 - Local deletion is restricted to completed/failed jobs. It removes job database rows, checkpoints, events, and files under that job's own directory. It deletes a Story Bible only when no other production references it. Shared cache and unrelated Local Asset Library files are preserved.
 - Cloud project deletion is user-authenticated and removes the cloud project and its associated cloud job records; active cloud jobs are protected. If a completed/failed PC render is linked, the dashboard first requests deletion of that worker job and its private files.
 
