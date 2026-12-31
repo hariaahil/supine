@@ -588,10 +588,15 @@ def _run_job_locked(jid: str, store: JobStore, cache=None):
             "Story-determined (90 seconds minimum)": (90, 3_600),
         }.get(duration_label)
         spoken_seconds = sum(audio_durations)
-        if duration_bounds and not duration_bounds[0] <= spoken_seconds <= duration_bounds[1]:
+        # Spoken audio can be slightly shorter than the requested minimum while
+        # the synchronized scene clips still meet it: each clip deliberately adds
+        # 0.25s of visual tail, and final MP4 duration is checked independently
+        # below. Do not discard completed Blender renders for a tiny narration
+        # underrun; enforce the upper bound here and the actual duration on MP4.
+        if duration_bounds and spoken_seconds > duration_bounds[1]:
             raise RuntimeError(
-                f"The generated voice track is {spoken_seconds:.1f} seconds, outside the requested "
-                f"{duration_label} range ({duration_bounds[0]}–{duration_bounds[1]} seconds). "
+                f"The generated voice track is {spoken_seconds:.1f} seconds, above the requested "
+                f"{duration_label} maximum ({duration_bounds[1]} seconds). "
                 "The project and scene outputs were preserved; revise the narration and retry."
             )
 
