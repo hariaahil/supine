@@ -162,6 +162,41 @@ class JobStoreTests(unittest.TestCase):
             self.assertIsNotNone(store.get_story_bible(bible["id"]))
             self.assertIsNotNone(store.get(second["id"]))
 
+    def test_retry_reuses_same_job_and_clears_previous_attempt_activity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = JobStore(root)
+            job = store.create("Paper airplane", {"topic": "How it flies", "auto_plan": False})
+            store.checkpoint(job["id"], "narration", "failed", "Narration too short")
+            job_dir = root / "jobs" / job["id"]
+            job_dir.mkdir(parents=True)
+            (job_dir / "old-frame.png").write_bytes(b"old")
+            store.update(job["id"], status="failed", stage="failed", progress=75, error="Narration too short")
+            retried = store.reset_for_retry(job["id"], {"topic": "How it flies", "auto_plan": True})
+            self.assertEqual(retried["id"], job["id"])
+            self.assertEqual(retried["status"], "queued")
+            self.assertEqual(retried["progress"], 0)
+            self.assertIsNone(retried["error"])
+            self.assertTrue(retried["payload"]["auto_plan"])
+            self.assertEqual(retried["checkpoints"], [])
+            self.assertEqual(store.list_events(job["id"]), [])
+            self.assertFalse(job_dir.exists())
+
+    def test_cleanup_old_finished_jobs_keeps_latest_and_preserves_active_jobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(Path(directory))
+            old = store.create("Old", {})
+            store.update(old["id"], status="completed")
+            latest = store.create("Latest", {})
+            store.update(latest["id"], status="failed")
+            active = store.create("Active", {})
+            result = store.cleanup_old_finished_jobs()
+            self.assertEqual(result["kept_job_id"], latest["id"])
+            self.assertEqual(result["deleted_job_ids"], [old["id"]])
+            self.assertIsNone(store.get(old["id"]))
+            self.assertIsNotNone(store.get(latest["id"]))
+            self.assertIsNotNone(store.get(active["id"]))
+
     def test_delete_job_rejects_queued_or_running_productions(self):
         with tempfile.TemporaryDirectory() as directory:
             store = JobStore(Path(directory))
