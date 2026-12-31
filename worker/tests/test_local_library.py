@@ -4,10 +4,16 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from frameforge.local_library import LocalLibrary, MAX_UPLOAD_BYTES
+from frameforge.local_library import LocalLibrary, MAX_UPLOAD_BYTES, _safe_name
 
 
 class LocalLibraryTests(unittest.TestCase):
+    def test_rejects_windows_device_and_invalid_file_names(self):
+        for name in ("CON", "nul.txt", "COM1", "bad/name.mp4", "trailing."):
+            with self.subTest(name=name):
+                self.assertFalse(_safe_name(name))
+        self.assertTrue(_safe_name("scene-01.mp4"))
+
     def test_creates_default_local_library_structure(self):
         with tempfile.TemporaryDirectory() as directory:
             library = LocalLibrary(Path(directory) / "worker")
