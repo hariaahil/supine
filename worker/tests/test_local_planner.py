@@ -119,6 +119,18 @@ class LocalPlannerTests(unittest.TestCase):
             "Searching public source references for the requested topic and production brief.",
         )
         self.assertNotIn("Ramayana", research_start)
+        planning_start = next(
+            detail for stage, status, detail in progress
+            if stage == "ollama_planning" and status == "running"
+        )
+        self.assertIn("topic-specific production brief", planning_start)
+        self.assertNotIn("character-continuity", planning_start)
+        planning_complete = next(
+            detail for stage, status, detail in progress
+            if stage == "ollama_planning" and status == "complete"
+        )
+        self.assertIn("educational claims", planning_complete)
+        self.assertNotIn("character continuity", planning_complete)
         self.assertEqual(plan["planner"]["name"], "Ollama")
         self.assertEqual(plan["storyboard"][0]["category"], "aircraft")
         self.assertEqual(plan["storyboard"][0]["camera"], "Slow orbit")
