@@ -133,6 +133,7 @@ type StoredWorkerJobSummary = {
   topic?: string;
   aspect_ratio?: string;
   duration_label?: string | null;
+  source_project_id?: string;
   video_available?: boolean;
   updated?: number;
 };
@@ -387,6 +388,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               : summary.status === "queued" ? "queued" : "running";
             byId.set(id, {
               id,
+              projectId: summary.source_project_id ?? previous?.projectId,
               topic: summary.topic ?? previous?.topic ?? summary.title,
               format: (summary.aspect_ratio ?? "16:9") + " · Local production",
               duration: summary.duration_label ?? previous?.duration ?? "2–3 minutes",
