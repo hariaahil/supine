@@ -1120,6 +1120,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
           <Link className={`nav-item ${activeSection === "create" ? "active" : ""}`} aria-current={activeSection === "create" ? "page" : undefined} href="/production/new"><span>＋</span> New production</Link>
           <Link className={`nav-item ${activeSection === "projects" ? "active" : ""}`} aria-current={activeSection === "projects" ? "page" : undefined} href="/projects"><span>▤</span> Projects</Link>
           <Link className={`nav-item ${activeSection === "pipeline" ? "active" : ""}`} aria-current={activeSection === "pipeline" ? "page" : undefined} href="/pipeline"><span>⌘</span> Production pipeline</Link>
+          <Link className={`nav-item ${activeSection === "assets" ? "active" : ""}`} aria-current={activeSection === "assets" ? "page" : undefined} href="/assets"><span>▧</span> Asset library</Link>
           <div className="nav-group-label">SYSTEM</div>
           <Link className={`nav-item ${activeSection === "pc-tools" ? "active" : ""}`} aria-current={activeSection === "pc-tools" ? "page" : undefined} href="/settings/connections"><span>⌁</span> PC &amp; tools</Link>
         </nav>
@@ -1291,6 +1292,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
               </div>
             </section>
           </>}
+          {activeSection === "assets" && <LocalAssetLibrary workerUrl={workerUrl} workerToken={workerToken} connected={workerStatus === "connected"} />}
           {activeSection === "pc-tools" && <>
 <section className="create-card" id="local-worker">
             <div className="section-heading"><div><div className="eyebrow">OPEN-SOURCE RENDER ENGINE</div><h2>Connect your PC</h2></div><span className="step-label">LOCAL WORKER</span></div>
@@ -1340,6 +1342,7 @@ export default function StudioDashboard({ section }: { section: StudioSection })
         <Link className={activeSection === "create" ? "active" : ""} href="/production/new"><span>＋</span><small>Create</small></Link>
         <Link className={activeSection === "projects" ? "active" : ""} href="/projects"><span>▤</span><small>Projects</small></Link>
         <Link className={activeSection === "pipeline" ? "active" : ""} href="/pipeline"><span>⌘</span><small>Pipeline</small></Link>
+        <Link className={activeSection === "assets" ? "active" : ""} href="/assets"><span>▧</span><small>Assets</small></Link>
         <Link className={activeSection === "pc-tools" ? "active" : ""} href="/settings/connections"><span>⌁</span><small>PC tools</small></Link>
       </nav>
     </main>
