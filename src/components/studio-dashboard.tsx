@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import LiveProductionMonitor from "@/components/live-production-monitor";\nimport LocalAssetLibrary from "@/components/local-asset-library";
+import LiveProductionMonitor from "@/components/live-production-monitor";
+import LocalAssetLibrary from "@/components/local-asset-library";
 import { DEFAULT_LOCAL_WORKER_URL, DEFAULT_REMOTE_WORKER_URL, normalizeWorkerBaseUrl, validateWorkerRequestUrl } from "@/lib/local-worker-url";
 
 type StudioSection = "overview" | "create" | "projects" | "pipeline" | "assets" | "pc-tools";
