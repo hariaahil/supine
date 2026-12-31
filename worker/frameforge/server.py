@@ -69,6 +69,7 @@ class JobRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_label: Literal["60–90 seconds", "2–3 minutes", "3–5 minutes", "5–10 minutes", "Story-determined (90 seconds minimum)"] | None = None
     visual_engine: Literal["blender", "wan22"] = "blender"
+    source_project_id: str | None = Field(default=None, max_length=64)
     storyboard: list[StoryboardScene] = Field(default_factory=list, max_length=MAX_SCENES)
     visual_plan: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_SCENES)
 
