@@ -5,8 +5,24 @@ import {
   type StudioDocument,
 } from './src/studio';
 
+interface DurableStorage {
+  get<T>(key: string): Promise<T | undefined>;
+  put<T>(key: string, value: T): Promise<void>;
+}
+
+interface DurableState {
+  storage: DurableStorage;
+  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
+}
+
+interface DurableNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+}
+
 interface Env {
   ASSETS: Fetcher;
+  STUDIO_STATE: DurableNamespace;
 }
 
 interface JsonRpcRequest {
@@ -29,27 +45,26 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-let inMemoryDoc: StudioDocument = createInitialStudioDocument();
+/**
+ * A single Durable Object owns the canonical Studio document. Serializing
+ * requests here prevents concurrent MCP calls from overwriting one another,
+ * and storage survives Worker isolate restarts.
+ */
+export class StudioStateDO {
+  constructor(private readonly state: DurableState) {}
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
+  async fetch(request: Request): Promise<Response> {
+    return this.state.blockConcurrencyWhile(async () => {
+      let doc = (await this.state.storage.get<StudioDocument>('document')) ?? createInitialStudioDocument();
 
-    if (request.method === 'OPTIONS' && url.pathname === '/mcp') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
-    if (url.pathname === '/' || url.pathname === '/mcp/') {
-      url.pathname = '/mcp';
-      return Response.redirect(url.toString(), 308);
-    }
-
-    if (url.pathname === '/mcp' && request.method === 'POST') {
       let rpc: JsonRpcRequest;
       try {
         rpc = (await request.json()) as JsonRpcRequest;
       } catch {
-        return jsonResponse({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+        return jsonResponse(
+          { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
+          400,
+        );
       }
 
       const id = rpc.id ?? null;
@@ -61,7 +76,7 @@ export default {
           result: {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'supine-studio', version: '0.2.0' },
+            serverInfo: { name: 'supine-studio', version: '0.3.0' },
           },
         });
       }
@@ -71,10 +86,10 @@ export default {
           jsonrpc: '2.0',
           id,
           result: {
-            tools: MCP_TOOLS.map(t => ({
-              name: t.name,
-              description: t.description,
-              inputSchema: t.inputSchema,
+            tools: MCP_TOOLS.map(tool => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
             })),
           },
         });
@@ -83,30 +98,58 @@ export default {
       if (rpc.method === 'tools/call') {
         const name = String(rpc.params?.name ?? '');
         const args = (rpc.params?.arguments ?? {}) as Record<string, unknown>;
-        const result = executeMcpTool(inMemoryDoc, name, args);
+        const result = executeMcpTool(doc, name, args);
+
         if (result.ok) {
-          inMemoryDoc = result.document;
+          doc = result.document;
+          await this.state.storage.put('document', doc);
         }
+
         return jsonResponse({
           jsonrpc: '2.0',
           id,
           result: {
             isError: !result.ok,
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(result.ok ? { ok: true, tool: name, data: result.data } : { ok: false, tool: name, error: result.error }, null, 2),
-              },
-            ],
+            content: [{
+              type: 'text',
+              text: JSON.stringify(
+                result.ok
+                  ? { ok: true, tool: name, data: result.data }
+                  : { ok: false, tool: name, error: result.error },
+                null,
+                2,
+              ),
+            }],
           },
         });
       }
 
-      return jsonResponse({
-        jsonrpc: '2.0',
-        id,
-        error: { code: -32601, message: `Method not found: ${String(rpc.method)}` },
-      }, 404);
+      return jsonResponse(
+        { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${String(rpc.method)}` } },
+        404,
+      );
+    });
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/mcp' && request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    // Keep the Studio UI at the root domain. Only the trailing-slash MCP
+    // endpoint redirects to the canonical /mcp route.
+    if (url.pathname === '/mcp/') {
+      url.pathname = '/mcp';
+      return Response.redirect(url.toString(), 308);
+    }
+
+    if (url.pathname === '/mcp' && request.method === 'POST') {
+      const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
+      return env.STUDIO_STATE.get(id).fetch(request);
     }
 
     return env.ASSETS.fetch(request);
