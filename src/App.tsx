@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AudioLines, ChevronDown, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut, Trash2, Save, FileUp } from 'lucide-react';
+import { Activity, AudioLines, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut, Trash2, Save, FileUp } from 'lucide-react';
 import { initialProject, type StudioProject, type Track, type Clip } from './project';
 import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';
 import { createMotionPresetKeyframes, DEFAULT_TRANSFORM, sampleTransform, upsertKeyframe, type MotionPreset, type Transform } from './animation';
@@ -12,7 +12,7 @@ const readProject = (): StudioProject => {
   try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const value = JSON.parse(raw); if (isStudioProject(value)) return (value as {project?:StudioProject}).project ?? value as StudioProject; } } catch {}
   return initialProject;
 };
-const readAssets = (projectId?: string): Record<string,string> => { try { const value: unknown = JSON.parse(localStorage.getItem(projectId ? ASSET_KEY + '.' + projectId : ASSET_KEY) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string,string] => typeof entry[1] === 'string')) : {}; } catch { return {}; } };
+const readAssets = (projectId?: string): Record<string,string> => { try { const value: unknown = JSON.parse((localStorage.getItem(projectId ? ASSET_KEY + '.' + projectId : ASSET_KEY) ?? (projectId === 'project-demo' ? localStorage.getItem(ASSET_KEY) : null)) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string,string] => typeof entry[1] === 'string')) : {}; } catch { return {}; } };
 const uid = () => crypto.randomUUID?.() ?? 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2,7);
 
 export default function App() {
