@@ -1,6 +1,6 @@
 # Supine — AI Animation Studio
 
-A browser-based, editable 2D animation workspace built with React, TypeScript and Vite. Production is served as static assets by the Cloudflare Worker `frameforge-studio`.
+A browser-based, editable 2D animation workspace built with React, TypeScript and Vite. Production is served by the Cloudflare Worker `frameforge-studio` at **https://studio.targetbud.com/mcp**. The root URL permanently redirects to `/mcp`.
 
 ## Current working features
 
