@@ -1,4 +1,5 @@
-import type { Clip, StudioProject, TrackKind } from './project';\nimport { sampleTransform } from './animation';
+import type { Clip, StudioProject, TrackKind } from './project';
+import { sampleTransform } from './animation';
 
 export type RenderOptions = { width?: number; height?: number; onAssetReady?: () => void };
 type ActiveClip = Clip & { kind: TrackKind };

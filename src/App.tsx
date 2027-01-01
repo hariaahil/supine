@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AudioLines, ChevronDown, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut, Trash2, Save, FileUp } from 'lucide-react';
 import { initialProject, type StudioProject, type Track, type Clip } from './project';
-import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';\nimport { sampleTransform, upsertKeyframe, type Transform } from './animation';
+import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';
+import { sampleTransform, upsertKeyframe, type Transform } from './animation';
 
 const STORE_KEY = 'supine.studio.project.v1';
 const ASSET_KEY = 'supine.studio.assets.v1';

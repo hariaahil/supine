@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clipAt, isStudioProject, makeProjectSnapshot } from './engine';
-import { initialProject } from './project';\nimport { sampleTransform, upsertKeyframe } from './animation';
+import { initialProject } from './project';
+import { sampleTransform, upsertKeyframe } from './animation';
 
 describe('studio project utilities', () => {
   it('accepts the bundled starter project', () => {
