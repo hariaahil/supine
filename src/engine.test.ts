@@ -44,4 +44,11 @@ describe('studio project utilities', () => {
     const project = { ...initialProject, tracks: initialProject.tracks.map((track, index) => index === 1 ? { ...track, clips: [clip] } : track) };
     expect(isStudioProject(project)).toBe(false);
   });
+
+  it('rejects duplicate track and clip identifiers', () => {
+    const duplicateTrack = { ...initialProject, tracks: [...initialProject.tracks, { ...initialProject.tracks[0] }] };
+    const duplicateClip = { ...initialProject, tracks: initialProject.tracks.map((track, index) => index === 1 ? { ...track, clips: [...track.clips, { ...initialProject.tracks[0].clips[0] }] } : track) };
+    expect(isStudioProject(duplicateTrack)).toBe(false);
+    expect(isStudioProject(duplicateClip)).toBe(false);
+  });
 });
