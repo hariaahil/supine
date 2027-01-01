@@ -7,16 +7,19 @@ import { StudioWorkbench } from './studio/StudioWorkbench';
 
 const STORE_KEY = 'supine.studio.project.v1';
 const ASSET_KEY = 'supine.studio.assets.v1';
+type ProjectOption = { id: string; name: string };
 const readProject = (): StudioProject => {
   try { const raw = localStorage.getItem(STORE_KEY); if (raw) { const value = JSON.parse(raw); if (isStudioProject(value)) return (value as {project?:StudioProject}).project ?? value as StudioProject; } } catch {}
   return initialProject;
 };
-const readAssets = (): Record<string,string> => { try { const value: unknown = JSON.parse(localStorage.getItem(ASSET_KEY) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string,string] => typeof entry[1] === 'string')) : {}; } catch { return {}; } };
+const readAssets = (projectId?: string): Record<string,string> => { try { const value: unknown = JSON.parse(localStorage.getItem(projectId ? ASSET_KEY + '.' + projectId : ASSET_KEY) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string,string] => typeof entry[1] === 'string')) : {}; } catch { return {}; } };
 const uid = () => crypto.randomUUID?.() ?? 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2,7);
 
 export default function App() {
   const [project,setProject] = useState<StudioProject>(readProject);
   const [assets,setAssets] = useState<Record<string,string>>(readAssets);
+  const [activeProjectId,setActiveProjectId] = useState(project.id);
+  const [projectOptions,setProjectOptions] = useState<ProjectOption[]>([{ id: project.id, name: project.name }]);
   const [selected,setSelected] = useState(project.tracks.flatMap(track=>track.clips)[0]?.id ?? '');
   const [prompt,setPrompt] = useState('');
   const [showHub,setShowHub] = useState(false);
@@ -61,14 +64,17 @@ export default function App() {
       try {
         const response = await fetch('/api/studio');
         if (!response.ok) throw new Error('Shared project load failed (' + response.status + ')');
-        const payload = await response.json() as { document?: { project?: StudioProject } };
+        const payload = await response.json() as { document?: { project?: StudioProject }; activeProjectId?: string; projects?: ProjectOption[] };
         const remoteProject = payload.document?.project;
+        if (payload.projects) setProjectOptions(payload.projects);
+        if (payload.activeProjectId) setActiveProjectId(payload.activeProjectId);
         if (!active || !remoteProject || !Array.isArray(remoteProject.tracks)) return;
         const snapshot = JSON.stringify(remoteProject);
         if (!sharedHydratedRef.current) {
           sharedHydratedRef.current = true;
           sharedSnapshotRef.current = snapshot;
           setProject(remoteProject);
+          setAssets(readAssets(payload.activeProjectId || remoteProject.id));
           const firstClip = remoteProject.tracks.flatMap(track => track.clips)[0];
           setSelected(firstClip?.id ?? '');
           setTime(0);
@@ -78,6 +84,7 @@ export default function App() {
         if (snapshot !== sharedSnapshotRef.current) {
           sharedSnapshotRef.current = snapshot;
           setProject(remoteProject);
+          setAssets(readAssets(payload.activeProjectId || remoteProject.id));
           setSelected(current => remoteProject.tracks.flatMap(track => track.clips).some(item => item.id === current)
             ? current
             : remoteProject.tracks.flatMap(track => track.clips)[0]?.id ?? '');
@@ -100,7 +107,7 @@ export default function App() {
         const response = await fetch('/api/studio', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ document: { project } }),
+          body: JSON.stringify({ document: { project }, projectId: activeProjectId }),
         });
         if (!response.ok) throw new Error('Shared project save failed (' + response.status + ')');
         sharedSnapshotRef.current = snapshot;
@@ -109,8 +116,8 @@ export default function App() {
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [project]);
-  useEffect(()=>{ try { localStorage.setItem(ASSET_KEY,JSON.stringify(assets)); } catch { setNotice('Asset storage is full. Export the project and assets to keep a backup.'); } },[assets]);
+  }, [project, activeProjectId]);
+  useEffect(()=>{ try { localStorage.setItem(ASSET_KEY + '.' + activeProjectId,JSON.stringify(assets)); } catch { setNotice('Asset storage is full. Export the project and assets to keep a backup.'); } },[assets]);
   useEffect(()=>{ const canvas=canvasRef.current; if(!canvas)return; const ctx=canvas.getContext('2d'); if(ctx) drawFrame(ctx,project,time,assets,{onAssetReady:()=>{const latest=renderStateRef.current;drawFrame(ctx,latest.project,latest.time,latest.assets);}}); },[project,time,assets]);
   useEffect(()=>{ if(!playing)return; const tick=(now:number)=>{ if(!lastRef.current)lastRef.current=now; const dt=(now-lastRef.current)/1000; lastRef.current=now; setTime(t=>{const next=t+dt; if(next>=project.duration){setPlaying(false);return project.duration;}return next;}); rafRef.current=requestAnimationFrame(tick); }; rafRef.current=requestAnimationFrame(tick); return ()=>{cancelAnimationFrame(rafRef.current);lastRef.current=0;}; },[playing,project.duration]);
   const commit=useCallback((next:StudioProject)=>{setHistory(h=>[...h.slice(-39),project]);setFuture([]);setProject({...next,revision:project.revision+1});},[project]);
@@ -122,6 +129,25 @@ export default function App() {
   const undo=()=>{if(!history.length)return;setFuture(f=>[project,...f]);setProject(history[history.length-1]);setHistory(h=>h.slice(0,-1));};
   const redo=()=>{if(!future.length)return;setHistory(h=>[...h,project]);setProject(future[0]);setFuture(f=>f.slice(1));};
   const download=(name:string,content:BlobPart,type='application/json')=>{const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const applyProjectResponse = (payload: { document?: { project?: StudioProject }; activeProjectId?: string; projects?: ProjectOption[] }) => {
+    const next = payload.document?.project;
+    if (payload.projects) setProjectOptions(payload.projects);
+    if (payload.activeProjectId) setActiveProjectId(payload.activeProjectId);
+    if (next) {
+      setProject(next); setAssets(readAssets(payload.activeProjectId || next.id));
+      setSelected(next.tracks.flatMap(track => track.clips)[0]?.id ?? ''); setTime(0); setPlaying(false);
+      setHistory([]); setFuture([]); sharedSnapshotRef.current = JSON.stringify(next); sharedHydratedRef.current = true;
+      setNotice('Opened project: ' + next.name);
+    }
+  };
+  const projectAction = async (action: 'create' | 'switch' | 'duplicate' | 'delete', projectId?: string) => {
+    try {
+      const response = await fetch('/api/studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, projectId, name: action === 'create' ? 'Untitled Project' : undefined }) });
+      const payload = await response.json() as { error?: string; document?: { project?: StudioProject }; activeProjectId?: string; projects?: ProjectOption[] };
+      if (!response.ok) throw new Error(payload.error || 'Project action failed');
+      applyProjectResponse(payload);
+    } catch (error) { setNotice('Could not change project: ' + String(error)); }
+  };
   const exportProject=()=>{download(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.supine.json',makeProjectSnapshot(project,assets));setNotice('Project and imported assets exported.');};
   const importProject=(file?:File)=>{if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const parsed:unknown=JSON.parse(String(reader.result));if(!isStudioProject(parsed))throw new Error('Invalid project file');const wrapper=parsed as {project?:StudioProject;assets?:unknown};const p=wrapper.project??parsed as StudioProject;setProject(p);const importedAssets=wrapper.assets&&typeof wrapper.assets==='object'&&!Array.isArray(wrapper.assets)?Object.fromEntries(Object.entries(wrapper.assets).filter((entry):entry is [string,string]=>typeof entry[1]==='string')):{};setAssets(importedAssets);setHistory([]);setFuture([]);setSelected(p.tracks.flatMap(t=>t.clips)[0]?.id??'');setTime(0);setPlaying(false);setNotice('Project and imported assets loaded successfully.');}catch{setNotice('Could not import: this is not a valid Supine project file.');}};reader.readAsText(file);};
   const importAssets=(files:FileList|null)=>{if(!files)return;const selectedFiles=Array.from(files).filter(file=>file.type.startsWith('image/'));if(!selectedFiles.length){setNotice('Choose one or more image files to import.');return;}if(selectedFiles.some(file=>file.size>1024*1024)){setNotice('Each image must be 1 MB or smaller for reliable browser storage.');return;}if(selectedFiles.reduce((total,file)=>total+file.size,0)>2.5*1024*1024){setNotice('Import up to 2.5 MB of images at a time. Export a project backup before importing more.');return;}let completed=0;selectedFiles.forEach(file=>{const reader=new FileReader();reader.onerror=()=>setNotice('Could not read '+file.name+'.');reader.onload=()=>{const id=uid();const start=Math.min(time,Math.max(0,project.duration-.1));const c:Clip={id,name:file.name.replace(/\.[^.]+$/,''),start,duration:Math.max(.1,project.duration-start),color:'#8058b8'};setAssets(a=>({...a,[id]:String(reader.result)}));setProject(p=>{const characterTrack=p.tracks.find(t=>t.kind==='character');if(characterTrack)return {...p,revision:p.revision+1,tracks:p.tracks.map(t=>t.id===characterTrack.id?{...t,clips:[...t.clips,c]}:t)};const newTrack:Track={id:uid(),name:'Characters',kind:'character',clips:[c]};return {...p,revision:p.revision+1,tracks:[...p.tracks,newTrack]};});setSelected(id);completed+=1;if(completed===selectedFiles.length)setNotice('Imported '+completed+' image asset(s).');};reader.readAsDataURL(file);});setNotice('Importing image assets…');};
@@ -136,7 +162,7 @@ export default function App() {
   const exportVideo=()=>{const canvas=canvasRef.current;if(!canvas)return;if(!('MediaRecorder'in window)||!canvas.captureStream){setNotice('Video recording is not supported in this browser.');return;}setPlaying(false);try{const stream=canvas.captureStream(24);const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);const chunks:BlobPart[]=[];const duration=Math.min(project.duration,60);const ctx=canvas.getContext('2d');let frame=0;let timer=0;recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onerror=()=>{window.clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());setNotice('Video recording failed in this browser.');};recorder.onstop=()=>{window.clearTimeout(timer);download(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.webm',new Blob(chunks,{type:recorder.mimeType||'video/webm'}),'video/webm');stream.getTracks().forEach(t=>t.stop());setNotice('WebM preview export completed.');};const capture=()=>{const current=Math.min(duration,frame/24);if(ctx)drawFrame(ctx,project,current,assets);setTime(current);frame+=1;if(current>=duration){recorder.stop();return;}timer=window.setTimeout(capture,1000/24);};setTime(0);if(ctx)drawFrame(ctx,project,0,assets);recorder.start();capture();setNotice('Recording preview to WebM at 24 FPS…');}catch{setNotice('Could not start video recording in this browser.');}}; 
   const trackIcon=(kind:Track['kind'])=>kind==='video'?'V':kind==='character'?'C':kind==='voice'?'D':kind==='music'?'M':'S';
   return <div className="app-shell">
-    <header className="topbar"><div className="brand"><div className="brand-icon"><Clapperboard size={19}/></div><div><b>SUPINE<span> STUDIO</span></b><small>2D ANIMATION WORKSPACE</small></div></div><div className="project-name"><i/>{project.name}<ChevronDown size={14}/><small>Autosaved · Rev {project.revision}</small></div><div className="top-actions"><button className="icon-btn" onClick={undo} title="Undo" disabled={!history.length}><Undo2 size={17}/></button><button className="icon-btn" onClick={redo} title="Redo" disabled={!future.length}><Redo2 size={17}/></button><button className="secondary" onClick={()=>projectRef.current?.click()}><FileUp size={15}/> Open</button><button className="secondary" onClick={()=>fileRef.current?.click()}><Upload size={15}/> Import media</button><button className="secondary" onClick={()=>setShowHub(true)}><Sparkles size={15}/> Studio Hub</button><button className="primary" onClick={exportVideo}><Download size={15}/> Render WebM</button><input ref={projectRef} hidden type="file" accept=".json,.supine.json,application/json" onChange={e=>importProject(e.target.files?.[0])}/><input ref={fileRef} hidden type="file" accept="image/*" multiple onChange={e=>importAssets(e.target.files)}/></div></header>
+    <header className="topbar"><div className="brand"><div className="brand-icon"><Clapperboard size={19}/></div><div><b>SUPINE<span> STUDIO</span></b><small>2D ANIMATION WORKSPACE</small></div></div><div className="project-name"><i/><select aria-label="Switch project" className="project-switcher" value={activeProjectId} onChange={e=>void projectAction('switch',e.target.value)}>{projectOptions.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><small>Autosaved · Rev {project.revision}</small><button className="tiny-icon" title="Create project" onClick={()=>void projectAction('create')}><Plus size={14}/></button><button className="tiny-icon" title="Duplicate project" onClick={()=>void projectAction('duplicate',activeProjectId)}><FileUp size={14}/></button></div><div className="top-actions"><button className="icon-btn" onClick={undo} title="Undo" disabled={!history.length}><Undo2 size={17}/></button><button className="icon-btn" onClick={redo} title="Redo" disabled={!future.length}><Redo2 size={17}/></button><button className="secondary" onClick={()=>projectRef.current?.click()}><FileUp size={15}/> Open</button><button className="secondary" onClick={()=>fileRef.current?.click()}><Upload size={15}/> Import media</button><button className="secondary" onClick={()=>setShowHub(true)}><Sparkles size={15}/> Studio Hub</button><button className="primary" onClick={exportVideo}><Download size={15}/> Render WebM</button><input ref={projectRef} hidden type="file" accept=".json,.supine.json,application/json" onChange={e=>importProject(e.target.files?.[0])}/><input ref={fileRef} hidden type="file" accept="image/*" multiple onChange={e=>importAssets(e.target.files)}/></div></header>
     <div className="workspace">
       <aside className="left-panel"><div className="panel-heading">WORKSPACE</div><button className="nav-item active"><Film size={16}/> Editor</button><button className="nav-item" onClick={()=>fileRef.current?.click()}><FolderOpen size={16}/> Asset library</button><button className="nav-item" onClick={()=>setNotice('Character clips are managed on the Characters track.') }><Users size={16}/> Characters</button><button className="nav-item" onClick={addScene}><Layers3 size={16}/> Add scene</button><button className="nav-item" onClick={()=>setNotice('Use the timeline and playback controls to preview animation.') }><Activity size={16}/> Animation</button><div className="assets-heading">PROJECT ASSETS <button className="tiny-icon" onClick={()=>fileRef.current?.click()}><Plus size={14}/></button></div>{Object.entries(assets).map(([id,url])=><div className="asset-card" key={id}><img className="asset-image" src={url} alt="Imported asset"/><div><b>{id.slice(0,12)}</b><small>Imported image</small></div></div>)}{!Object.keys(assets).length&&<div className="asset-empty">No imported assets yet</div>}<div className="left-bottom"><div className="storage"><small>PROJECT STORAGE</small><b>{Object.keys(assets).length} imported assets</b><div className="meter"><i style={{width:Math.min(100,Object.keys(assets).length*8)+'%'}}/></div></div><button className="nav-item" onClick={exportProject}><Save size={16}/> Save project file</button><button className="nav-item" onClick={()=>setNotice('Project data and imported image assets are stored in this browser. Export a project file for backup.') }><Settings2 size={16}/> Storage settings</button></div></aside>
       <main className="editor"><div className="editor-toolbar"><div className="tool-group"><button className="tool active"><MousePointer2 size={15}/></button><button className="tool" onClick={deleteSelected} title="Delete selected clip"><Scissors size={15}/></button><button className="tool" onClick={addTrack}><Layers3 size={14}/></button></div><div className="crumb">EDITOR <span>/</span> TIMELINE</div><div className="tool-group"><button className="tool" onClick={()=>setZoom(z=>Math.max(.5,z-.25))}><ZoomOut size={15}/></button><span className="zoom-label">{Math.round(zoom*100)}%</span><button className="tool" onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={15}/></button></div></div>
