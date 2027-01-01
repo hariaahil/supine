@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MCP_TOOLS,
   createInitialStudioDocument,
@@ -63,10 +63,54 @@ const VFX_TYPES: VfxType[] = [
 export interface StudioWorkbenchProps {
   onClose: () => void;
   projectName: string;
+  project: StudioDocument['project'];
+  onProjectChange: (project: StudioDocument['project']) => void;
 }
 
-export function StudioWorkbench({ onClose, projectName }: StudioWorkbenchProps) {
-  const [doc, setDoc] = useState<StudioDocument>(() => createInitialStudioDocument(projectName));
+export function StudioWorkbench({ onClose, projectName, project, onProjectChange }: StudioWorkbenchProps) {
+  const [doc, setDoc] = useState<StudioDocument>(() => ({ ...createInitialStudioDocument(projectName), project }));
+  const hydratedRef = useRef(false);
+  const lastProjectRef = useRef(JSON.stringify(project));
+
+  // The editor and MCP tools share the Durable Object document. Polling makes
+  // generations created by external MCP clients appear in an already-open UI.
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/studio');
+        if (!response.ok) throw new Error(`Studio sync failed (${response.status})`);
+        const payload = await response.json() as { document?: StudioDocument };
+        if (!payload.document || !active) return;
+        hydratedRef.current = true;
+        setDoc(current => JSON.stringify(current) === JSON.stringify(payload.document) ? current : payload.document!);
+        const nextProject = JSON.stringify(payload.document.project);
+        if (nextProject !== lastProjectRef.current) {
+          lastProjectRef.current = nextProject;
+          onProjectChange(payload.document.project);
+        }
+      } catch (error) {
+        if (active) setToolOutput(JSON.stringify({ ok: false, error: String(error) }, null, 2));
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [onProjectChange]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const nextProject = JSON.stringify(doc.project);
+    if (nextProject !== lastProjectRef.current) {
+      lastProjectRef.current = nextProject;
+      onProjectChange(doc.project);
+    }
+    void fetch('/api/studio', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: doc }),
+    }).catch(error => setToolOutput(JSON.stringify({ ok: false, error: `Could not save Studio state: ${String(error)}` }, null, 2)));
+  }, [doc, onProjectChange]);
   const [tab, setTab] = useState<HubTab>('mcp');
 
   // MCP Console state
