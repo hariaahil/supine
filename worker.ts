@@ -167,10 +167,6 @@ export default {
       return env.STUDIO_STATE.get(id).fetch(new Request(target, request));
     }
 
-    if (url.pathname === '/mcp' && request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
     // Keep the Studio UI at the root domain. Only the trailing-slash MCP
     // endpoint redirects to the canonical /mcp route.
     if (url.pathname === '/mcp/') {
