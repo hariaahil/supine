@@ -75,21 +75,28 @@ export function isStudioProject(value: unknown): value is StudioProject {
   const candidate = value as Record<string, unknown>;
   const p = candidate.project && typeof candidate.project === 'object' ? candidate.project as Record<string, unknown> : candidate;
   if (typeof p.id !== 'string' || typeof p.name !== 'string' || !Number.isFinite(p.duration) || (p.duration as number) <= 0 || !Number.isFinite(p.revision) || !Array.isArray(p.tracks)) return false;
-  const trackIds = new Set<string>();\n  const clipIds = new Set<string>();\n  return p.tracks.every((track: unknown) => {
+  const trackIds = new Set<string>();
+  const clipIds = new Set<string>();
+  return p.tracks.every((track: unknown) => {
     if (!track || typeof track !== 'object' || Array.isArray(track)) return false;
     const t = track as Record<string, unknown>;
-    if (typeof t.id !== 'string' || trackIds.has(t.id) || typeof t.name !== 'string' || !['video','character','voice','music','sfx'].includes(String(t.kind)) || !Array.isArray(t.clips)) return false;\n    trackIds.add(t.id);
+    if (typeof t.id !== 'string' || trackIds.has(t.id) || typeof t.name !== 'string' || !['video','character','voice','music','sfx'].includes(String(t.kind)) || !Array.isArray(t.clips)) return false;
+    trackIds.add(t.id);
     return t.clips.every((clip: unknown) => {
       if (!clip || typeof clip !== 'object' || Array.isArray(clip)) return false;
       const c = clip as Record<string, unknown>;
-      if (typeof c.id !== 'string' || clipIds.has(c.id)) return false;\n      clipIds.add(c.id);\n      const baseValid = typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.start) && (c.start as number) >= 0 && Number.isFinite(c.duration) && (c.duration as number) > 0 && (c.start as number) + (c.duration as number) <= (p.duration as number) + 0.0001 && typeof c.color === 'string';
+      if (typeof c.id !== 'string' || clipIds.has(c.id)) return false;
+      clipIds.add(c.id);
+      const baseValid = typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.start) && (c.start as number) >= 0 && Number.isFinite(c.duration) && (c.duration as number) > 0 && (c.start as number) + (c.duration as number) <= (p.duration as number) + 0.0001 && typeof c.color === 'string';
       if (!baseValid) return false;
       if (c.keyframes === undefined) return true;
       if (!Array.isArray(c.keyframes)) return false;
       return c.keyframes.every((frame: unknown) => {
         if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return false;
         const k = frame as Record<string, unknown>;
-        if (typeof k.id !== 'string' || keyframeIds.has(k.id)) return false;\n        keyframeIds.add(k.id);\n        return Number.isFinite(k.time) && (k.time as number) >= 0 && (k.time as number) <= (c.duration as number) && Number.isFinite(k.x) && Number.isFinite(k.y) && Number.isFinite(k.scale) && (k.scale as number) > 0 && Number.isFinite(k.rotation) && Number.isFinite(k.opacity) && (k.opacity as number) >= 0 && (k.opacity as number) <= 1;
+        if (typeof k.id !== 'string' || keyframeIds.has(k.id)) return false;
+        keyframeIds.add(k.id);
+        return Number.isFinite(k.time) && (k.time as number) >= 0 && (k.time as number) <= (c.duration as number) && Number.isFinite(k.x) && Number.isFinite(k.y) && Number.isFinite(k.scale) && (k.scale as number) > 0 && Number.isFinite(k.rotation) && Number.isFinite(k.opacity) && (k.opacity as number) >= 0 && (k.opacity as number) <= 1;
       });
     });
   });
