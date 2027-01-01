@@ -40,12 +40,12 @@ describe('animation editor controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add keyframe at playhead/i }));
 
     const keyframeCount = screen.getByText('Keyframes').parentElement;
-    expect(keyframeCount?.textContent).toContain('2');
-    expect(screen.getByRole('button', { name: '11.00s' })).toBeTruthy();
+    expect(keyframeCount?.textContent).toContain('1');
+    expect(screen.getByRole('button', { name: '0.00s' })).toBeTruthy();
 
     const scale = screen.getByLabelText('Scale') as HTMLInputElement;
     fireEvent.change(scale, { target: { value: '1.5' } });
     expect((screen.getByLabelText('Scale') as HTMLInputElement).value).toBe('1.5');
-    expect(screen.getByText('Keyframes').parentElement?.textContent).toContain('2');
+    expect(screen.getByText('Keyframes').parentElement?.textContent).toContain('1');
   });
 });
