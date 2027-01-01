@@ -10,20 +10,20 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "typescript": "latest",
+    "lucide-react": "^0.468.0",
     "react": "latest",
-    "react-dom": "latest",
-    "lucide-react": "^0.468.0"
+    "react-dom": "latest"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "latest",
+    "@testing-library/react": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "vitest": "latest",
     "jsdom": "latest",
-    "@testing-library/react": "latest",
-    "@testing-library/jest-dom": "latest",
+    "vitest": "latest",
     "wrangler": "latest"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }
