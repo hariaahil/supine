@@ -15,11 +15,11 @@ const uid = () => crypto.randomUUID?.() ?? 'id-' + Date.now() + '-' + Math.rando
 export default function App() {
   const [project,setProject] = useState<StudioProject>(readProject);
   const [assets,setAssets] = useState<Record<string,string>>(readAssets);
-  const [selected,setSelected] = useState('scene-02');
+  const [selected,setSelected] = useState(project.tracks.flatMap(track=>track.clips)[0]?.id ?? '');
   const [prompt,setPrompt] = useState('');
   const [messages,setMessages] = useState<string[]>(['Studio is ready. Use the director to add scenes, tracks, or adjust the selected clip.']);
   const [playing,setPlaying] = useState(false);
-  const [time,setTime] = useState(12);
+  const [time,setTime] = useState(Math.min(12,project.duration));
   const [zoom,setZoom] = useState(1);
   const [history,setHistory] = useState<StudioProject[]>([]);
   const [future,setFuture] = useState<StudioProject[]>([]);
