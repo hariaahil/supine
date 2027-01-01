@@ -34,7 +34,7 @@ interface JsonRpcRequest {
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -56,6 +56,26 @@ export class StudioStateDO {
   async fetch(request: Request): Promise<Response> {
     return this.state.blockConcurrencyWhile(async () => {
       let doc = (await this.state.storage.get<StudioDocument>('document')) ?? createInitialStudioDocument();
+
+      // Same-origin document API used by the Studio UI. MCP tools and the
+      // editor now read and write the exact same Durable Object document.
+      const pathname = new URL(request.url).pathname;
+      if (pathname === '/document' && request.method === 'GET') {
+        return jsonResponse({ document: doc });
+      }
+      if (pathname === '/document' && request.method === 'PUT') {
+        try {
+          const payload = await request.json() as { document?: StudioDocument };
+          if (!payload.document?.project || !Array.isArray(payload.document.project.tracks)) {
+            return jsonResponse({ error: 'Invalid Studio document.' }, 400);
+          }
+          doc = payload.document;
+          await this.state.storage.put('document', doc);
+          return jsonResponse({ ok: true, document: doc });
+        } catch {
+          return jsonResponse({ error: 'Invalid JSON document.' }, 400);
+        }
+      }
 
       let rpc: JsonRpcRequest;
       try {
@@ -136,8 +156,15 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === '/mcp' && request.method === 'OPTIONS') {
+    if ((url.pathname === '/mcp' || url.pathname === '/api/studio') && request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (url.pathname === '/api/studio' && (request.method === 'GET' || request.method === 'PUT')) {
+      const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
+      const target = new URL(request.url);
+      target.pathname = '/document';
+      return env.STUDIO_STATE.get(id).fetch(new Request(target, request));
     }
 
     // Keep the Studio UI at the root domain. Only the trailing-slash MCP
