@@ -72,33 +72,96 @@ export class StudioStateDO {
 
   async fetch(request: Request): Promise<Response> {
     return this.state.blockConcurrencyWhile(async () => {
-      const storedDoc = (await this.state.storage.get<StudioDocument>('document')) ?? createInitialStudioDocument();
-      const doc = normalizeStudioDocument(storedDoc);
-      if (JSON.stringify(doc) !== JSON.stringify(storedDoc)) await this.state.storage.put('document', doc);
+      type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
+      const storedDoc = await this.state.storage.get<StudioDocument>('document');
+      let store = await this.state.storage.get<ProjectStore>('projects');
+      if (!store) {
+        const legacy = normalizeStudioDocument(storedDoc ?? createInitialStudioDocument());
+        store = { activeProjectId: legacy.project.id, items: [legacy] };
+        await this.state.storage.put('projects', store);
+      }
+      store.items = store.items.map(normalizeStudioDocument);
+      if (!store.items.some(item => item.project.id === store!.activeProjectId)) {
+        store.activeProjectId = store.items[0]?.project.id ?? createInitialStudioDocument().project.id;
+      }
+      if (!store.items.length) store.items = [createInitialStudioDocument()];
+      const activeIndex = store.items.findIndex(item => item.project.id === store!.activeProjectId);
+      let doc = store.items[activeIndex] ?? store.items[0];
+      await this.state.storage.put('projects', store);
+      await this.state.storage.put('document', doc);
 
       // Same-origin document API used by the Studio UI. MCP tools and the
       // editor now read and write the exact same Durable Object document.
       const pathname = new URL(request.url).pathname;
       if (pathname === '/document' && request.method === 'GET') {
-        return jsonResponse({ document: doc });
+        return jsonResponse({ document: doc, activeProjectId: store.activeProjectId,
+          projects: store.items.map(item => ({ id: item.project.id, name: item.project.name })) });
+      }
+      if (pathname === '/document' && request.method === 'POST') {
+        try {
+          const payload = await request.json() as { action?: string; projectId?: string; name?: string };
+          const action = payload.action;
+          if (action === 'create') {
+            const fresh = createInitialStudioDocument(payload.name?.trim() || 'Untitled Project');
+            fresh.project.id = crypto.randomUUID();
+            fresh.project.tracks = fresh.project.tracks.map(track => ({ ...track, clips: [] }));
+            fresh.scenes = [];
+            fresh.characters = [];
+            fresh.dialogue = [];
+            fresh.assets = [];
+            store.items.push(fresh);
+            store.activeProjectId = fresh.project.id;
+          } else if (action === 'switch') {
+            if (!store.items.some(item => item.project.id === payload.projectId)) return jsonResponse({ error: 'Project not found.' }, 404);
+            store.activeProjectId = payload.projectId!;
+          } else if (action === 'rename') {
+            const target = store.items.find(item => item.project.id === (payload.projectId || store.activeProjectId));
+            if (!target || !payload.name?.trim()) return jsonResponse({ error: 'Project name is required.' }, 400);
+            target.project.name = payload.name.trim();
+            target.project.revision += 1;
+          } else if (action === 'duplicate') {
+            const source = store.items.find(item => item.project.id === (payload.projectId || store.activeProjectId));
+            if (!source) return jsonResponse({ error: 'Project not found.' }, 404);
+            const copy = structuredClone(source);
+            copy.project.id = crypto.randomUUID();
+            copy.project.name = payload.name?.trim() || source.project.name + ' Copy';
+            copy.project.revision = 1;
+            store.items.push(copy);
+            store.activeProjectId = copy.project.id;
+          } else if (action === 'delete') {
+            if (store.items.length <= 1) return jsonResponse({ error: 'At least one project must remain.' }, 400);
+            store.items = store.items.filter(item => item.project.id !== payload.projectId);
+            if (store.activeProjectId === payload.projectId) store.activeProjectId = store.items[0].project.id;
+          } else return jsonResponse({ error: 'Unknown project action.' }, 400);
+          doc = store.items.find(item => item.project.id === store.activeProjectId)!;
+          await this.state.storage.put('projects', store);
+          await this.state.storage.put('document', doc);
+          return jsonResponse({ ok: true, document: doc, activeProjectId: store.activeProjectId,
+            projects: store.items.map(item => ({ id: item.project.id, name: item.project.name })) });
+        } catch {
+          return jsonResponse({ error: 'Invalid project request.' }, 400);
+        }
       }
       if (pathname === '/document' && request.method === 'PUT') {
         try {
-          const payload = await request.json() as { document?: Partial<StudioDocument> };
+          const payload = await request.json() as { document?: Partial<StudioDocument>; projectId?: string };
+          const targetIndex = store.items.findIndex(item => item.project.id === (payload.projectId || store.activeProjectId));
+          if (targetIndex < 0) return jsonResponse({ error: 'Project not found.' }, 404);
           if (!payload.document?.project || !Array.isArray(payload.document.project.tracks)) {
             return jsonResponse({ error: 'Invalid Studio document.' }, 400);
           }
           // The main editor only owns the timeline project. Preserve Studio Hub
           // metadata (characters, scenes, dialogue, assets and render settings)
           // when it writes a project-only update.
-          const merged: StudioDocument = {
-            ...doc,
-            ...payload.document,
-            project: payload.document.project,
-          } as StudioDocument;
+          const base = store.items[targetIndex];
+          const merged: StudioDocument = { ...base, ...payload.document, project: payload.document.project } as StudioDocument;
           const normalized = normalizeStudioDocument(merged);
-          await this.state.storage.put('document', normalized);
-          return jsonResponse({ ok: true, document: normalized });
+          store.items[targetIndex] = normalized;
+          if (store.activeProjectId === normalized.project.id) doc = normalized;
+          await this.state.storage.put('projects', store);
+          await this.state.storage.put('document', doc);
+          return jsonResponse({ ok: true, document: normalized, activeProjectId: store.activeProjectId,
+            projects: store.items.map(item => ({ id: item.project.id, name: item.project.name })) });
         } catch {
           return jsonResponse({ error: 'Invalid JSON document.' }, 400);
         }
@@ -166,7 +229,16 @@ export class StudioStateDO {
 
         if (result.ok) {
           const normalized = normalizeStudioDocument(result.document);
-          await this.state.storage.put('document', normalized);
+          if (name === 'create_project' || name === 'duplicate_project') {
+            store.items.push(normalized);
+            store.activeProjectId = normalized.project.id;
+          } else {
+            const index = store.items.findIndex(item => item.project.id === store.activeProjectId);
+            if (index >= 0) store.items[index] = normalized;
+          }
+          doc = store.items.find(item => item.project.id === store.activeProjectId)!;
+          await this.state.storage.put('projects', store);
+          await this.state.storage.put('document', doc);
         }
 
         return jsonResponse({
@@ -203,7 +275,7 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    if (url.pathname === '/api/studio' && (request.method === 'GET' || request.method === 'PUT')) {
+    if (url.pathname === '/api/studio' && ['GET', 'PUT', 'POST'].includes(request.method)) {
       const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
       const target = new URL(request.url);
       target.pathname = '/document';
