@@ -134,6 +134,7 @@ export default function App() {
     if (payload.projects) setProjectOptions(payload.projects);
     if (payload.activeProjectId) setActiveProjectId(payload.activeProjectId);
     if (next) {
+      setShowHub(false);
       setProject(next); setAssets(readAssets(payload.activeProjectId || next.id));
       setSelected(next.tracks.flatMap(track => track.clips)[0]?.id ?? ''); setTime(0); setPlaying(false);
       setHistory([]); setFuture([]); sharedSnapshotRef.current = JSON.stringify(next); sharedHydratedRef.current = true;
