@@ -91,6 +91,7 @@ export function isStudioProject(value: unknown): value is StudioProject {
       if (!baseValid) return false;
       if (c.keyframes === undefined) return true;
       if (!Array.isArray(c.keyframes)) return false;
+      const keyframeIds = new Set<string>();
       return c.keyframes.every((frame: unknown) => {
         if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return false;
         const k = frame as Record<string, unknown>;
