@@ -83,7 +83,7 @@ export default function App() {
             : remoteProject.tracks.flatMap(track => track.clips)[0]?.id ?? '');
           setNotice('Project updated from MCP.');
         }
-      } catch (error) {
+      } catch {
         if (active && !sharedHydratedRef.current) setNotice('Shared project storage is temporarily unavailable; local project remains open.');
       }
     };
