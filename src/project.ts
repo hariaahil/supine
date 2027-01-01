@@ -1,5 +1,5 @@
 export type TrackKind = 'video' | 'character' | 'voice' | 'music' | 'sfx';
-export type Clip = { id: string; name: string; start: number; duration: number; color: string; protected?: boolean };
+import type { TransformKeyframe } from './animation';\n\nexport type Clip = { id: string; name: string; start: number; duration: number; color: string; protected?: boolean; keyframes?: TransformKeyframe[] };
 export type Track = { id: string; name: string; kind: TrackKind; clips: Clip[] };
 export type StudioProject = { id: string; name: string; duration: number; revision: number; tracks: Track[] };
 export const initialProject: StudioProject = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clipAt, isStudioProject, makeProjectSnapshot } from './engine';
-import { initialProject } from './project';
+import { initialProject } from './project';\nimport { sampleTransform, upsertKeyframe } from './animation';
 
 describe('studio project utilities', () => {
   it('accepts the bundled starter project', () => {
@@ -22,5 +22,25 @@ describe('studio project utilities', () => {
     expect(clipAt(initialProject, 12)?.id).toBe('scene-02');
     expect(clipAt(initialProject, 28)?.id).toBe('scene-03');
     expect(clipAt(initialProject, 60)).toBeUndefined();
+  });
+
+  it('interpolates character transforms between keyframes', () => {
+    const value = sampleTransform([
+      { id: 'a', time: 0, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+      { id: 'b', time: 2, x: 1, y: -1, scale: 2, rotation: 90, opacity: 0.5 },
+    ], 1);
+    expect(value).toEqual({ x: 0.5, y: -0.5, scale: 1.5, rotation: 45, opacity: 0.75 });
+  });
+
+  it('replaces a keyframe at the same time instead of duplicating it', () => {
+    const first = { id: 'a', time: 1, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+    const next = { ...first, id: 'b', x: 0.5 };
+    expect(upsertKeyframe([first], next)).toEqual([next]);
+  });
+
+  it('rejects keyframes outside the clip duration', () => {
+    const clip = { ...initialProject.tracks[1].clips[0], keyframes: [{ id: 'k', time: 50, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }] };
+    const project = { ...initialProject, tracks: initialProject.tracks.map((track, index) => index === 1 ? { ...track, clips: [clip] } : track) };
+    expect(isStudioProject(project)).toBe(false);
   });
 });

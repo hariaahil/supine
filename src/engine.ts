@@ -1,4 +1,4 @@
-import type { Clip, StudioProject, TrackKind } from './project';
+import type { Clip, StudioProject, TrackKind } from './project';\nimport { sampleTransform } from './animation';
 
 export type RenderOptions = { width?: number; height?: number; onAssetReady?: () => void };
 type ActiveClip = Clip & { kind: TrackKind };
@@ -25,6 +25,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject,
   const assetUrl = character ? assets[character.id] : undefined;
   const bob = Math.sin(t*2.4)*height*.008;
 
+  const transform = character ? sampleTransform(character.keyframes, t - character.start) : sampleTransform();
+  ctx.save();
+  ctx.translate(width*.5 + transform.x*width, height*.57 + transform.y*height + bob);
+  ctx.rotate(transform.rotation * Math.PI / 180);
+  ctx.scale(transform.scale, transform.scale);
+  ctx.globalAlpha = transform.opacity;
   if (assetUrl) {
     let img = imageCache.get(assetUrl);
     if (!img) {
@@ -38,13 +44,14 @@ export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject,
       const maxW = width*.46, maxH = height*.42;
       const ratio = Math.min(maxW/img.naturalWidth, maxH/img.naturalHeight);
       const w = img.naturalWidth*ratio, h = img.naturalHeight*ratio;
-      ctx.drawImage(img, (width-w)/2, height*.57-h, w, h);
+      ctx.drawImage(img, -w/2, -h, w, h);
     } else {
-      ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', width*.5, height*.59+bob);
+      ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', 0, 0);
     }
   } else {
-    ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', width*.5, height*.59+bob);
+    ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', 0, 0);
   }
+  ctx.restore();
 
   const scene = active.filter(c => c.kind === 'video').sort((a,b)=>b.start-a.start)[0];
   if (scene) {
@@ -71,7 +78,15 @@ export function isStudioProject(value: unknown): value is StudioProject {
     return t.clips.every((clip: unknown) => {
       if (!clip || typeof clip !== 'object' || Array.isArray(clip)) return false;
       const c = clip as Record<string, unknown>;
-      return typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.start) && (c.start as number) >= 0 && Number.isFinite(c.duration) && (c.duration as number) > 0 && typeof c.color === 'string';
+      const baseValid = typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.start) && (c.start as number) >= 0 && Number.isFinite(c.duration) && (c.duration as number) > 0 && (c.start as number) + (c.duration as number) <= (p.duration as number) + 0.0001 && typeof c.color === 'string';
+      if (!baseValid) return false;
+      if (c.keyframes === undefined) return true;
+      if (!Array.isArray(c.keyframes)) return false;
+      return c.keyframes.every((frame: unknown) => {
+        if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return false;
+        const k = frame as Record<string, unknown>;
+        return typeof k.id === 'string' && Number.isFinite(k.time) && (k.time as number) >= 0 && (k.time as number) <= (c.duration as number) && Number.isFinite(k.x) && Number.isFinite(k.y) && Number.isFinite(k.scale) && (k.scale as number) > 0 && Number.isFinite(k.rotation) && Number.isFinite(k.opacity) && (k.opacity as number) >= 0 && (k.opacity as number) <= 1;
+      });
     });
   });
 }
