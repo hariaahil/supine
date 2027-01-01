@@ -89,12 +89,26 @@ export class StudioStateDO {
 
       const id = rpc.id ?? null;
 
+      // MCP notifications are valid JSON-RPC messages but have no response body.
+      // Returning 404 for notifications/initialized breaks Streamable HTTP clients
+      // immediately after a successful initialize handshake.
+      if (typeof rpc.method === 'string' && rpc.method.startsWith('notifications/')) {
+        return new Response(null, { status: 202, headers: CORS_HEADERS });
+      }
+
+      if (rpc.method === 'ping') {
+        return jsonResponse({ jsonrpc: '2.0', id, result: {} });
+      }
+
       if (rpc.method === 'initialize') {
+        const requestedVersion = String(rpc.params?.protocolVersion ?? '');
+        const supportedVersions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+        const protocolVersion = supportedVersions.includes(requestedVersion) ? requestedVersion : '2024-11-05';
         return jsonResponse({
           jsonrpc: '2.0',
           id,
           result: {
-            protocolVersion: '2024-11-05',
+            protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: 'supine-studio', version: '0.3.0' },
           },
@@ -109,7 +123,10 @@ export class StudioStateDO {
             tools: MCP_TOOLS.map(tool => ({
               name: tool.name,
               description: tool.description,
-              inputSchema: tool.inputSchema,
+              inputSchema: {
+                ...tool.inputSchema,
+                ...(tool.requiredParams.length ? { required: tool.requiredParams } : {}),
+              },
             })),
           },
         });
@@ -146,7 +163,6 @@ export class StudioStateDO {
 
       return jsonResponse(
         { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${String(rpc.method)}` } },
-        404,
       );
     });
   }
@@ -172,6 +188,15 @@ export default {
     if (url.pathname === '/mcp/') {
       url.pathname = '/mcp';
       return Response.redirect(url.toString(), 308);
+    }
+
+    // Streamable HTTP permits servers to omit the optional server-to-client
+    // event stream. Explicitly return 405 instead of falling through to the SPA.
+    if (url.pathname === '/mcp' && request.method === 'GET') {
+      return new Response('MCP server-to-client streaming is not supported.', {
+        status: 405,
+        headers: { ...CORS_HEADERS, Allow: 'POST, OPTIONS' },
+      });
     }
 
     if (url.pathname === '/mcp' && request.method === 'POST') {
