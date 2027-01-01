@@ -229,6 +229,7 @@ export class StudioStateDO {
 
         if (result.ok) {
           const normalized = normalizeStudioDocument(result.document);
+          if (name === 'create_project' && store.items.some(item => item.project.id === normalized.project.id)) normalized.project.id = crypto.randomUUID();
           if (name === 'create_project' || name === 'duplicate_project') {
             store.items.push(normalized);
             store.activeProjectId = normalized.project.id;
