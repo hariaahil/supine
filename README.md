@@ -9,6 +9,8 @@ A browser-based, editable 2D animation workspace built with React, TypeScript an
 - Timeline duration changes clamp existing clips so they stay within the project.
 - Undo/redo and keyboard shortcuts: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Space to play/pause, Delete to remove the selected clip.
 - Canvas-based 9:16 preview with playback and scrubbing.
+- Editable character transform keyframes for position, scale, rotation and opacity, with linear interpolation during playback.
+- Keyframe validation on project import, while retaining compatibility with older projects that have no keyframes.
 - Image import onto the character track, including automatic creation of that track if missing.
 - Project autosave in browser storage, plus JSON import/export with imported image assets.
 - Browser speech synthesis for a basic voice-track readout.
@@ -18,9 +20,13 @@ A browser-based, editable 2D animation workspace built with React, TypeScript an
 
 ## Known product boundaries
 
-This is a functional local 2D editor foundation, not yet a complete AI video production service. The director currently runs deterministic local commands; it is not connected to ChatGPT or an MCP server. The canvas renderer is a basic scene composition, not a full character rig, keyframe system, lip-sync engine, physics system, asset repair pipeline or multi-scene compositor. Browser WebM recording is a preview export, not a server render farm or MP4 encoder.
+This is a functional local 2D editor foundation, not yet a complete AI video production service. The director currently runs deterministic local commands; it is not connected to ChatGPT or an MCP server. The canvas renderer is a basic scene composition with 2D transform keyframes, not a full character rig, skeletal animation system, lip-sync engine, physics system, asset repair pipeline or multi-scene compositor. Browser WebM recording is a preview export, not a server render farm or MP4 encoder.
 
 Imported images and project state are stored in browser local storage, which is device/browser-specific and quota-limited. Keep regular project backups. To avoid common storage failures, image imports are limited to 1 MB per file and 2.5 MB per import batch.
+
+## Dependency security
+
+Direct dependencies are pinned to the versions verified by the Cloudflare build. The build runs `npm audit --audit-level=high` before type-checking and tests. npm overrides keep Wrangler's transitive `sharp` and `ws` dependencies on patched releases; review these overrides whenever Wrangler is upgraded.
 
 ## Development
 
