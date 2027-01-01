@@ -28,41 +28,42 @@ export interface McpToolResult {
   error?: string;
 }
 
-export function createInitialStudioDocument(name = initialProject.name): StudioDocument {
+/**
+ * A new project starts as an empty workspace. Content belongs to the project
+ * that created it; never seed a new project with the demo monkey story, cast,
+ * scenes, dialogue or assets.
+ */
+export function createInitialStudioDocument(name = 'Untitled Project'): StudioDocument {
   return {
     project: {
-      ...initialProject,
+      id: 'project-new',
       name,
-      tracks: initialProject.tracks.map(t => ({ ...t, clips: t.clips.map(c => ({ ...c })) })),
+      duration: initialProject.duration,
+      revision: 1,
+      tracks: [
+        { id: 'track-scenes', name: 'Scenes', kind: 'video', clips: [] },
+        { id: 'track-characters', name: 'Characters', kind: 'character', clips: [] },
+        { id: 'track-dialogue', name: 'Dialogue', kind: 'voice', clips: [] },
+        { id: 'track-music', name: 'Music', kind: 'music', clips: [] },
+        { id: 'track-sfx', name: 'Sound effects', kind: 'sfx', clips: [] },
+      ],
     },
     screenplay: {
-      logline: 'A curious monkey discovers a glowing fruit deep in the forest and faces a choice.',
-      genre: 'Adventure / Family',
-      acts: [{ id: 'act-1', title: 'Act I: Discovery', summary: 'Opening in the forest.', sceneIds: ['scene-01'] }],
+      logline: '',
+      genre: '',
+      acts: [],
       rawText: '',
     },
-    characters: [
-      createCharacter({
-        id: 'char-01',
-        name: 'Monkey Hero',
-        role: 'Protagonist',
-        personality: 'Curious, playful, brave',
-        preset: 'humanoid',
-        primaryColor: '#8058b8',
-      }),
-    ],
-    voiceProfiles: [
-      { id: 'voice-narrator', name: 'Warm Narrator', pitch: 1, rate: 1, lang: 'en-US', tone: 'warm' },
-    ],
+    characters: [],
+    voiceProfiles: [],
     dialogue: [],
-    scenes: [createScene({ id: 'scene-01', title: 'Forest opening', location: 'Ancient Forest', timeOfDay: 'day' })],
+    scenes: [],
     assets: [],
     renderSettings: { fps: 24, resolution: '1080p', aspectRatio: '16:9', format: 'webm' },
     renderJobs: [],
     historyMeta: { savedAt: new Date().toISOString(), autosaveEnabled: true, version: 1 },
   };
 }
-
 export const MCP_TOOLS: McpToolDefinition[] = [
   // PROJECT
   { name: 'create_project', category: 'project', description: 'Create a new Supine movie project.', requiredParams: ['name'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
