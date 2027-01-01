@@ -84,11 +84,19 @@ export class StudioStateDO {
       }
       if (pathname === '/document' && request.method === 'PUT') {
         try {
-          const payload = await request.json() as { document?: StudioDocument };
+          const payload = await request.json() as { document?: Partial<StudioDocument> };
           if (!payload.document?.project || !Array.isArray(payload.document.project.tracks)) {
             return jsonResponse({ error: 'Invalid Studio document.' }, 400);
           }
-          const normalized = normalizeStudioDocument(payload.document);
+          // The main editor only owns the timeline project. Preserve Studio Hub
+          // metadata (characters, scenes, dialogue, assets and render settings)
+          // when it writes a project-only update.
+          const merged: StudioDocument = {
+            ...doc,
+            ...payload.document,
+            project: payload.document.project,
+          } as StudioDocument;
+          const normalized = normalizeStudioDocument(merged);
           await this.state.storage.put('document', normalized);
           return jsonResponse({ ok: true, document: normalized });
           return jsonResponse({ ok: true, document: doc });
