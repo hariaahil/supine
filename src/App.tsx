@@ -34,6 +34,11 @@ export default function App() {
   const rafRef = useRef<number>(0);
   const lastRef = useRef<number>(0);
   const renderStateRef = useRef({project,time,assets});
+  // The main editor must hydrate from the same Durable Object as MCP even when
+  // Studio Hub is closed. Keep a snapshot to distinguish remote changes from
+  // local edits and avoid writing the initial localStorage value over MCP data.
+  const sharedHydratedRef = useRef(false);
+  const sharedSnapshotRef = useRef('');
   renderStateRef.current = {project,time,assets};
   const handleHubProjectChange = useCallback((next: StudioProject) => {
     const previousIds = new Set(project.tracks.flatMap(track => track.clips.map(item => item.id)));
@@ -50,6 +55,61 @@ export default function App() {
   const clip = useMemo(() => project.tracks.flatMap(t=>t.clips).find(c=>c.id===selected),[project,selected]);
   const scale = 7*zoom;
   useEffect(()=>{ try { localStorage.setItem(STORE_KEY,JSON.stringify(project)); } catch { setNotice('Project autosave failed because browser storage is full. Export a project backup.'); } },[project]);
+  useEffect(() => {
+    let active = true;
+    const refreshSharedProject = async () => {
+      try {
+        const response = await fetch('/api/studio');
+        if (!response.ok) throw new Error('Shared project load failed (' + response.status + ')');
+        const payload = await response.json() as { document?: { project?: StudioProject } };
+        const remoteProject = payload.document?.project;
+        if (!active || !remoteProject || !Array.isArray(remoteProject.tracks)) return;
+        const snapshot = JSON.stringify(remoteProject);
+        if (!sharedHydratedRef.current) {
+          sharedHydratedRef.current = true;
+          sharedSnapshotRef.current = snapshot;
+          setProject(remoteProject);
+          const firstClip = remoteProject.tracks.flatMap(track => track.clips)[0];
+          setSelected(firstClip?.id ?? '');
+          setTime(0);
+          setNotice('Connected to shared Supine Studio project storage.');
+          return;
+        }
+        if (snapshot !== sharedSnapshotRef.current) {
+          sharedSnapshotRef.current = snapshot;
+          setProject(remoteProject);
+          setSelected(current => remoteProject.tracks.flatMap(track => track.clips).some(item => item.id === current)
+            ? current
+            : remoteProject.tracks.flatMap(track => track.clips)[0]?.id ?? '');
+          setNotice('Project updated from MCP.');
+        }
+      } catch (error) {
+        if (active && !sharedHydratedRef.current) setNotice('Shared project storage is temporarily unavailable; local project remains open.');
+      }
+    };
+    void refreshSharedProject();
+    const interval = window.setInterval(() => void refreshSharedProject(), 1500);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
+  useEffect(() => {
+    if (!sharedHydratedRef.current) return;
+    const snapshot = JSON.stringify(project);
+    if (snapshot === sharedSnapshotRef.current) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch('/api/studio', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ document: { project } }),
+        });
+        if (!response.ok) throw new Error('Shared project save failed (' + response.status + ')');
+        sharedSnapshotRef.current = snapshot;
+      } catch {
+        setNotice('Could not sync this edit to shared Studio storage. Your local edit is still open.');
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [project]);
   useEffect(()=>{ try { localStorage.setItem(ASSET_KEY,JSON.stringify(assets)); } catch { setNotice('Asset storage is full. Export the project and assets to keep a backup.'); } },[assets]);
   useEffect(()=>{ const canvas=canvasRef.current; if(!canvas)return; const ctx=canvas.getContext('2d'); if(ctx) drawFrame(ctx,project,time,assets,{onAssetReady:()=>{const latest=renderStateRef.current;drawFrame(ctx,latest.project,latest.time,latest.assets);}}); },[project,time,assets]);
   useEffect(()=>{ if(!playing)return; const tick=(now:number)=>{ if(!lastRef.current)lastRef.current=now; const dt=(now-lastRef.current)/1000; lastRef.current=now; setTime(t=>{const next=t+dt; if(next>=project.duration){setPlaying(false);return project.duration;}return next;}); rafRef.current=requestAnimationFrame(tick); }; rafRef.current=requestAnimationFrame(tick); return ()=>{cancelAnimationFrame(rafRef.current);lastRef.current=0;}; },[playing,project.duration]);
