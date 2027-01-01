@@ -99,7 +99,6 @@ export class StudioStateDO {
           const normalized = normalizeStudioDocument(merged);
           await this.state.storage.put('document', normalized);
           return jsonResponse({ ok: true, document: normalized });
-          return jsonResponse({ ok: true, document: doc });
         } catch {
           return jsonResponse({ error: 'Invalid JSON document.' }, 400);
         }
