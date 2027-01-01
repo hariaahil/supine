@@ -36,12 +36,17 @@ export default function App() {
   const renderStateRef = useRef({project,time,assets});
   renderStateRef.current = {project,time,assets};
   const handleHubProjectChange = useCallback((next: StudioProject) => {
-    setProject(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+    const previousIds = new Set(project.tracks.flatMap(track => track.clips.map(item => item.id)));
     const clips = next.tracks.flatMap(track => track.clips);
-    const newest = clips[clips.length - 1];
-    setSelected(current => clips.some(item => item.id === current) ? current : newest?.id ?? '');
-    if (newest) setTime(newest.start);
-  }, []);
+    const added = clips.find(item => !previousIds.has(item.id));
+    setProject(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+    if (added) {
+      setSelected(added.id);
+      setTime(added.start);
+    } else {
+      setSelected(current => clips.some(item => item.id === current) ? current : clips[0]?.id ?? '');
+    }
+  }, [project]);
   const clip = useMemo(() => project.tracks.flatMap(t=>t.clips).find(c=>c.id===selected),[project,selected]);
   const scale = 7*zoom;
   useEffect(()=>{ try { localStorage.setItem(STORE_KEY,JSON.stringify(project)); } catch { setNotice('Project autosave failed because browser storage is full. Export a project backup.'); } },[project]);
