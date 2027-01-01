@@ -1,0 +1,401 @@
+import { upsertKeyframe } from '../animation';
+import { initialProject } from '../project';
+import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotionPreset } from './animationEngine';
+import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
+import { validateStudioDocument } from './qaEngine';
+import { createScene, createShot } from './sceneEngine';
+import type {
+  CharacterRig,
+  ExpressionName,
+  RenderJob,
+  ShotType,
+  StudioDocument,
+} from './types';
+
+export interface McpToolDefinition {
+  name: string;
+  category: 'project' | 'characters' | 'scenes' | 'animation' | 'audio' | 'production';
+  description: string;
+  requiredParams: string[];
+  inputSchema: Record<string, unknown>;
+}
+
+export interface McpToolResult {
+  ok: boolean;
+  tool: string;
+  document: StudioDocument;
+  data?: unknown;
+  error?: string;
+}
+
+export function createInitialStudioDocument(name = initialProject.name): StudioDocument {
+  return {
+    project: {
+      ...initialProject,
+      name,
+      tracks: initialProject.tracks.map(t => ({ ...t, clips: t.clips.map(c => ({ ...c })) })),
+    },
+    screenplay: {
+      logline: 'A curious monkey discovers a glowing fruit deep in the forest and faces a choice.',
+      genre: 'Adventure / Family',
+      acts: [{ id: 'act-1', title: 'Act I: Discovery', summary: 'Opening in the forest.', sceneIds: ['scene-01'] }],
+      rawText: '',
+    },
+    characters: [
+      createCharacter({
+        id: 'char-01',
+        name: 'Monkey Hero',
+        role: 'Protagonist',
+        personality: 'Curious, playful, brave',
+        preset: 'humanoid',
+        primaryColor: '#8058b8',
+      }),
+    ],
+    voiceProfiles: [
+      { id: 'voice-narrator', name: 'Warm Narrator', pitch: 1, rate: 1, lang: 'en-US', tone: 'warm' },
+    ],
+    dialogue: [],
+    scenes: [createScene({ id: 'scene-01', title: 'Forest opening', location: 'Ancient Forest', timeOfDay: 'day' })],
+    assets: [],
+    renderSettings: { fps: 24, resolution: '1080p', aspectRatio: '16:9', format: 'webm' },
+    renderJobs: [],
+    historyMeta: { savedAt: new Date().toISOString(), autosaveEnabled: true, version: 1 },
+  };
+}
+
+export const MCP_TOOLS: McpToolDefinition[] = [
+  // PROJECT
+  { name: 'create_project', category: 'project', description: 'Create a new Supine movie project.', requiredParams: ['name'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
+  { name: 'update_project', category: 'project', description: 'Update project metadata (name, duration).', requiredParams: [], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
+  { name: 'get_project', category: 'project', description: 'Return the current project snapshot.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  { name: 'save_project', category: 'project', description: 'Increment revision and mark project saved.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  { name: 'duplicate_project', category: 'project', description: 'Duplicate the current project with a new name.', requiredParams: [], inputSchema: { type: 'object', properties: { name: { type: 'string' } } } },
+  // CHARACTERS
+  { name: 'create_character', category: 'characters', description: 'Create a reusable character with a default rig.', requiredParams: ['name'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, personality: { type: 'string' }, preset: { type: 'string' } } } },
+  { name: 'update_character', category: 'characters', description: 'Update character attributes.', requiredParams: ['characterId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, personality: { type: 'string' } } } },
+  { name: 'create_character_rig', category: 'characters', description: 'Assign or reset a character skeleton rig preset.', requiredParams: ['characterId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, preset: { type: 'string' } } } },
+  { name: 'set_character_expression', category: 'characters', description: 'Set a character facial expression preset.', requiredParams: ['characterId', 'expression'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, expression: { type: 'string' } } } },
+  { name: 'set_character_pose', category: 'characters', description: 'Set a character pose label.', requiredParams: ['characterId', 'pose'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, pose: { type: 'string' } } } },
+  { name: 'add_character_costume', category: 'characters', description: 'Add and activate a costume variant.', requiredParams: ['characterId', 'name'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, name: { type: 'string' }, primaryColor: { type: 'string' }, secondaryColor: { type: 'string' }, accentColor: { type: 'string' } } } },
+  // SCENES
+  { name: 'create_scene', category: 'scenes', description: 'Create a new scene with layered environment.', requiredParams: ['title', 'location'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string' }, timeOfDay: { type: 'string' } } } },
+  { name: 'update_scene', category: 'scenes', description: 'Update scene title, weather, time of day, or status.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, timeOfDay: { type: 'string' }, weather: { type: 'string' } } } },
+  { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
+  { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
+  { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
+  { name: 'create_shot', category: 'scenes', description: 'Create a shot inside a scene with auto-framing.', requiredParams: ['sceneId', 'title'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
+  // ANIMATION
+  { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
+  { name: 'apply_motion_preset', category: 'animation', description: 'Alias to apply a reusable motion preset.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
+  { name: 'set_keyframe', category: 'animation', description: 'Insert or update a transform keyframe on a clip.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } } } },
+  { name: 'create_animation_sequence', category: 'animation', description: 'Create a new clip on the character track with a preset.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, preset: { type: 'string' } } } },
+  { name: 'set_camera_movement', category: 'animation', description: 'Add a camera keyframe to a shot.', requiredParams: ['sceneId', 'shotId', 'time'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, zoom: { type: 'number' } } } },
+  { name: 'preview_animation', category: 'animation', description: 'Return preview metadata for a time range.', requiredParams: [], inputSchema: { type: 'object', properties: { time: { type: 'number' } } } },
+  // AUDIO
+  { name: 'add_dialogue', category: 'audio', description: 'Add a dialogue line with automatic lip-sync cues.', requiredParams: ['characterId', 'text'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, text: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, emotion: { type: 'string' } } } },
+  { name: 'assign_voice', category: 'audio', description: 'Assign a voice profile to a character.', requiredParams: ['characterId', 'voiceProfileId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, voiceProfileId: { type: 'string' } } } },
+  { name: 'generate_lip_sync', category: 'audio', description: 'Regenerate phoneme-to-viseme lip-sync cues for a dialogue line.', requiredParams: ['dialogueId'], inputSchema: { type: 'object', properties: { dialogueId: { type: 'string' } } } },
+  { name: 'add_sound_effect', category: 'audio', description: 'Add an SFX clip to the timeline.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' } } } },
+  { name: 'add_music_track', category: 'audio', description: 'Add a music clip to the timeline.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' } } } },
+  { name: 'synchronize_audio', category: 'audio', description: 'Validate and align dialogue cues with timeline bounds.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  // PRODUCTION
+  { name: 'create_storyboard', category: 'production', description: 'Generate storyboard shot list from current scenes.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  { name: 'generate_scene_breakdown', category: 'production', description: 'Return a structured breakdown of all scenes and shots.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  { name: 'validate_scene', category: 'production', description: 'Run QA validation on the studio document or a single scene.', requiredParams: [], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
+  { name: 'render_scene', category: 'production', description: 'Queue a render job for a scene.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
+  { name: 'render_sequence', category: 'production', description: 'Queue a render job for a sequence.', requiredParams: ['sequenceId'], inputSchema: { type: 'object', properties: { sequenceId: { type: 'string' } } } },
+  { name: 'export_movie', category: 'production', description: 'Queue a full movie export job.', requiredParams: [], inputSchema: { type: 'object', properties: { format: { type: 'string' } } } },
+  { name: 'get_render_status', category: 'production', description: 'Inspect status of a render job or all jobs.', requiredParams: [], inputSchema: { type: 'object', properties: { jobId: { type: 'string' } } } },
+];
+
+export function executeMcpTool(
+  doc: StudioDocument,
+  toolName: string,
+  args: Record<string, unknown> = {},
+): McpToolResult {
+  const def = MCP_TOOLS.find(t => t.name === toolName);
+  if (!def) {
+    return { ok: false, tool: toolName, document: doc, error: `Unknown MCP tool: "${toolName}"` };
+  }
+  for (const param of def.requiredParams) {
+    if (args[param] === undefined || args[param] === null || args[param] === '') {
+      return { ok: false, tool: toolName, document: doc, error: `Missing required parameter: "${param}"` };
+    }
+  }
+
+  const next: StudioDocument = structuredClone(doc);
+  const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+
+  switch (toolName) {
+    case 'create_project': {
+      const fresh = createInitialStudioDocument(String(args.name));
+      if (typeof args.duration === 'number' && args.duration > 0) fresh.project.duration = args.duration;
+      return { ok: true, tool: toolName, document: fresh, data: fresh.project };
+    }
+    case 'update_project': {
+      if (typeof args.name === 'string') next.project.name = args.name;
+      if (typeof args.duration === 'number' && args.duration > 0) next.project.duration = args.duration;
+      next.project.revision += 1;
+      return { ok: true, tool: toolName, document: next, data: next.project };
+    }
+    case 'get_project':
+      return { ok: true, tool: toolName, document: doc, data: doc.project };
+    case 'save_project':
+      next.project.revision += 1;
+      next.historyMeta.savedAt = new Date().toISOString();
+      next.historyMeta.version += 1;
+      return { ok: true, tool: toolName, document: next, data: next.historyMeta };
+    case 'duplicate_project':
+      next.project.id = uid('project');
+      next.project.name = typeof args.name === 'string' ? args.name : `${doc.project.name} (Copy)`;
+      next.project.revision = 1;
+      return { ok: true, tool: toolName, document: next, data: next.project };
+
+    case 'create_character': {
+      const character = createCharacter({
+        id: typeof args.id === 'string' ? args.id : uid('char'),
+        name: String(args.name),
+        role: typeof args.role === 'string' ? args.role : undefined,
+        personality: typeof args.personality === 'string' ? args.personality : undefined,
+        preset: (args.preset as CharacterRig['preset']) ?? 'humanoid',
+      });
+      next.characters.push(character);
+      return { ok: true, tool: toolName, document: next, data: character };
+    }
+    case 'update_character': {
+      const ch = next.characters.find(c => c.id === String(args.characterId));
+      if (!ch) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      if (typeof args.name === 'string') ch.name = args.name;
+      if (typeof args.role === 'string') ch.role = args.role;
+      if (typeof args.personality === 'string') ch.personality = args.personality;
+      ch.version += 1;
+      return { ok: true, tool: toolName, document: next, data: ch };
+    }
+    case 'create_character_rig': {
+      const ch = next.characters.find(c => c.id === String(args.characterId));
+      if (!ch) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      ch.rig = createRigPreset((args.preset as CharacterRig['preset']) ?? 'humanoid');
+      return { ok: true, tool: toolName, document: next, data: ch.rig };
+    }
+    case 'set_character_expression': {
+      const idx = next.characters.findIndex(c => c.id === String(args.characterId));
+      if (idx < 0) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      next.characters[idx] = applyExpression(next.characters[idx], args.expression as ExpressionName);
+      return { ok: true, tool: toolName, document: next, data: next.characters[idx] };
+    }
+    case 'set_character_pose': {
+      const ch = next.characters.find(c => c.id === String(args.characterId));
+      if (!ch) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      ch.pose = String(args.pose);
+      return { ok: true, tool: toolName, document: next, data: ch };
+    }
+    case 'add_character_costume': {
+      const idx = next.characters.findIndex(c => c.id === String(args.characterId));
+      if (idx < 0) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      next.characters[idx] = addCostume(next.characters[idx], {
+        id: uid('costume'),
+        name: String(args.name),
+        primaryColor: typeof args.primaryColor === 'string' ? args.primaryColor : '#3498db',
+        secondaryColor: typeof args.secondaryColor === 'string' ? args.secondaryColor : '#2c3e50',
+        accentColor: typeof args.accentColor === 'string' ? args.accentColor : '#f1c40f',
+      });
+      return { ok: true, tool: toolName, document: next, data: next.characters[idx] };
+    }
+
+    case 'create_scene': {
+      const scene = createScene({
+        id: typeof args.id === 'string' ? args.id : uid('scene'),
+        title: String(args.title),
+        location: String(args.location),
+        setting: (args.setting as 'exterior' | 'interior') ?? 'exterior',
+        timeOfDay: (args.timeOfDay as 'day' | 'sunset' | 'night' | 'dawn') ?? 'day',
+      });
+      next.scenes.push(scene);
+      return { ok: true, tool: toolName, document: next, data: scene };
+    }
+    case 'update_scene': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      if (typeof args.title === 'string') scene.title = args.title;
+      if (typeof args.timeOfDay === 'string') scene.timeOfDay = args.timeOfDay as typeof scene.timeOfDay;
+      if (typeof args.weather === 'string') scene.weather = args.weather as typeof scene.weather;
+      return { ok: true, tool: toolName, document: next, data: scene };
+    }
+    case 'add_background': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      scene.backgroundAssetId = String(args.assetId);
+      return { ok: true, tool: toolName, document: next, data: scene };
+    }
+    case 'add_prop': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const prop = { id: uid('prop'), name: String(args.name), x: Number(args.x ?? 0), y: Number(args.y ?? 0), scale: 1, rotation: 0 };
+      scene.props.push(prop);
+      return { ok: true, tool: toolName, document: next, data: prop };
+    }
+    case 'add_character_to_scene': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const cid = String(args.characterId);
+      if (!scene.characterIds.includes(cid)) scene.characterIds.push(cid);
+      return { ok: true, tool: toolName, document: next, data: scene };
+    }
+    case 'create_shot': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const shot = createShot({
+        id: uid('shot'),
+        sceneId: scene.id,
+        title: String(args.title),
+        start: Number(args.start ?? 0),
+        duration: Number(args.duration ?? 4),
+        shotType: (args.shotType as ShotType) ?? 'medium',
+      });
+      scene.shots.push(shot);
+      return { ok: true, tool: toolName, document: next, data: shot };
+    }
+
+    case 'animate_character':
+    case 'apply_motion_preset': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      clip.keyframes = createExtendedMotionKeyframes(clip.duration, args.preset as ExtendedMotionPreset);
+      return { ok: true, tool: toolName, document: next, data: clip.keyframes };
+    }
+    case 'set_keyframe': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      clip.keyframes = upsertKeyframe(clip.keyframes, {
+        id: uid('kf'),
+        time: Number(args.time),
+        x: Number(args.x ?? 0),
+        y: Number(args.y ?? 0),
+        scale: Number(args.scale ?? 1),
+        rotation: Number(args.rotation ?? 0),
+        opacity: Number(args.opacity ?? 1),
+      });
+      return { ok: true, tool: toolName, document: next, data: clip.keyframes };
+    }
+    case 'create_animation_sequence': {
+      let track = next.project.tracks.find(t => t.kind === 'character');
+      if (!track) {
+        track = { id: uid('track'), name: 'Characters', kind: 'character', clips: [] };
+        next.project.tracks.push(track);
+      }
+      const duration = Math.max(0.5, Number(args.duration));
+      const clip = {
+        id: uid('char-clip'),
+        name: String(args.name),
+        start: Math.max(0, Number(args.start)),
+        duration,
+        color: '#8058b8',
+        keyframes: createExtendedMotionKeyframes(duration, (args.preset as ExtendedMotionPreset) ?? 'idle'),
+      };
+      track.clips.push(clip);
+      return { ok: true, tool: toolName, document: next, data: clip };
+    }
+    case 'set_camera_movement': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      const shot = scene?.shots.find(sh => sh.id === String(args.shotId));
+      if (!shot) return { ok: false, tool: toolName, document: doc, error: `Shot "${args.shotId}" not found.` };
+      shot.cameraKeyframes.push({
+        id: uid('cam'),
+        time: Number(args.time),
+        x: Number(args.x ?? 0),
+        y: Number(args.y ?? 0),
+        zoom: Number(args.zoom ?? 1),
+        rotation: Number(args.rotation ?? 0),
+        shake: Number(args.shake ?? 0),
+        depthOfField: Number(args.depthOfField ?? 0),
+      });
+      return { ok: true, tool: toolName, document: next, data: shot.cameraKeyframes };
+    }
+    case 'preview_animation':
+      return { ok: true, tool: toolName, document: doc, data: { time: Number(args.time ?? 0), duration: doc.project.duration } };
+
+    case 'add_dialogue': {
+      const start = Number(args.start ?? 0);
+      const duration = Number(args.duration ?? 3);
+      const text = String(args.text);
+      const line = {
+        id: uid('dlg'),
+        characterId: String(args.characterId),
+        text,
+        start,
+        duration,
+        emotion: (args.emotion as ExpressionName) ?? 'neutral',
+        voiceProfileId: next.voiceProfiles[0]?.id ?? 'voice-narrator',
+        lipSync: generateLipSyncCues(text, start, duration),
+      };
+      next.dialogue.push(line);
+      return { ok: true, tool: toolName, document: next, data: line };
+    }
+    case 'assign_voice': {
+      const ch = next.characters.find(c => c.id === String(args.characterId));
+      if (!ch) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      ch.voiceProfileId = String(args.voiceProfileId);
+      return { ok: true, tool: toolName, document: next, data: ch };
+    }
+    case 'generate_lip_sync': {
+      const line = next.dialogue.find(d => d.id === String(args.dialogueId));
+      if (!line) return { ok: false, tool: toolName, document: doc, error: `Dialogue "${args.dialogueId}" not found.` };
+      line.lipSync = generateLipSyncCues(line.text, line.start, line.duration);
+      return { ok: true, tool: toolName, document: next, data: line.lipSync };
+    }
+    case 'add_sound_effect':
+    case 'add_music_track': {
+      const kind = toolName === 'add_sound_effect' ? 'sfx' : 'music';
+      let track = next.project.tracks.find(t => t.kind === kind);
+      if (!track) {
+        track = { id: uid(kind), name: kind === 'sfx' ? 'Sound effects' : 'Music', kind, clips: [] };
+        next.project.tracks.push(track);
+      }
+      const clip = { id: uid(kind), name: String(args.name), start: Number(args.start), duration: Number(args.duration), color: kind === 'sfx' ? '#9a7b3d' : '#39836b' };
+      track.clips.push(clip);
+      return { ok: true, tool: toolName, document: next, data: clip };
+    }
+    case 'synchronize_audio': {
+      const issues = validateStudioDocument(next).filter(i => i.targetType === 'audio');
+      return { ok: true, tool: toolName, document: next, data: { issues } };
+    }
+
+    case 'create_storyboard': {
+      const board = next.scenes.map(s => ({ sceneId: s.id, title: s.title, shots: s.shots.map(sh => ({ id: sh.id, title: sh.title, duration: sh.duration, shotType: sh.shotType })) }));
+      return { ok: true, tool: toolName, document: next, data: board };
+    }
+    case 'generate_scene_breakdown': {
+      const breakdown = next.scenes.map(s => ({ id: s.id, title: s.title, location: s.location, characters: s.characterIds.length, shots: s.shots.length, props: s.props.length }));
+      return { ok: true, tool: toolName, document: next, data: breakdown };
+    }
+    case 'validate_scene': {
+      const issues = validateStudioDocument(next);
+      const filtered = typeof args.sceneId === 'string' ? issues.filter(i => i.targetId === args.sceneId) : issues;
+      return { ok: true, tool: toolName, document: next, data: { valid: !filtered.some(i => i.severity === 'error'), issues: filtered } };
+    }
+    case 'render_scene':
+    case 'render_sequence':
+    case 'export_movie': {
+      const scope: RenderJob['scope'] = toolName === 'render_scene' ? 'scene' : toolName === 'render_sequence' ? 'sequence' : 'movie';
+      const totalFrames = Math.max(1, Math.round(next.project.duration * next.renderSettings.fps));
+      const job: RenderJob = {
+        id: uid('render'),
+        scope,
+        targetId: typeof args.sceneId === 'string' ? args.sceneId : typeof args.sequenceId === 'string' ? args.sequenceId : undefined,
+        status: 'queued',
+        progress: 0,
+        framesRendered: 0,
+        totalFrames,
+        updatedAt: new Date().toISOString(),
+      };
+      next.renderJobs.push(job);
+      return { ok: true, tool: toolName, document: next, data: job };
+    }
+    case 'get_render_status': {
+      const data = typeof args.jobId === 'string' ? next.renderJobs.find(j => j.id === args.jobId) ?? null : next.renderJobs;
+      return { ok: true, tool: toolName, document: next, data };
+    }
+    default:
+      return { ok: false, tool: toolName, document: doc, error: `Unhandled tool: "${toolName}"` };
+  }
+}
