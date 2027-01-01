@@ -1,17 +1,25 @@
-# AI Animation Studio
+# Supine — AI Animation Studio
 
-A React + TypeScript foundation for a ChatGPT-directed, human-editable 2D animation production platform.
+A browser-based, human-editable 2D animation workspace built with React, TypeScript and Vite. Production is served as static assets by the Cloudflare Worker `frameforge-studio`.
 
-## Current foundation
-- Desktop-style editor shell with preview, media library, AI director panel and multi-track timeline.
-- Shared typed project model for clips and tracks.
-- Basic clip selection, clip nudging, add-track, undo and redo interactions.
-- Clear boundary for future MCP-backed AI execution.
+## Working in the current build
 
-## Not implemented yet
-- Live ChatGPT/MCP connection or actual AI command execution.
-- Procedural asset creation, rigging, animation playback, audio generation or rendering.
-- Real media import, persistent project storage, export or automated asset repair.
+- Multi-track timeline with selectable clips, scene creation, track creation, clip movement and clip deletion.
+- Undo and redo for timeline/project edits.
+- Canvas-based 9:16 preview with a playhead, playback controls and timeline scrubbing.
+- Image asset import; imported images can be placed on the character track and are retained in the browser.
+- Project autosave in browser storage.
+- Project JSON export/import, including imported image assets.
+- Browser speech synthesis for a basic voice-track readout.
+- WebM preview recording through the browser MediaRecorder API.
+- Local director commands for adding scenes/tracks, moving/deleting the selected clip, renaming the project, playback and inspection.
+- Responsive editor layout for desktop and smaller screens.
+
+## Important boundaries
+
+This is a functional local 2D editor foundation, not yet a complete AI video production service. The director currently runs a small set of deterministic local commands; it is not connected to ChatGPT or an MCP server. The canvas renderer currently provides a basic scene composition and does not implement a full character rig, keyframe system, lip sync, physics, automated asset repair, multi-scene compositing or MP4 encoding. Browser WebM recording is a preview export, not a server render farm.
+
+Imported image assets and projects are stored in browser local storage. Browser storage is device/browser-specific and has quota limits; export project backups regularly. The current project export is a JSON file containing the project and imported image data.
 
 ## Run locally
 
@@ -20,9 +28,18 @@ npm install
 npm run dev
 ```
 
-## Production roadmap
-1. Persist the project model and add schema validation/versioned operations.
-2. Implement media import and asset inspection/correction while preserving originals.
-3. Build editable vector asset studio, character rigging and hybrid animation.
-4. Implement MCP tools and connect ChatGPT to the same project command API.
-5. Add preview composition, audio, render queue and MP4 export.
+Production build:
+
+```bash
+npm run build
+```
+
+## Cloudflare deployment
+
+The repository is configured with `wrangler.jsonc` to publish the Vite `dist` directory as a Worker static-asset application. Cloudflare Workers Builds uses:
+
+- Build: `npm install && npm run build`
+- Deploy: `npx wrangler deploy`
+- Branch: `master`
+
+Production URL: https://studio.targetbud.com
