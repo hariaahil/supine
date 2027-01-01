@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Activity, AudioLines, ChevronDown, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut } from 'lucide-react';
-import { initialProject, type Clip, type StudioProject, type Track } from './project';
+import { initialProject, type StudioProject, type Track } from './project';
 
 export default function App() {
   const [project, setProject] = useState<StudioProject>(initialProject);
