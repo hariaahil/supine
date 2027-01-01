@@ -54,3 +54,32 @@ export function upsertKeyframe(keyframes: TransformKeyframe[] = [], next: Transf
   });
   return frames.sort((a, b) => a.time - b.time);
 }
+
+export type MotionPreset = 'idle' | 'bounce' | 'walk' | 'enter' | 'exit' | 'pulse';
+
+export function createMotionPresetKeyframes(duration: number, preset: MotionPreset): TransformKeyframe[] {
+  const d = Math.max(0.1, finite(duration, 0.1));
+  const frame = (time: number, transform: Partial<Transform>, index: number): TransformKeyframe => ({
+    id: 'motion-' + preset + '-' + index,
+    time: clamp(time, 0, d),
+    ...DEFAULT_TRANSFORM,
+    ...transform,
+  });
+  const points: Array<[number, Partial<Transform>]> = (() => {
+    switch (preset) {
+      case 'bounce':
+        return [[0, {}], [.25, { y: -.08, scale: 1.05 }], [.5, {}], [.75, { y: -.05, scale: 1.03 }], [1, {}]];
+      case 'walk':
+        return [[0, { x: -.2 }], [.25, { x: -.1, y: -.025, rotation: -5 }], [.5, { x: 0, rotation: 5 }], [.75, { x: .1, y: -.025, rotation: -5 }], [1, { x: .2 }]];
+      case 'enter':
+        return [[0, { x: -.7, scale: .8, opacity: 0 }], [.25, { x: -.2, scale: 1.05, opacity: 1 }], [.6, { x: 0, scale: 1 }], [1, { x: 0, scale: 1 }]];
+      case 'exit':
+        return [[0, {}], [.35, { x: .15 }], [.8, { x: .7, scale: .8, opacity: 0 }], [1, { x: .9, scale: .75, opacity: 0 }]];
+      case 'pulse':
+        return [[0, {}], [.25, { scale: 1.15 }], [.5, {}], [.75, { scale: 1.15 }], [1, {}]];
+      default:
+        return [[0, {}], [.5, { y: -.015, scale: 1.025, rotation: 1 }], [1, {}]];
+    }
+  })();
+  return points.map(([progress, transform], index) => frame(progress * d, transform, index));
+}

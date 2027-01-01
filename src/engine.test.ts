@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clipAt, isStudioProject, makeProjectSnapshot } from './engine';
 import { initialProject } from './project';
-import { sampleTransform, upsertKeyframe } from './animation';
+import { createMotionPresetKeyframes, sampleTransform, upsertKeyframe } from './animation';
 
 describe('studio project utilities', () => {
   it('accepts the bundled starter project', () => {
@@ -37,6 +37,16 @@ describe('studio project utilities', () => {
     const first = { id: 'a', time: 1, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
     const next = { ...first, id: 'b', x: 0.5 };
     expect(upsertKeyframe([first], next)).toEqual([next]);
+  });
+
+  it('creates deterministic keyframes for motion presets', () => {
+    const walk = createMotionPresetKeyframes(10, 'walk');
+    expect(walk).toHaveLength(5);
+    expect(walk[0].time).toBe(0);
+    expect(walk[4].time).toBe(10);
+    expect(walk[0].x).toBe(-0.2);
+    expect(walk[4].x).toBe(0.2);
+    expect(createMotionPresetKeyframes(0, 'idle').every(frame => frame.time <= 0.1)).toBe(true);
   });
 
   it('rejects keyframes outside the clip duration', () => {
