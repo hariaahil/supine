@@ -38,6 +38,23 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+function normalizeStudioDocument(input: StudioDocument): StudioDocument {
+  const doc = structuredClone(input);
+  const rawDuration = Number(doc.project.duration);
+  const duration = Number.isFinite(rawDuration) && rawDuration >= 0.1 ? rawDuration : 60;
+  doc.project.duration = duration;
+  for (const track of doc.project.tracks) {
+    for (const clip of track.clips) {
+      const rawStart = Number(clip.start);
+      const start = Math.max(0, Math.min(Number.isFinite(rawStart) ? rawStart : 0, Math.max(0, duration - 0.1)));
+      const rawClipDuration = Number(clip.duration);
+      clip.start = start;
+      clip.duration = Math.max(0.1, Math.min(Number.isFinite(rawClipDuration) ? rawClipDuration : 0.1, duration - start));
+    }
+  }
+  return doc;
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -55,7 +72,9 @@ export class StudioStateDO {
 
   async fetch(request: Request): Promise<Response> {
     return this.state.blockConcurrencyWhile(async () => {
-      let doc = (await this.state.storage.get<StudioDocument>('document')) ?? createInitialStudioDocument();
+      const storedDoc = (await this.state.storage.get<StudioDocument>('document')) ?? createInitialStudioDocument();
+      const doc = normalizeStudioDocument(storedDoc);
+      if (JSON.stringify(doc) !== JSON.stringify(storedDoc)) await this.state.storage.put('document', doc);
 
       // Same-origin document API used by the Studio UI. MCP tools and the
       // editor now read and write the exact same Durable Object document.
@@ -65,13 +84,21 @@ export class StudioStateDO {
       }
       if (pathname === '/document' && request.method === 'PUT') {
         try {
-          const payload = await request.json() as { document?: StudioDocument };
+          const payload = await request.json() as { document?: Partial<StudioDocument> };
           if (!payload.document?.project || !Array.isArray(payload.document.project.tracks)) {
             return jsonResponse({ error: 'Invalid Studio document.' }, 400);
           }
-          doc = payload.document;
-          await this.state.storage.put('document', doc);
-          return jsonResponse({ ok: true, document: doc });
+          // The main editor only owns the timeline project. Preserve Studio Hub
+          // metadata (characters, scenes, dialogue, assets and render settings)
+          // when it writes a project-only update.
+          const merged: StudioDocument = {
+            ...doc,
+            ...payload.document,
+            project: payload.document.project,
+          } as StudioDocument;
+          const normalized = normalizeStudioDocument(merged);
+          await this.state.storage.put('document', normalized);
+          return jsonResponse({ ok: true, document: normalized });
         } catch {
           return jsonResponse({ error: 'Invalid JSON document.' }, 400);
         }
@@ -138,8 +165,8 @@ export class StudioStateDO {
         const result = executeMcpTool(doc, name, args);
 
         if (result.ok) {
-          doc = result.document;
-          await this.state.storage.put('document', doc);
+          const normalized = normalizeStudioDocument(result.document);
+          await this.state.storage.put('document', normalized);
         }
 
         return jsonResponse({
