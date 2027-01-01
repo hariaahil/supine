@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AudioLines, ChevronDown, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut, Trash2, Save, FileUp } from 'lucide-react';
 import { initialProject, type StudioProject, type Track, type Clip } from './project';
-import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';
+import { drawFrame, isStudioProject } from './engine';
 
 const STORE_KEY = 'supine.studio.project.v1';
 const ASSET_KEY = 'supine.studio.assets.v1';
@@ -25,7 +25,6 @@ export default function App() {
   const [future,setFuture] = useState<StudioProject[]>([]);
   const [activeTab,setActiveTab] = useState<'director'|'inspector'>('director');
   const [notice,setNotice] = useState('All changes are saved locally in this browser.');
-  const [assetName,setAssetName] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
