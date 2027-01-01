@@ -23,6 +23,7 @@
     "vitest": "latest",
     "jsdom": "latest",
     "@testing-library/react": "latest",
-    "@testing-library/jest-dom": "latest"
+    "@testing-library/jest-dom": "latest",
+    "wrangler": "latest"
   }
 }
