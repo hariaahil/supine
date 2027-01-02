@@ -18,7 +18,7 @@ describe('native 2D visual generators', () => {
     expect(first.characterViews?.turnaround).toContain('data:image/svg+xml;charset=utf-8,');
     const markup = decodeURIComponent(first.dataUrl.split(',')[1]);
     expect(markup).toContain('Akbar');
-    expect(first.asset.metadata?.model).toBe('frameforge-native-svg-v2');
+    expect(first.asset.metadata?.model).toBe('frameforge-native-svg-v3-cel');
     expect(markup).toContain('stroke-opacity=".13"');
     const distinct = generateCharacterArtwork(createCharacter({ id: 'char-different', name: 'Mira', role: 'Explorer' }));
     expect(distinct.dataUrl).not.toBe(first.dataUrl);
@@ -44,7 +44,8 @@ describe('native visual generation MCP tools', () => {
     expect(generated.ok).toBe(true);
     if (!generated.ok) return;
     expect(generated.document.characters[0].views.front).toMatch(/^data:image\/svg\+xml/);
-    expect(generated.document.assets).toHaveLength(1);
+    expect(generated.document.assets).toHaveLength(6);
+    expect(generated.document.assets.filter(asset => asset.tags.includes('cel-layer'))).toHaveLength(5);
   });
 
   it('attaches a generated background and generated prop to the selected scene', () => {
