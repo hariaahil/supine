@@ -259,6 +259,7 @@ export interface RenderJob {
   id: string;
   scope: 'shot' | 'scene' | 'sequence' | 'movie';
   targetId?: string;
+  format?: ExportFormat;
   status: 'queued' | 'rendering' | 'completed' | 'failed' | 'paused';
   progress: number;
   framesRendered: number;
