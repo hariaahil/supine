@@ -272,3 +272,24 @@ describe('MCP prop cleanup', () => {
     if (result.ok) expect(result.document.scenes[0].props.map(prop => prop.name)).toEqual(['Royal throne']);
   });
 });
+
+
+describe('MCP timeline repositioning', () => {
+  it('moves and resizes a clip only within project bounds', () => {
+    const doc = createInitialStudioDocument('Timeline move test');
+    const track = doc.project.tracks.find(item => item.kind === 'video')!;
+    track.clips.push({ id: 'scene-clip', name: 'Placeholder', start: 2, duration: 8, color: '#3978aa' });
+    const moved = executeMcpTool(doc, 'update_timeline_clip', {
+      trackKind: 'video', clipId: 'scene-clip', start: 0, duration: 10, name: 'Winter opening',
+    });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.document.project.tracks.find(item => item.kind === 'video')?.clips[0]).toMatchObject({
+      start: 0, duration: 10, name: 'Winter opening',
+    });
+    const rejected = executeMcpTool(moved.document, 'update_timeline_clip', {
+      trackKind: 'video', clipId: 'scene-clip', start: 25, duration: 10,
+    });
+    expect(rejected.ok).toBe(false);
+  });
+});
