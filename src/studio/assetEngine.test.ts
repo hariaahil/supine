@@ -32,6 +32,7 @@ describe('native 2D visual generators', () => {
     const lantern = generatePropArtwork('Distant palace lantern', scene.id);
     const pillar = generatePropArtwork('Carved palace pillar', scene.id);
     const pole = generatePropArtwork('Long wooden pole', scene.id);
+    const support = generatePropArtwork('Wooden beam support frame', scene.id);
     const fire = generatePropArtwork('Small cooking fire', scene.id);
     expect(background.asset.category).toBe('background');
     expect(background.asset.metadata?.width).toBe(1920);
@@ -48,6 +49,8 @@ describe('native 2D visual generators', () => {
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('C280 395');
     expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
     expect(decodeURIComponent(pole.dataUrl.split(',')[1])).toContain('M470 170');
+    expect(decodeURIComponent(support.dataUrl.split(',')[1])).toContain('M140 220 H884');
+    expect(decodeURIComponent(support.dataUrl.split(',')[1])).toContain('M512 245 V555');
     expect(decodeURIComponent(fire.dataUrl.split(',')[1])).toContain('#e65d32');
 
     const winter = createScene({
