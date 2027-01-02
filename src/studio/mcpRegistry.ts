@@ -56,7 +56,7 @@ export function createInitialStudioDocument(name = 'Untitled Project'): StudioDo
       rawText: '',
     },
     characters: [],
-    voiceProfiles: [],
+    voiceProfiles: [{ id: 'voice-narrator', name: 'Default Narrator', pitch: 1, rate: 1, lang: 'en-US', tone: 'neutral' }],
     dialogue: [],
     scenes: [],
     assets: [],
@@ -65,6 +65,24 @@ export function createInitialStudioDocument(name = 'Untitled Project'): StudioDo
     historyMeta: { savedAt: new Date().toISOString(), autosaveEnabled: true, version: 1 },
   };
 }
+export function normalizeStudioDocument(document: StudioDocument): StudioDocument {
+  const profiles = [...(document.voiceProfiles ?? [])];
+  const known = new Set(profiles.map(profile => profile.id));
+  for (const line of document.dialogue ?? []) {
+    if (!line.voiceProfileId || known.has(line.voiceProfileId)) continue;
+    profiles.push({
+      id: line.voiceProfileId,
+      name: line.voiceProfileId === 'voice-narrator' ? 'Default Narrator' : 'Imported Voice',
+      pitch: 1,
+      rate: 1,
+      lang: 'en-US',
+      tone: 'neutral',
+    });
+    known.add(line.voiceProfileId);
+  }
+  return { ...document, voiceProfiles: profiles };
+}
+
 export const MCP_TOOLS: McpToolDefinition[] = [
   // PROJECT
   { name: 'create_project', category: 'project', description: 'Create a new Supine movie project.', requiredParams: ['name'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
