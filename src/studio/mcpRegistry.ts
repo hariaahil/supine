@@ -119,6 +119,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'remove_character_from_scene', category: 'scenes', description: 'Remove a character reference and its scene-specific character timeline clip.', requiredParams: ['sceneId','characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
   { name: 'remove_prop_from_scene', category: 'scenes', description: 'Remove a specific prop from a scene by exact prop ID.', requiredParams: ['sceneId','propId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, propId: { type: 'string' } } } },
   { name: 'delete_timeline_clip', category: 'animation', description: 'Remove a specific clip from a named timeline track by exact clip ID.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' } } } },
+  { name: 'update_timeline_clip', category: 'animation', description: 'Move or resize an exact timeline clip while enforcing project duration bounds.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, name: { type: 'string' } } } },
   { name: 'update_shot', category: 'scenes', description: 'Update a shot title, description, timing or shot type while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
@@ -379,6 +380,22 @@ export function executeMcpTool(
       if (index < 0) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found on track "${trackKind}".` };
       const [removed] = track.clips.splice(index, 1);
       return { ok: true, tool: toolName, document: next, data: removed };
+    }
+    case 'update_timeline_clip': {
+      const trackKind = String(args.trackKind);
+      const track = next.project.tracks.find(item => item.kind === trackKind);
+      if (!track) return { ok: false, tool: toolName, document: doc, error: `Track "${trackKind}" not found.` };
+      const clip = track.clips.find(item => item.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found on track "${trackKind}".` };
+      const start = typeof args.start === 'number' ? args.start : clip.start;
+      const duration = typeof args.duration === 'number' ? args.duration : clip.duration;
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || start < 0 || duration <= 0 || start + duration > next.project.duration + 0.0001) {
+        return { ok: false, tool: toolName, document: doc, error: 'Timeline clip must remain within project bounds with a positive duration.' };
+      }
+      clip.start = start;
+      clip.duration = duration;
+      if (typeof args.name === 'string') clip.name = args.name;
+      return { ok: true, tool: toolName, document: next, data: clip };
     }
     case 'update_shot': {
       const scene = next.scenes.find(item => item.id === String(args.sceneId));
