@@ -131,6 +131,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
   { name: 'apply_motion_preset', category: 'animation', description: 'Alias to apply a reusable motion preset.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
   { name: 'set_keyframe', category: 'animation', description: 'Insert or update a root transform keyframe on a clip.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } } } },
+  { name: 'offset_character_clip', category: 'animation', description: 'Apply a constant staging offset across every transform keyframe in a character clip so characters stay separated throughout the shot.', requiredParams: ['clipId'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, xOffset: { type: 'number' }, yOffset: { type: 'number' }, scaleMultiplier: { type: 'number' } } } },
   { name: 'set_bone_keyframe', category: 'animation', description: 'Animate one skeleton bone at a precise time. Bone angles are in degrees; supports arms, forearms, hands, thighs, shins, feet, torso, neck and head.', requiredParams: ['clipId','time','boneId','angle'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, boneId: { type: 'string' }, angle: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
   { name: 'set_facial_keyframe', category: 'animation', description: 'Animate eyes, brows, blink, mouth, jaw and viseme on a character clip.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, blink: { type: 'number' }, eyeDirX: { type: 'number' }, eyeDirY: { type: 'number' }, browLeft: { type: 'number' }, browRight: { type: 'number' }, mouthOpen: { type: 'number' }, mouthSmile: { type: 'number' }, jawDrop: { type: 'number' }, headTilt: { type: 'number' }, viseme: { type: 'string' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
   { name: 'sample_character_animation', category: 'animation', description: 'Sample the interpolated bone pose and facial state of a character clip at a local clip time.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' } } } },
@@ -524,6 +525,24 @@ export function executeMcpTool(
         opacity: Number(args.opacity ?? 1),
       });
       return { ok: true, tool: toolName, document: next, data: clip.keyframes };
+    }
+    case 'offset_character_clip': {
+      const characterTrack = next.project.tracks.find(track => track.kind === 'character');
+      const clip = characterTrack?.clips.find(item => item.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Character clip "${args.clipId}" not found.` };
+      const xOffset = Number(args.xOffset ?? 0);
+      const yOffset = Number(args.yOffset ?? 0);
+      const scaleMultiplier = Number(args.scaleMultiplier ?? 1);
+      if (![xOffset, yOffset, scaleMultiplier].every(Number.isFinite) || scaleMultiplier <= 0) {
+        return { ok: false, tool: toolName, document: doc, error: 'Offsets must be finite and scaleMultiplier must be positive.' };
+      }
+      if (!clip.keyframes.length) clip.keyframes.push({ id: uid('kf'), time: 0, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
+      for (const keyframe of clip.keyframes) {
+        keyframe.x += xOffset;
+        keyframe.y += yOffset;
+        keyframe.scale = Math.max(0.1, Math.min(4, keyframe.scale * scaleMultiplier));
+      }
+      return { ok: true, tool: toolName, document: next, data: { clipId: clip.id, keyframesUpdated: clip.keyframes.length, xOffset, yOffset, scaleMultiplier } };
     }
     case 'create_animation_sequence': {
       let track = next.project.tracks.find(t => t.kind === 'character');
