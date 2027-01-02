@@ -50,14 +50,26 @@ export function generateCharacterArtwork(character: CharacterAsset): NativeAsset
     <path d="M390 610 L512 780 L634 610" fill="none" stroke="${accent}" stroke-width="12"/>
     <circle cx="512" cy="690" r="18" fill="${accent}" stroke="#fff0c6" stroke-width="6"/>
   `;
-  const svg = wrapSvg(character.name, body);
+  const detailLayer = [
+    '<path d="M400 560 Q512 590 624 560" fill="none" stroke="' + accent + '" stroke-width="7" opacity=".55"/>',
+    '<path d="M420 625 Q512 650 604 625 M410 650 Q512 675 614 650" fill="none" stroke="' + accent + '" stroke-width="5" opacity=".32"/>',
+    '<path d="M445 405 Q455 415 465 405 M559 405 Q569 415 579 405" fill="none" stroke="' + skinShade + '" stroke-width="3" opacity=".5"/>',
+    '<path d="M490 458 Q512 465 534 458" fill="none" stroke="#fff0df" stroke-width="3" opacity=".35"/>',
+    '<circle cx="390" cy="430" r="9" fill="' + accent + '" stroke="' + secondary + '" stroke-width="3"/>',
+    '<circle cx="634" cy="430" r="9" fill="' + accent + '" stroke="' + secondary + '" stroke-width="3"/>',
+    '<path d="M350 690 Q330 780 350 860 M674 690 Q694 780 674 860" fill="none" stroke="#ffffff" stroke-opacity=".13" stroke-width="8"/>',
+    seed % 2 === 0 ? '<path d="M470 500 Q512 515 554 500" fill="none" stroke="' + hair + '" stroke-width="12" stroke-linecap="round"/>' : '<path d="M470 500 Q512 510 554 500" fill="none" stroke="' + skinShade + '" stroke-width="5" opacity=".45"/>',
+    seed % 3 === 0 ? '<circle cx="512" cy="690" r="32" fill="none" stroke="' + accent + '" stroke-width="5"/>' : '',
+  ].join('');
+  const detailedBody = body + detailLayer;
+  const svg = wrapSvg(character.name, detailedBody);
   const dataUrl = svgUrl(svg);
-  const sideBody = body
+  const sideBody = detailedBody
     .replace('rx="145" ry="175"', 'rx="105" ry="175"')
     .replace('<ellipse cx="569" cy="390" rx="20" ry="27" fill="#fff"/>', '')
     .replace('<circle cx="564" cy="394" r="10" fill="#27364b"/>', '')
     .replace('M512 390 L495 440 L520 445', 'M512 390 L530 440 L510 445');
-  const backBody = body
+  const backBody = detailedBody
     .replace('<ellipse cx="455" cy="390" rx="20" ry="27" fill="#fff"/>', '')
     .replace('<ellipse cx="569" cy="390" rx="20" ry="27" fill="#fff"/>', '')
     .replace('<circle cx="460" cy="394" r="10" fill="#27364b"/>', '')
@@ -65,7 +77,7 @@ export function generateCharacterArtwork(character: CharacterAsset): NativeAsset
   const side = svgUrl(wrapSvg(character.name + ' side view', sideBody));
   const back = svgUrl(wrapSvg(character.name + ' back view', backBody));
   const turnaround = svgUrl(wrapSvg(character.name + ' turnaround', '<g transform="translate(-340 0) scale(.66 1)">' + body + '</g><g transform="translate(0 0) scale(.66 1)">' + sideBody + '</g><g transform="translate(340 0) scale(.66 1)">' + backBody + '</g>', 1536, 1024));
-  return { dataUrl, characterViews: { front: dataUrl, side, back, turnaround }, asset: { id: `art-${character.id}`, name: `${character.name} — Native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v1', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
+  return { dataUrl, characterViews: { front: dataUrl, side, back, turnaround }, asset: { id: `art-${character.id}`, name: `${character.name} — Detailed native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v2', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
 }
 
 export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult {
