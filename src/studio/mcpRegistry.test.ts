@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
+import { createInitialStudioDocument, executeMcpTool, normalizeStudioDocument } from './mcpRegistry';
+
+describe('legacy Studio document normalization', () => {
+  it('backfills referenced voice profiles and assigns scene cast and dialogue to shots', () => {
+    let doc = createInitialStudioDocument('Legacy test');
+    const character = executeMcpTool(doc, 'create_character', { id: 'char-milo', name: 'Milo' });
+    if (!character.ok) throw new Error(character.error);
+    doc = character.document;
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-legacy', title: 'Arrival', location: 'Station' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const shot = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-legacy', title: 'Milo arrives', start: 0, duration: 8 });
+    if (!shot.ok) throw new Error(shot.error);
+    doc = shot.document;
+    const dialogue = executeMcpTool(doc, 'add_dialogue', { characterId: 'char-milo', text: 'Hello!', start: 1, duration: 2 });
+    if (!dialogue.ok) throw new Error(dialogue.error);
+    doc = dialogue.document;
+    doc.voiceProfiles = [];
+    doc.scenes[0].shots[0].characterIds = [];
+    doc.scenes[0].shots[0].dialogueIds = [];
+
+    const normalized = normalizeStudioDocument(doc);
+    expect(normalized.voiceProfiles.some(profile => profile.id === 'voice-narrator')).toBe(true);
+    expect(normalized.scenes[0].shots[0].characterIds).toContain('char-milo');
+    expect(normalized.scenes[0].shots[0].dialogueIds).toContain((dialogue.data as { id: string }).id);
+  });
+});
 
 describe('MCP-to-editor timeline synchronization', () => {
   it('creates a Scenes timeline clip when an MCP scene is created', () => {
