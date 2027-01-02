@@ -136,7 +136,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'set_facial_keyframe', category: 'animation', description: 'Animate eyes, brows, blink, mouth, jaw and viseme on a character clip.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, blink: { type: 'number' }, eyeDirX: { type: 'number' }, eyeDirY: { type: 'number' }, browLeft: { type: 'number' }, browRight: { type: 'number' }, mouthOpen: { type: 'number' }, mouthSmile: { type: 'number' }, jawDrop: { type: 'number' }, headTilt: { type: 'number' }, viseme: { type: 'string' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
   { name: 'sample_character_animation', category: 'animation', description: 'Sample the interpolated bone pose and facial state of a character clip at a local clip time.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' } } } },
   { name: 'create_animation_sequence', category: 'animation', description: 'Create a new clip on the character track with a preset.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, preset: { type: 'string' } } } },
-  { name: 'set_camera_movement', category: 'animation', description: 'Add a camera keyframe to a shot.', requiredParams: ['sceneId', 'shotId', 'time'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, zoom: { type: 'number' } } } },
+  { name: 'set_camera_movement', category: 'animation', description: 'Add a camera keyframe to a shot.', requiredParams: ['sceneId', 'shotId', 'time'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, zoom: { type: 'number' }, reset: { type: 'boolean' } } } },
   { name: 'preview_animation', category: 'animation', description: 'Retrieve inspectable rendered SVG frames at up to 24 fps. Use start/end and maxFrames (up to 24) for batches; set includeContactSheetData to return a base64 contact sheet or includeFrameData to return each full-resolution frame as base64 for clients that cannot display MCP image content.', requiredParams: [], inputSchema: { type: 'object', properties: { time: { type: 'number' }, start: { type: 'number' }, end: { type: 'number' }, fps: { type: 'number', minimum: 1, maximum: 24 }, maxFrames: { type: 'number', minimum: 1, maximum: 24 }, includeContactSheetData: { type: 'boolean' }, includeFrameData: { type: 'boolean' } } } },
   // AUDIO
   { name: 'add_dialogue', category: 'audio', description: 'Add a dialogue line with automatic lip-sync cues.', requiredParams: ['characterId', 'text'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, text: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, emotion: { type: 'string' } } } },
@@ -574,9 +574,15 @@ export function executeMcpTool(
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
       const shot = scene?.shots.find(sh => sh.id === String(args.shotId));
       if (!shot) return { ok: false, tool: toolName, document: doc, error: `Shot "${args.shotId}" not found.` };
+      if (args.reset === true) shot.cameraKeyframes = [];
+      const time = Number(args.time);
+      if (!Number.isFinite(time) || time < 0 || time > shot.duration) {
+        return { ok: false, tool: toolName, document: doc, error: 'Camera keyframe time must be within the shot duration.' };
+      }
+      shot.cameraKeyframes = shot.cameraKeyframes.filter(keyframe => Math.abs(keyframe.time - time) > 0.0001);
       shot.cameraKeyframes.push({
         id: uid('cam'),
-        time: Number(args.time),
+        time,
         x: Number(args.x ?? 0),
         y: Number(args.y ?? 0),
         zoom: Number(args.zoom ?? 1),
@@ -584,6 +590,7 @@ export function executeMcpTool(
         shake: Number(args.shake ?? 0),
         depthOfField: Number(args.depthOfField ?? 0),
       });
+      shot.cameraKeyframes.sort((a, b) => a.time - b.time);
       return { ok: true, tool: toolName, document: next, data: shot.cameraKeyframes };
     }
     case 'preview_animation':
