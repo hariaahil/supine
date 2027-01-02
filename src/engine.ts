@@ -1,5 +1,7 @@
 import type { Clip, StudioProject, TrackKind } from './project';
 import { sampleTransform } from './animation';
+import { sampleBonePose, sampleFacialState } from './studio/rigAnimation';
+import type { FacialRigState } from './studio/types';
 
 export type RenderOptions = { width?: number; height?: number; onAssetReady?: () => void };
 type ActiveClip = Clip & { kind: TrackKind };
@@ -52,6 +54,49 @@ function drawCartoonConductor(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.fillStyle = '#3e327e'; ctx.beginPath(); ctx.roundRect(-37,-240,74,22,8); ctx.fill();
   ctx.beginPath(); ctx.ellipse(0,-239,31,13,0,Math.PI,Math.PI*2); ctx.fill();
   ctx.fillStyle = '#f4c95d'; ctx.beginPath(); ctx.arc(0,-231,5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+
+function drawRigCharacter(ctx: CanvasRenderingContext2D, time: number, color: string, bones: Partial<Record<string, number>>, facial: FacialRigState) {
+  const rad=(angle:number)=>angle*Math.PI/180;
+  const segment=(x:number,y:number,length:number,angle:number,width:number,stroke:string)=>{
+    ctx.save(); ctx.translate(x,y); ctx.rotate(rad(angle)); ctx.strokeStyle=stroke; ctx.lineWidth=width; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,length); ctx.stroke(); ctx.restore();
+  };
+  const torso=bones.torso??0, head=bones.head??facial.headTilt??0;
+  const gait=Math.sin(time*7)*3;
+  ctx.save(); ctx.translate(0,Math.sin(time*3.2)*2);
+  // Rear legs and articulated lower legs.
+  segment(-12,58,34,(bones.legL??-4)+gait,14,'#30384b');
+  segment(-12+Math.sin(rad((bones.legL??-4)+gait))*20,91,28,bones.shinL??4,11,'#30384b');
+  segment(12,58,34,(bones.legR??4)-gait,14,'#30384b');
+  segment(12+Math.sin(rad((bones.legR??4)-gait))*20,91,28,bones.shinR??-4,11,'#30384b');
+  // Torso and neck.
+  ctx.save(); ctx.translate(0,torso*.25); ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(-29,-48,58,112,18); ctx.fill(); ctx.restore();
+  ctx.fillStyle='#efb18c'; ctx.beginPath(); ctx.roundRect(-8,-65,16,24,6); ctx.fill();
+  // Arms with shoulder and elbow articulation.
+  segment(-26,-35,29,bones.armL??-18,13,'#efb18c');
+  segment(-26+Math.sin(rad(bones.armL??-18))*29,-6,25,bones.forearmL??-8,11,'#efb18c');
+  segment(26,-35,29,bones.armR??18,13,'#efb18c');
+  segment(26+Math.sin(rad(bones.armR??18))*29,-6,25,bones.forearmR??8,11,'#efb18c');
+  ctx.fillStyle='#efb18c'; ctx.beginPath(); ctx.arc(-26, -35, 7,0,Math.PI*2); ctx.arc(26,-35,7,0,Math.PI*2); ctx.fill();
+  // Head, eyes, brows and mouth are driven by facial channels.
+  ctx.save(); ctx.translate(0,-91); ctx.rotate(rad(head));
+  ctx.fillStyle='#efb18c'; ctx.beginPath(); ctx.ellipse(0,0,35,39,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#4c3028'; ctx.beginPath(); ctx.arc(0,-13,34,Math.PI,Math.PI*2); ctx.fill();
+  const eyeY=-2, eyeScale=Math.max(.08,1-clamp(facial.blink,0,1));
+  ctx.fillStyle='#fff';
+  for(const x of [-12,12]){ctx.save();ctx.translate(x,eyeY);ctx.scale(1,eyeScale);ctx.beginPath();ctx.ellipse(0,0,7,9,0,0,Math.PI*2);ctx.fill();ctx.restore();}
+  ctx.fillStyle='#242b38';
+  for(const x of [-11,13]){ctx.beginPath();ctx.arc(x+facial.eyeDirX*4,eyeY+facial.eyeDirY*4,3.4,0,Math.PI*2);ctx.fill();}
+  ctx.strokeStyle='#4c3028';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(-20,-15-facial.browLeft*7);ctx.lineTo(-5,-14-facial.browLeft*7);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(5,-14-facial.browRight*7);ctx.lineTo(20,-15-facial.browRight*7);ctx.stroke();
+  ctx.fillStyle='#762f3c';ctx.beginPath();ctx.ellipse(0,13,7+facial.mouthOpen*4,2+facial.mouthOpen*9,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+  // Shoes and finishing details.
+  ctx.fillStyle='#20283a';ctx.beginPath();ctx.ellipse(-19,124,18,7,-.1,0,Math.PI*2);ctx.ellipse(19,124,18,7,.1,0,Math.PI*2);ctx.fill();
   ctx.restore();
 }
 
@@ -140,7 +185,16 @@ export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject,
     } else {
       const palette = ['#5b45a8', '#287f80', '#bd6547', '#456b9a'];
       const paletteIndex = character ? Math.abs(character.id.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)) % palette.length : 0;
-      drawCartoonConductor(ctx, 0, 0, Math.min(width, height) / 540, t, paletteIndex * 1.7, palette[paletteIndex]);
+      if (character?.boneKeyframes?.length || character?.facialKeyframes?.length) {
+        const localTime=t-character.start;
+        const bones=sampleBonePose(character.boneKeyframes ?? [],localTime);
+        const base:FacialRigState={blink:0,eyeDirX:0,eyeDirY:0,browLeft:0,browRight:0,mouthOpen:.05,mouthSmile:.1,viseme:'rest',jawDrop:0,headTilt:0};
+        const facial=sampleFacialState(character.facialKeyframes ?? [],localTime,base);
+        ctx.save(); ctx.scale(Math.min(width,height)/360,Math.min(width,height)/360);
+        drawRigCharacter(ctx,t,palette[paletteIndex],bones,facial); ctx.restore();
+      } else {
+        drawCartoonConductor(ctx, 0, 0, Math.min(width, height) / 540, t, paletteIndex * 1.7, palette[paletteIndex]);
+      }
     }
     ctx.restore();
   };

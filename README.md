@@ -9,7 +9,11 @@ A browser-based, editable 2D animation workspace built with React, TypeScript an
 - Timeline duration changes clamp existing clips so they stay within the project.
 - Undo/redo and keyboard shortcuts: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Space to play/pause, Delete to remove the selected clip.
 - Canvas-based 9:16 preview with playback and scrubbing.
-- Editable character transform keyframes for position, scale, rotation and opacity, with linear interpolation during playback.
+- Editable character transform keyframes for position, scale, rotation and opacity, with interpolation during playback.
+- Skeletal animation tracks for individual arms, forearms, hands, thighs, shins, feet, torso, neck and head, with eased angle interpolation.
+- Facial animation channels for blinking, eye direction, brows, mouth shape, jaw movement and visemes, including dialogue-driven lip-sync.
+- Rig-aware motion cycles for walking, running, jumping, talking, listening, laughing, crying, dancing, waving, pointing and surprise.
+- Two-bone inverse-kinematics solver for reachable hand and foot targets.
 - Six deterministic no-AI motion presets (idle, bounce, walk, enter, exit and pulse) that generate editable keyframes for character clips.
 - Keyframe validation on project import, while retaining compatibility with older projects that have no keyframes.
 - Image import onto the character track, including automatic creation of that track if missing.
@@ -21,7 +25,7 @@ A browser-based, editable 2D animation workspace built with React, TypeScript an
 
 ## Known product boundaries
 
-This is a functional local 2D editor foundation, not yet a complete AI video production service. The director currently runs deterministic local commands and motion presets; it is not connected to ChatGPT or an MCP server. The canvas renderer is a basic scene composition with 2D transform keyframes, not a full character rig, skeletal animation system, lip-sync engine, physics system, asset repair pipeline or multi-scene compositor. Browser WebM recording is a preview export, not a server render farm or MP4 encoder.
+This is a functional local 2D editor foundation, not yet a complete AI video production service. The director currently runs deterministic local commands and motion presets; it is not connected to ChatGPT or an MCP server. The canvas renderer is a basic scene composition with 2D transform keyframes, not yet a complete production-grade character authoring suite, physics system, asset repair pipeline or multi-scene compositor. Imported flat raster images remain rigid; articulated motion currently applies to the built-in procedural character renderer and editable rig keyframes. Browser WebM recording is a preview export, not a server render farm or MP4 encoder.
 
 Imported images and project state are stored in browser local storage, which is device/browser-specific and quota-limited. Keep regular project backups. To avoid common storage failures, image imports are limited to 1 MB per file and 2.5 MB per import batch.
 

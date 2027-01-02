@@ -1,4 +1,5 @@
 import { upsertKeyframe } from '../animation';
+import { createRigMotionKeyframes, sampleBonePose, sampleFacialState, type RigMotionPreset } from './rigAnimation';
 import { initialProject } from '../project';
 import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotionPreset } from './animationEngine';
 import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
@@ -88,7 +89,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   // ANIMATION
   { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
   { name: 'apply_motion_preset', category: 'animation', description: 'Alias to apply a reusable motion preset.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
-  { name: 'set_keyframe', category: 'animation', description: 'Insert or update a transform keyframe on a clip.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } } } },
+  { name: 'set_keyframe', category: 'animation', description: 'Insert or update a root transform keyframe on a clip.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } } } },
+  { name: 'set_bone_keyframe', category: 'animation', description: 'Animate one skeleton bone at a precise time. Bone angles are in degrees; supports arms, forearms, hands, thighs, shins, feet, torso, neck and head.', requiredParams: ['clipId','time','boneId','angle'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, boneId: { type: 'string' }, angle: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
+  { name: 'set_facial_keyframe', category: 'animation', description: 'Animate eyes, brows, blink, mouth, jaw and viseme on a character clip.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, blink: { type: 'number' }, eyeDirX: { type: 'number' }, eyeDirY: { type: 'number' }, browLeft: { type: 'number' }, browRight: { type: 'number' }, mouthOpen: { type: 'number' }, mouthSmile: { type: 'number' }, jawDrop: { type: 'number' }, headTilt: { type: 'number' }, viseme: { type: 'string' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
+  { name: 'sample_character_animation', category: 'animation', description: 'Sample the interpolated bone pose and facial state of a character clip at a local clip time.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' } } } },
   { name: 'create_animation_sequence', category: 'animation', description: 'Create a new clip on the character track with a preset.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, preset: { type: 'string' } } } },
   { name: 'set_camera_movement', category: 'animation', description: 'Add a camera keyframe to a shot.', requiredParams: ['sceneId', 'shotId', 'time'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, zoom: { type: 'number' } } } },
   { name: 'preview_animation', category: 'animation', description: 'Return preview metadata for a time range.', requiredParams: [], inputSchema: { type: 'object', properties: { time: { type: 'number' } } } },
@@ -299,7 +303,48 @@ export function executeMcpTool(
       const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
       if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
       clip.keyframes = createExtendedMotionKeyframes(clip.duration, args.preset as ExtendedMotionPreset);
-      return { ok: true, tool: toolName, document: next, data: clip.keyframes };
+      const rigPreset = String(args.preset) as RigMotionPreset;
+      if (['idle','walk','run','jump','talk','listen','laugh','cry','dance','wave','point','surprised'].includes(rigPreset)) {
+        const rig = createRigMotionKeyframes(clip.duration, rigPreset);
+        clip.boneKeyframes = rig.bones;
+        clip.facialKeyframes = rig.facial;
+      }
+      return { ok: true, tool: toolName, document: next, data: { transform: clip.keyframes, bones: clip.boneKeyframes ?? [], facial: clip.facialKeyframes ?? [] } };
+    }
+    case 'set_bone_keyframe': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      const boneId = String(args.boneId) as import('./types').BoneId;
+      const allowed = ['root','hips','torso','neck','head','armL','forearmL','handL','armR','forearmR','handR','legL','shinL','footL','legR','shinR','footR'];
+      if (!allowed.includes(boneId)) return { ok: false, tool: toolName, document: doc, error: `Unknown bone id: "${boneId}".` };
+      const frames = clip.boneKeyframes ?? [];
+      const index = frames.findIndex(f => Math.abs(f.time - Number(args.time)) < 0.0001);
+      const current = index >= 0 ? frames[index] : { id: uid('bone'), time: Number(args.time), angles: {}, easing: 'ease-in-out' as const };
+      current.angles = { ...current.angles, [boneId]: Number(args.angle) };
+      if (typeof args.easing === 'string') current.easing = args.easing as 'linear'|'ease-in-out'|'ease-out';
+      if (index >= 0) frames[index] = current; else frames.push(current);
+      clip.boneKeyframes = frames.sort((a,b)=>a.time-b.time);
+      return { ok: true, tool: toolName, document: next, data: clip.boneKeyframes };
+    }
+    case 'set_facial_keyframe': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      const state: Record<string, unknown> = {};
+      for (const key of ['blink','eyeDirX','eyeDirY','browLeft','browRight','mouthOpen','mouthSmile','jawDrop','headTilt','viseme']) if (args[key] !== undefined) state[key] = args[key];
+      const frames = clip.facialKeyframes ?? [];
+      const index = frames.findIndex(f => Math.abs(f.time - Number(args.time)) < 0.0001);
+      const current = index >= 0 ? frames[index] : { id: uid('face'), time: Number(args.time), state: {}, easing: 'ease-in-out' as const };
+      current.state = { ...current.state, ...state } as typeof current.state;
+      if (typeof args.easing === 'string') current.easing = args.easing as 'linear'|'ease-in-out'|'ease-out';
+      if (index >= 0) frames[index] = current; else frames.push(current);
+      clip.facialKeyframes = frames.sort((a,b)=>a.time-b.time);
+      return { ok: true, tool: toolName, document: next, data: clip.facialKeyframes };
+    }
+    case 'sample_character_animation': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      const base = { blink:0, eyeDirX:0, eyeDirY:0, browLeft:0, browRight:0, mouthOpen:.05, mouthSmile:.1, viseme:'rest' as const, jawDrop:0, headTilt:0 };
+      return { ok: true, tool: toolName, document: doc, data: { bones: sampleBonePose(clip.boneKeyframes ?? [], Number(args.time)), facial: sampleFacialState(clip.facialKeyframes ?? [], Number(args.time), base) } };
     }
     case 'set_keyframe': {
       const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
@@ -330,6 +375,12 @@ export function executeMcpTool(
         color: '#8058b8',
         keyframes: createExtendedMotionKeyframes(duration, (args.preset as ExtendedMotionPreset) ?? 'idle'),
       };
+      const rigPreset = String(args.preset ?? 'idle') as RigMotionPreset;
+      if (['idle','walk','run','jump','talk','listen','laugh','cry','dance','wave','point','surprised'].includes(rigPreset)) {
+        const rig = createRigMotionKeyframes(duration, rigPreset);
+        clip.boneKeyframes = rig.bones;
+        clip.facialKeyframes = rig.facial;
+      }
       track.clips.push(clip);
       return { ok: true, tool: toolName, document: next, data: clip };
     }
@@ -375,6 +426,24 @@ export function executeMcpTool(
         duration,
         color: '#ad7a3d',
       });
+      // Convert phoneme timing into facial channels on every overlapping
+      // character clip, so the renderer animates the mouth during playback.
+      if (character) {
+        const characterTrack = next.project.tracks.find(track => track.kind === 'character');
+        for (const charClip of characterTrack?.clips.filter(c => c.name === character.name && c.start < start + duration && c.start + c.duration > start) ?? []) {
+          const cues = line.lipSync.map(cue => ({
+            id: uid('lip'),
+            time: Math.max(0, cue.time - charClip.start),
+            easing: 'linear' as const,
+            state: {
+              viseme: cue.viseme,
+              mouthOpen: cue.viseme === 'rest' || cue.viseme === 'M' ? 0.04 : cue.intensity,
+              jawDrop: cue.viseme === 'A' || cue.viseme === 'O' ? cue.intensity * 0.7 : cue.intensity * 0.25,
+            },
+          })).filter(frame => frame.time <= charClip.duration);
+          charClip.facialKeyframes = [...(charClip.facialKeyframes ?? []), ...cues].sort((a,b)=>a.time-b.time);
+        }
+      }
       return { ok: true, tool: toolName, document: next, data: line };
     }
     case 'assign_voice': {

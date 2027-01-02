@@ -109,3 +109,32 @@ describe('MCP-to-editor timeline synchronization', () => {
     expect(result.document.project.tracks.find(track => track.kind === 'video')?.clips[0].name).toBe('New title');
   });
 });
+
+import { createRigMotionKeyframes } from './rigAnimation';
+
+describe('MCP rig animation tools', () => {
+  it('adds editable bone and facial keyframes and samples them', () => {
+    let doc=createInitialStudioDocument('Rig tool test');
+    const created=executeMcpTool(doc,'create_animation_sequence',{name:'Walk',start:0,duration:4,preset:'walk'});
+    if(!created.ok) throw new Error(created.error);
+    doc=created.document;
+    const clip=doc.project.tracks.find(t=>t.kind==='character')!.clips[0];
+    expect(clip.boneKeyframes?.length).toBeGreaterThan(0);
+    const bone=executeMcpTool(doc,'set_bone_keyframe',{clipId:clip.id,time:1,boneId:'handR',angle:35});
+    expect(bone.ok).toBe(true);
+    if(!bone.ok) return;
+    const face=executeMcpTool(bone.document,'set_facial_keyframe',{clipId:clip.id,time:1,mouthOpen:.8,viseme:'A'});
+    expect(face.ok).toBe(true);
+    if(!face.ok) return;
+    const sampled=executeMcpTool(face.document,'sample_character_animation',{clipId:clip.id,time:1});
+    expect(sampled.ok).toBe(true);
+    if(sampled.ok) expect((sampled.data as {bones:Record<string,number>}).bones.handR).toBeCloseTo(35);
+  });
+  it('generates rig tracks when applying a rig-aware motion preset', () => {
+    const doc=createInitialStudioDocument('Rig preset test');
+    const result=executeMcpTool(doc,'create_animation_sequence',{name:'Wave',start:0,duration:3,preset:'wave'});
+    expect(result.ok).toBe(true);
+    if(result.ok) expect(result.document.project.tracks.find(t=>t.kind==='character')?.clips[0].boneKeyframes?.length).toBeGreaterThan(0);
+    expect(createRigMotionKeyframes(3,'wave').bones.length).toBeGreaterThan(0);
+  });
+});
