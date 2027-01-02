@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { generateCharacterArtwork, generateEnvironmentArtwork, generatePropArtwork } from './assetEngine';
+import { createCharacter } from './characterEngine';
+import { createScene } from './sceneEngine';
+import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
+
+describe('native 2D visual generators', () => {
+  it('creates deterministic, valid SVG character artwork and keeps character identity', () => {
+    const character = createCharacter({ id: 'char-akbar', name: 'Akbar', role: 'Emperor', primaryColor: '#8B1E3F', secondaryColor: '#E8C56A' });
+    const first = generateCharacterArtwork(character);
+    const second = generateCharacterArtwork(character);
+    expect(first.dataUrl).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+    expect(first.dataUrl).toBe(second.dataUrl);
+    expect(first.asset.category).toBe('character');
+    expect(decodeURIComponent(first.dataUrl.split(',')[1])).toContain('Akbar');
+  });
+
+  it('generates an environment background and prop as reusable SVG assets', () => {
+    const scene = createScene({ id: 'scene-palace', title: 'Royal Durbar', location: 'Mughal Palace', timeOfDay: 'dawn' });
+    const background = generateEnvironmentArtwork(scene);
+    const prop = generatePropArtwork('Royal throne', scene.id);
+    expect(background.asset.category).toBe('background');
+    expect(background.asset.metadata?.width).toBe(1920);
+    expect(prop.asset.category).toBe('prop');
+    expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('<svg');
+  });
+});
+
+describe('native visual generation MCP tools', () => {
+  it('attaches character artwork to the character front view and asset library', () => {
+    let doc = createInitialStudioDocument('Asset test');
+    const created = executeMcpTool(doc, 'create_character', { id: 'char-test', name: 'Test Hero' });
+    if (!created.ok) throw new Error(created.error);
+    const generated = executeMcpTool(created.document, 'generate_character_art', { characterId: 'char-test' });
+    expect(generated.ok).toBe(true);
+    if (!generated.ok) return;
+    expect(generated.document.characters[0].views.front).toMatch(/^data:image\/svg\+xml/);
+    expect(generated.document.assets).toHaveLength(1);
+  });
+
+  it('attaches a generated background and generated prop to the selected scene', () => {
+    let doc = createInitialStudioDocument('Scene asset test');
+    const created = executeMcpTool(doc, 'create_scene', { id: 'scene-test', title: 'Garden', location: 'Royal garden' });
+    if (!created.ok) throw new Error(created.error);
+    const background = executeMcpTool(created.document, 'generate_scene_art', { sceneId: 'scene-test' });
+    expect(background.ok).toBe(true);
+    if (!background.ok) return;
+    expect(background.document.scenes[0].backgroundAssetId).toBeTruthy();
+    const prop = executeMcpTool(background.document, 'generate_prop_art', { sceneId: 'scene-test', name: 'Brass lantern' });
+    expect(prop.ok).toBe(true);
+    if (prop.ok) {
+      expect(prop.document.scenes[0].props[0].assetId).toBeTruthy();
+      expect(prop.document.assets).toHaveLength(2);
+    }
+  });
+});
