@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
-import { renderAnimationPreview } from './previewRenderer';
+import { getPreviewCharacterBaseX, getPreviewPropTop, renderAnimationPreview } from './previewRenderer';
 
 describe('real animation frame preview renderer', () => {
   it('returns every requested frame as SVG plus a complete contact sheet', () => {
@@ -23,10 +23,17 @@ describe('real animation frame preview renderer', () => {
     expect(preview.frames.map(frame => frame.time)).toEqual([0, 1, 2]);
     expect(preview.frames.every(frame => frame.dataUrl.startsWith('data:image/svg+xml;charset=utf-8,'))).toBe(true);
     expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('<svg');
+    expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).not.toContain('Speaking');
     expect(preview.contactSheet.dataUrl.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
     expect(decodeURIComponent(preview.contactSheet.dataUrl.split(',')[1])).toContain('<image');
     expect(preview.sceneIds).toContain('scene-preview');
     expect(preview.characterIds).toContain('char-preview');
+  });
+
+  it('uses centered prop anchors and non-overlapping staging for three actors', () => {
+    expect(getPreviewPropTop(400, 200)).toBe(300);
+    expect([0, 1, 2].map(index => getPreviewCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
+    expect([0, 1].map(index => getPreviewCharacterBaseX(index, 2))).toEqual([0.34, 0.66]);
   });
 
   it('keeps single-time preview backwards compatible and bounds frame counts', () => {
