@@ -44,7 +44,8 @@ describe('native 2D visual generators', () => {
     expect(decodeURIComponent(lantern.dataUrl.split(',')[1])).toContain('#b98543');
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#4b4f54');
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#d5a64e');
-    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('M440 300');
+    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('M380 360');
+    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('C280 395');
     expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
     expect(decodeURIComponent(pole.dataUrl.split(',')[1])).toContain('M470 170');
     expect(decodeURIComponent(fire.dataUrl.split(',')[1])).toContain('#e65d32');
