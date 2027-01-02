@@ -124,6 +124,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'delete_timeline_clip', category: 'animation', description: 'Remove a specific clip from a named timeline track by exact clip ID.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' } } } },
   { name: 'update_timeline_clip', category: 'animation', description: 'Move or resize an exact timeline clip while enforcing project duration bounds.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, name: { type: 'string' } } } },
   { name: 'update_shot', category: 'scenes', description: 'Update shot metadata, timing, type, and the exact character cast while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' }, characterIds: { type: 'array', items: { type: 'string' } } } } },
+  { name: 'set_frame_sequence', category: 'animation', description: 'Set an ordered sequence of complete rendered frame assets for a scene. Frames are selected by scene-local time during preview rendering.', requiredParams: ['sceneId', 'frames'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, frames: { type: 'array', minItems: 2, maxItems: 240, items: { type: 'object', required: ['time', 'assetId'], properties: { time: { type: 'number', minimum: 0 }, assetId: { type: 'string' } } } } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
@@ -544,6 +545,22 @@ export function executeMcpTool(
       const sceneClip = findSceneClip(scene.id);
       if (sceneClip) sceneClip.duration = Math.min(next.project.duration - sceneClip.start, Math.max(sceneClip.duration, ...scene.shots.map(item => item.start + item.duration)));
       return { ok: true, tool: toolName, document: next, data: shot };
+    }
+    case 'set_frame_sequence': {
+      const scene = next.scenes.find(s => s.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      if (!Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 240) return { ok: false, tool: toolName, document: doc, error: 'frames must contain 2 to 240 complete-frame assets.' };
+      const frames = args.frames.map((item, index) => {
+        if (!item || typeof item !== 'object') throw new Error(`Frame ${index} must be an object.`);
+        const time = Number((item as Record<string, unknown>).time);
+        const assetId = String((item as Record<string, unknown>).assetId ?? '');
+        if (!Number.isFinite(time) || time < 0 || !assetId) throw new Error(`Frame ${index} needs a non-negative time and assetId.`);
+        if (!next.assets.some(asset => asset.id === assetId)) throw new Error(`Frame asset "${assetId}" was not found.`);
+        return { time, assetId };
+      }).sort((a,b) => a.time-b.time);
+      if (frames.some((frame,index) => index > 0 && frame.time <= frames[index-1].time)) return { ok: false, tool: toolName, document: doc, error: 'Frame times must be unique and strictly increasing.' };
+      scene.frameSequence = frames;
+      return { ok: true, tool: toolName, document: next, data: { sceneId: scene.id, frameCount: frames.length, start: frames[0].time, end: frames[frames.length-1].time } };
     }
     case 'add_background': {
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
