@@ -144,8 +144,13 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       const y=h*.79+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
       const imageUrl=assets[ch.id]??ch.views.front??resolveAssetUrl(doc,assets,ch.id);
-      if(imageUrl&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
-      if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
+      const isBird=/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??''));
+      // Keep generated artwork as the idle/standby visual, but never let a full-body
+      // bitmap short-circuit the rig while a clip is driving bones or facial cues.
+      const hasRigMotion=!!clip&&(clip.boneKeyframes?.length??0)>0;
+      const hasFaceMotion=!!clip&&(clip.facialKeyframes?.length??0)>0;
+      if(imageUrl&&!isBird&&!hasRigMotion&&!hasFaceMotion&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
+      if(isBird)drawCrow(ctx,x,y,s,t);
       else drawHuman(ctx,ch,x,y,s,t,face,bones);
     });
     activeClips.filter(clip=>!usedClipIds.has(clip.id)&&assets[clip.id]).forEach((clip,index)=>{const tr=sampleTransform(clip.keyframes,t-clip.start);const x=w*(activeClips.length===1?.5:(index===0?.34:.66))+tr.x*w;const y=h*.79+tr.y*h;const scale=clamp(tr.scale,.45,2.4)*Math.min(w,h)/560;drawImage(ctx,assets[clip.id],x,y,scale*250,scale*420,onAssetReady);});
