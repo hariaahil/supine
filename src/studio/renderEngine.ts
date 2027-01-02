@@ -129,8 +129,10 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
     const sceneChars=(scene.characterIds ?? []).map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
     const visible=sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
     const chars=visible.length?visible:sceneChars;
+    const usedClipIds=new Set<string>();
     chars.forEach((ch,i)=>{
       const clip=activeClips.find(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase()));
+      if(clip)usedClipIds.add(clip.id);
       const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
       const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
       const x=w*(chars.length===1?.5:(i===0?.34:.66))+tr.x*w;
@@ -141,6 +143,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
       else drawHuman(ctx,ch,x,y,s,t,face,bones);
     });
+    activeClips.filter(clip=>!usedClipIds.has(clip.id)&&assets[clip.id]).forEach((clip,index)=>{const tr=sampleTransform(clip.keyframes,t-clip.start);const x=w*(activeClips.length===1?.5:(index===0?.34:.66))+tr.x*w;const y=h*.79+tr.y*h;const scale=clamp(tr.scale,.45,2.4)*Math.min(w,h)/560;drawImage(ctx,assets[clip.id],x,y,scale*250,scale*420,onAssetReady);});
     (scene.vfx ?? []).forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
   }
   if(activeShot?.title){ctx.fillStyle='rgba(10,15,20,.48)';roundRect(ctx,w*.06,h*.86,w*.88,h*.075,8);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`700 ${Math.round(w*.035)}px system-ui`;ctx.fillText(activeShot.title,w*.5,h*.91,w*.8);}
