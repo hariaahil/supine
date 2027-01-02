@@ -47,6 +47,73 @@ function normalizeStudioDocument(input: StudioDocument): StudioDocument {
   const rawDuration = Number(doc.project.duration);
   const duration = Number.isFinite(rawDuration) && rawDuration >= 0.1 ? rawDuration : 60;
   doc.project.duration = duration;
+
+  // Reconcile Studio Hub records into the editor's canonical timeline. Older
+  // MCP documents may contain scene/character/dialogue metadata without clips.
+  const ensureTrack = (kind: 'video' | 'character' | 'voice', name: string) => {
+    let track = doc.project.tracks.find(item => item.kind === kind);
+    if (!track) {
+      track = { id: `track-${kind}-sync`, name, kind, clips: [] };
+      doc.project.tracks.push(track);
+    }
+    return track;
+  };
+  const sceneTrack = ensureTrack('video', 'Scenes');
+  const characterTrack = ensureTrack('character', 'Characters');
+  const dialogueTrack = ensureTrack('voice', 'Dialogue');
+  let nextSceneStart = sceneTrack.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
+
+  for (const scene of doc.scenes ?? []) {
+    let sceneClip = sceneTrack.clips.find(clip => clip.id === scene.id);
+    if (!sceneClip) {
+      const shotEnd = (scene.shots ?? []).reduce((end, shot) => Math.max(end, shot.start + shot.duration), 0);
+      const sceneDuration = Math.max(4, Math.min(8, shotEnd || 8));
+      const remaining = duration - nextSceneStart;
+      if (remaining <= 0) break;
+      sceneClip = {
+        id: scene.id,
+        name: scene.title,
+        start: nextSceneStart,
+        duration: Math.min(sceneDuration, remaining),
+        color: '#3978aa',
+      };
+      sceneTrack.clips.push(sceneClip);
+    } else {
+      sceneClip.name = scene.title;
+    }
+    nextSceneStart = Math.max(nextSceneStart, sceneClip.start + sceneClip.duration);
+
+    for (const characterId of scene.characterIds ?? []) {
+      const character = doc.characters.find(item => item.id === characterId);
+      if (!character) continue;
+      const id = `scene-character-${scene.id}-${characterId}`;
+      const existing = characterTrack.clips.find(clip => clip.id === id);
+      const clip = {
+        id,
+        name: character.name,
+        start: sceneClip.start,
+        duration: Math.max(0.1, Math.min(sceneClip.duration, duration - sceneClip.start)),
+        color: '#8058b8',
+      };
+      if (existing) Object.assign(existing, clip);
+      else characterTrack.clips.push(clip);
+    }
+  }
+
+  for (const line of doc.dialogue ?? []) {
+    const character = doc.characters.find(item => item.id === line.characterId);
+    const clip = {
+      id: line.id,
+      name: character ? `${character.name}: ${line.text}` : line.text,
+      start: Math.max(0, Math.min(line.start, Math.max(0, duration - 0.1))),
+      duration: Math.max(0.1, Math.min(line.duration, duration - Math.max(0, Math.min(line.start, Math.max(0, duration - 0.1))))),
+      color: '#ad7a3d',
+    };
+    const existing = dialogueTrack.clips.find(item => item.id === line.id);
+    if (existing) Object.assign(existing, clip);
+    else dialogueTrack.clips.push(clip);
+  }
+
   for (const track of doc.project.tracks) {
     for (const clip of track.clips) {
       const rawStart = Number(clip.start);
