@@ -117,6 +117,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'update_scene', category: 'scenes', description: 'Update scene title, location, setting, weather, or time of day.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string', enum: ['interior','exterior'] }, timeOfDay: { type: 'string' }, weather: { type: 'string' } } } },
   { name: 'get_scene', category: 'scenes', description: 'Retrieve a complete scene specification including shots, props, cast, background and timing.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
   { name: 'remove_character_from_scene', category: 'scenes', description: 'Remove a character reference and its scene-specific character timeline clip.', requiredParams: ['sceneId','characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
+  { name: 'remove_prop_from_scene', category: 'scenes', description: 'Remove a specific prop from a scene by exact prop ID.', requiredParams: ['sceneId','propId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, propId: { type: 'string' } } } },
   { name: 'delete_timeline_clip', category: 'animation', description: 'Remove a specific clip from a named timeline track by exact clip ID.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' } } } },
   { name: 'update_shot', category: 'scenes', description: 'Update a shot title, description, timing or shot type while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
@@ -361,6 +362,14 @@ export function executeMcpTool(
       const characterTrack = next.project.tracks.find(track => track.kind === 'character');
       if (characterTrack) characterTrack.clips = characterTrack.clips.filter(clip => clip.id !== `scene-character-${scene.id}-${characterId}`);
       return { ok: true, tool: toolName, document: next, data: { sceneId: scene.id, characterId, remainingCharacterIds: scene.characterIds } };
+    }
+    case 'remove_prop_from_scene': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const index = scene.props.findIndex(prop => prop.id === String(args.propId));
+      if (index < 0) return { ok: false, tool: toolName, document: doc, error: `Prop "${args.propId}" not found in scene "${args.sceneId}".` };
+      const [removed] = scene.props.splice(index, 1);
+      return { ok: true, tool: toolName, document: next, data: removed };
     }
     case 'delete_timeline_clip': {
       const trackKind = String(args.trackKind);
