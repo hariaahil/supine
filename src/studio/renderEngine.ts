@@ -42,7 +42,7 @@ export function getCharacterBaseX(index: number, count: number) {
 }
 
 export function getCharacterX(baseX: number, offset: number, width: number) {
-  return clamp(width * (baseX + offset), width * 0.15, width * 0.85);
+  return clamp(width * (baseX + offset * 0.25), width * 0.15, width * 0.85);
 }
 function resolveAssetUrl(doc: StudioDocument, assets: Record<string, string>, assetId?: string): string | undefined {
   if (!assetId) return undefined;
