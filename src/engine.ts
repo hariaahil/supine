@@ -68,6 +68,45 @@ export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject,
   ctx.fillStyle = '#527d4c'; ctx.beginPath(); ctx.ellipse(width*.3,height*.65,width*.62,height*.2,0,0,Math.PI*2); ctx.fill();
   ctx.fillStyle = '#315c3e'; ctx.beginPath(); ctx.ellipse(width*.83,height*.72,width*.62,height*.24,0,0,Math.PI*2); ctx.fill();
 
+  // A small storybook train glides along the distant track. Its position is
+  // time-based so scrubbing and playback always show the same frame.
+  const trainProgress = (t % 9) / 9;
+  const trainX = -width * 0.55 + trainProgress * width * 1.9;
+  const trainY = height * 0.665;
+  ctx.save();
+  ctx.translate(trainX, trainY);
+  ctx.fillStyle = '#493d38';
+  ctx.fillRect(-width*.62, 22, width*1.24, 5);
+  ctx.fillStyle = '#d8c7a2';
+  for (let i=0;i<14;i++) {
+    ctx.fillRect(-width*.62+i*width*.095, 18, width*.045, 13);
+  }
+  for (let i=0;i<3;i++) {
+    const carX = -width*.24 + i*width*.17;
+    ctx.fillStyle = ['#e7b95e','#6e9b85','#d77b55'][i];
+    ctx.beginPath(); ctx.roundRect(carX, -height*.045, width*.15, height*.045, 7); ctx.fill();
+    ctx.fillStyle = '#fff0c9';
+    for (let j=0;j<2;j++) {
+      ctx.beginPath(); ctx.roundRect(carX+width*(.025+j*.065), -height*.035, width*.04, height*.025, 3); ctx.fill();
+    }
+    ctx.fillStyle = '#35394a';
+    for (let j=0;j<2;j++) { ctx.beginPath(); ctx.arc(carX+width*(.04+j*.08), 2, width*.012, 0, Math.PI*2); ctx.fill(); }
+  }
+  // Rounded locomotive with a friendly face on its front.
+  ctx.fillStyle = '#c94f43'; ctx.beginPath(); ctx.roundRect(width*.22,-height*.065,width*.16,height*.065,10); ctx.fill();
+  ctx.fillStyle = '#e9b75d'; ctx.fillRect(width*.235,-height*.082,width*.11,height*.02);
+  ctx.fillStyle = '#f8dfaa'; ctx.beginPath(); ctx.roundRect(width*.315,-height*.052,width*.045,height*.035,5); ctx.fill();
+  ctx.fillStyle = '#f5d36d'; ctx.beginPath(); ctx.arc(width*.38,-height*.028,width*.012,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#33384b';
+  for (let j=0;j<3;j++) { ctx.beginPath(); ctx.arc(width*(.25+j*.07), 1, width*.014, 0, Math.PI*2); ctx.fill(); }
+  // Soft steam puffs
+  ctx.fillStyle = 'rgba(255,255,255,.72)';
+  for (let i=0;i<3;i++) {
+    const puff = (t*24+i*22)%62;
+    ctx.beginPath(); ctx.arc(width*.255-puff*.15, -height*.09-puff*.35, width*(.012+puff*.00015), 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
   const active: ActiveClip[] = project.tracks.flatMap(track => track.clips
     .filter(clip => t >= clip.start && t < clip.start + clip.duration)
     .map(clip => ({ ...clip, kind: track.kind })));
