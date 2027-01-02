@@ -162,7 +162,7 @@ function drawCelLayer(ctx: CanvasRenderingContext2D, url: string, x: number, y: 
   let img = imageCache.get(url);
   if (!img) { img = new Image(); imageCache.set(url, img); img.onload = () => onReady?.(); img.onerror = () => imageCache.delete(url); img.src = url; }
   if (!img.complete || !img.naturalWidth) return false;
-  const unit = scale / 4.096;
+  const unit = scale / 1024;
   ctx.save();
   ctx.translate(x + (pivot.x - 512) * unit, y - 250 * unit + (pivot.y - 512) * unit);
   ctx.rotate(rotation * Math.PI / 180);
@@ -179,6 +179,15 @@ function drawCharacterCels(ctx: CanvasRenderingContext2D, doc: StudioDocument, c
   const get = (id: string) => resolveAssetUrl(doc, {}, `cel-${ch.id}-${id}`);
   const layers = { legs: get('legs'), torso: get('torso'), arms: get('arms'), neck: get('neck'), head: get('head') };
   if (!Object.values(layers).every(Boolean)) return false;
+  // Warm the image cache first; never draw a partial stack over the procedural fallback.
+  let ready = true;
+  for (const url of Object.values(layers)) {
+    if (!url) { ready = false; continue; }
+    let img = imageCache.get(url);
+    if (!img) { img = new Image(); imageCache.set(url, img); img.onload = () => onReady?.(); img.onerror = () => imageCache.delete(url); img.src = url; }
+    if (!img.complete || !img.naturalWidth) ready = false;
+  }
+  if (!ready) return false;
   const angle = (id: import('./types').BoneId) => bones[id] ?? 0;
   // Full-canvas transparent cels share the same 1024×1024 coordinate system.
   // Scale maps that canvas to the same 250px character width as the static artwork.
