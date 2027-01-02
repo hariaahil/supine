@@ -5,11 +5,13 @@ export interface NativeAssetResult {
   asset: AssetItem;
   dataUrl: string;
   characterViews?: { front: string; side: string; back: string; turnaround: string };
+  celLayers?: AssetItem[];
 }
 
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 const hash = (value: string) => [...value].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 2166136261);
 const pick = <T,>(items: T[], seed: number, offset = 0): T => items[(Math.abs(seed + offset) % items.length)];
+const eyeColorForLayer = (seed: number) => pick(['#27364b', '#4d6a56', '#5c4539', '#334c70'], seed, 13);
 const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 function wrapSvg(title: string, body: string, width = 1024, height = 1024) {
@@ -78,7 +80,18 @@ export function generateCharacterArtwork(character: CharacterAsset): NativeAsset
   const side = svgUrl(wrapSvg(character.name + ' side view', sideBody));
   const back = svgUrl(wrapSvg(character.name + ' back view', backBody));
   const turnaround = svgUrl(wrapSvg(character.name + ' turnaround', '<g transform="translate(-340 0) scale(.66 1)">' + body + '</g><g transform="translate(0 0) scale(.66 1)">' + sideBody + '</g><g transform="translate(340 0) scale(.66 1)">' + backBody + '</g>', 1536, 1024));
-  return { dataUrl, characterViews: { front: dataUrl, side, back, turnaround }, asset: { id: `art-${character.id}`, name: `${character.name} — Detailed native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v2', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
+  const layerDefs = [
+    { id: 'head', label: 'Head & face', markup: `<ellipse cx="512" cy="380" rx="145" ry="175" fill="${skin}" stroke="${skinShade}" stroke-width="9"/>${headwear}<ellipse cx="455" cy="390" rx="20" ry="27" fill="#fff"/><ellipse cx="569" cy="390" rx="20" ry="27" fill="#fff"/><circle cx="460" cy="394" r="10" fill="${eyeColorForLayer(seed)}"/><circle cx="564" cy="394" r="10" fill="${eyeColorForLayer(seed)}"/><path d="M512 390 L495 440 L520 445" fill="none" stroke="${skinShade}" stroke-width="9"/><path d="M470 475 Q512 500 555 475" fill="none" stroke="#7e403b" stroke-width="12"/>${beard}` },
+    { id: 'torso', label: 'Torso & costume', markup: `<path d="M330 920 Q340 650 420 585 L604 585 Q684 650 694 920Z" fill="url(#cloth)" stroke="${secondary}" stroke-width="12"/><path d="M430 600 L512 760 L594 600" fill="none" stroke="${accent}" stroke-width="22"/><path d="M390 610 L512 780 L634 610" fill="none" stroke="${accent}" stroke-width="12"/>` },
+    { id: 'arms', label: 'Upper arms & forearms', markup: `<path d="M350 670 Q270 760 305 865 M674 670 Q754 760 719 865" fill="none" stroke="${primary}" stroke-width="72" stroke-linecap="round"/><path d="M305 860 L285 915 M719 860 L739 915" stroke="${skin}" stroke-width="42" stroke-linecap="round"/>` },
+    { id: 'legs', label: 'Legs & feet', markup: `<path d="M420 900 L420 1020 M604 900 L604 1020" stroke="${secondary}" stroke-width="58" stroke-linecap="round"/><path d="M390 1010 L450 1010 M574 1010 L634 1010" stroke="#252b39" stroke-width="30" stroke-linecap="round"/>` },
+    { id: 'neck', label: 'Neck', markup: `<rect x="470" y="520" width="84" height="110" rx="34" fill="${skin}"/>` },
+  ];
+  const celLayers = layerDefs.map(layer => {
+    const layerSvg = wrapSvg(character.name + ' ' + layer.label, `<defs><linearGradient id="cloth" x2="0" y2="1"><stop stop-color="${primary}"/><stop offset="1" stop-color="${secondary}"/></linearGradient></defs><g>${layer.markup}</g>`);
+    return { id: `cel-${character.id}-${layer.id}`, name: `${character.name} — ${layer.label} cel`, category: 'character' as const, tags: ['traditional-2d', 'cel-layer', layer.id], version: character.version, dataUrl: svgUrl(layerSvg), metadata: { status: 'ready' as const, provider: 'manual' as const, model: 'frameforge-cel-layer-v1', mimeType: 'image/svg+xml', width: 1024, height: 1024, sourceAssetIds: [`art-${character.id}`], createdAt: new Date().toISOString() } };
+  });
+  return { dataUrl, characterViews: { front: dataUrl, side, back, turnaround }, celLayers, asset: { id: `art-${character.id}`, name: `${character.name} — Detailed native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v3-cel', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
 }
 
 export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult {
