@@ -203,6 +203,27 @@ export default function App() {
         const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
         if (!mimeType) throw new Error('This browser cannot encode ' + requestedFormat.toUpperCase() + '. Choose WebM or use a browser with MP4 recording support.');
         const stream = canvas.captureStream(fps);
+        let renderAudioContext: AudioContext | undefined;
+        const latestRenderState = renderStateRef.current;
+        const audioClips = projectSnapshot.tracks.filter(track => track.kind === 'voice' || track.kind === 'music' || track.kind === 'sfx').flatMap(track => track.clips.map(clip => ({ clip, url: latestRenderState.assets[clip.id] })).filter(item => !!item.url));
+        if (audioClips.length && mimeType.startsWith('video/webm')) {
+          renderAudioContext = new AudioContext();
+          await renderAudioContext.resume();
+          const destination = renderAudioContext.createMediaStreamDestination();
+          for (const item of audioClips) {
+            try {
+              const response = await fetch(item.url!);
+              const buffer = await renderAudioContext.decodeAudioData(await response.arrayBuffer());
+              const source = renderAudioContext.createBufferSource();
+              source.buffer = buffer;
+              source.connect(destination);
+              const offset = Math.max(0, item.clip.start - start);
+              if (offset < duration) source.start(renderAudioContext.currentTime + offset, 0, Math.min(buffer.duration, item.clip.duration, duration - offset));
+            } catch (audioError) { console.warn('Skipping unreadable render audio clip', item.clip.name, audioError); }
+          }
+          const audioTrack = destination.stream.getAudioTracks()[0];
+          if (audioTrack) stream.addTrack(audioTrack);
+        }
         const recorder = new MediaRecorder(stream, { mimeType });
         const chunks: BlobPart[] = [];
         const fileExtension = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
@@ -221,6 +242,7 @@ export default function App() {
             try { recorder.stop(); } catch {}
           }
           stream.getTracks().forEach(track => track.stop());
+          void renderAudioContext?.close();
           if (!disposed && !error) {
             const blob = new Blob(chunks, { type: mimeType });
             if (!blob.size) error = 'The browser produced an empty video file.';
