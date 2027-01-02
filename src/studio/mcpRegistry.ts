@@ -190,7 +190,8 @@ export function executeMcpTool(
       const result = generateCharacterArtwork(character);
       const index = next.assets.findIndex(item => item.id === result.asset.id);
       if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
-      character.views.front = result.dataUrl;
+      character.views.front = result.characterViews?.front ?? result.dataUrl;
+      if (result.characterViews) { character.views.side = result.characterViews.side; character.views.back = result.characterViews.back; character.views.turnaround = result.characterViews.turnaround; }
       character.version += 1;
       return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, characterId: character.id, format: 'SVG' } };
     }
