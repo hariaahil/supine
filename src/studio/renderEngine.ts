@@ -69,24 +69,57 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
 }
 function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number,face:CharacterAsset['rig']['facial'],bones:Partial<Record<import('./types').BoneId,number>>) {
   const costume=ch.costumes.find(c=>c.id===ch.activeCostumeId)??ch.costumes[0];
-  const primary=costume?.primaryColor??'#e85d75',secondary=costume?.secondaryColor??'#28344b';
-  const bob=Math.sin(t*5+(x*.01))*3*s; const torso=(bones.torso??0)*Math.PI/180; const headTilt=(face.headTilt+(bones.head??0))*Math.PI/180;
+  const primary=costume?.primaryColor??'#e85d75',secondary=costume?.secondaryColor??'#28344b',accent=costume?.accentColor??'#d9b46a';
+  const skin='#d99d76',darkSkin='#a96e50';
+  const angle=(id:import('./types').BoneId,base=0)=>(bones[id]??base)*Math.PI/180;
+  const bob=Math.sin(t*5+x*.01)*2.5;
+  const limb=(ax:number,ay:number,upper:number,lower:number,upperLen:number,lowerLen:number,width:number,color:string,handAngle=0)=>{
+    ctx.save();ctx.translate(ax,ay);ctx.rotate(upper);
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,upperLen);ctx.stroke();
+    ctx.translate(0,upperLen);ctx.rotate(lower);ctx.strokeStyle=color;ctx.lineWidth=width*.78;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,lowerLen);ctx.stroke();
+    ctx.translate(0,lowerLen);ctx.rotate(handAngle);ctx.fillStyle=skin;ctx.beginPath();ctx.ellipse(0,5,width*.32,width*.42,0,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  };
   ctx.save();ctx.translate(x,y+bob);ctx.scale(s,s);
-  ctx.fillStyle='rgba(24,28,32,.22)';ctx.beginPath();ctx.ellipse(0,5,47,10,0,0,Math.PI*2);ctx.fill();
-  // legs, shoes, and body
-  ctx.strokeStyle=secondary;ctx.lineWidth=13;ctx.lineCap='round';
-  ctx.save();ctx.translate(-13,-54);ctx.rotate((bones.legL??0)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-3,46);ctx.stroke();ctx.restore();
-  ctx.save();ctx.translate(13,-54);ctx.rotate((bones.legR??0)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(4,46);ctx.stroke();ctx.restore();
-  ctx.fillStyle='#252b39';ctx.beginPath();ctx.ellipse(-22,-5,19,7,-.1,0,Math.PI*2);ctx.ellipse(22,-5,19,7,.1,0,Math.PI*2);ctx.fill();
-  ctx.save();ctx.rotate(torso);ctx.fillStyle=primary;roundRect(ctx,-34,-151,68,99,20);
-  ctx.strokeStyle='#efb18c';ctx.lineWidth=13;ctx.save();ctx.translate(-29,-128);ctx.rotate((bones.armL??-8)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-19,45);ctx.stroke();ctx.restore();ctx.save();ctx.translate(29,-128);ctx.rotate((bones.armR??8)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(20,43);ctx.stroke();ctx.restore();
-  ctx.fillStyle='#efb18c';roundRect(ctx,-9,-169,18,25,7);ctx.save();ctx.translate(0,-195);ctx.rotate(headTilt);ctx.beginPath();ctx.ellipse(0,0,38,42,0,0,Math.PI*2);ctx.fill();
-  // Individual hair silhouette from the character's name and personality.
-  ctx.fillStyle=secondary;ctx.beginPath();ctx.arc(0,-12,37,Math.PI,Math.PI*2);ctx.lineTo(34,2);ctx.quadraticCurveTo(17,-9,8,5);ctx.quadraticCurveTo(-5,-16,-18,5);ctx.quadraticCurveTo(-31,-6,-36,8);ctx.closePath();ctx.fill();
-  const eyeY=face.blink>.75?0:0;ctx.fillStyle='#fff';ctx.beginPath();if(face.blink>.75){ctx.ellipse(-13,0,8,2,0,0,Math.PI*2);ctx.ellipse(13,0,8,2,0,0,Math.PI*2);}else{ctx.ellipse(-13,0,8,11,0,0,Math.PI*2);ctx.ellipse(13,0,8,11,0,0,Math.PI*2);}ctx.fill();
-  ctx.fillStyle='#273143';ctx.beginPath();ctx.arc(-11+face.eyeDirX*5,face.eyeDirY*5+eyeY,3.8,0,Math.PI*2);ctx.arc(15+face.eyeDirX*5,face.eyeDirY*5+eyeY,3.8,0,Math.PI*2);ctx.fill();
-  ctx.strokeStyle=secondary;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-22,-16-face.browLeft*7);ctx.lineTo(-5,-17+face.browLeft*7);ctx.moveTo(5,-17-face.browRight*7);ctx.lineTo(22,-16+face.browRight*7);ctx.stroke();
-  ctx.fillStyle='#713f39';if(face.mouthOpen>.12){ctx.beginPath();ctx.ellipse(0,20,7+face.mouthOpen*5,3+face.jawDrop*9,0,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle='#713f39';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,12,11,face.mouthSmile<0?Math.PI+.2:.15,face.mouthSmile<0?Math.PI*2-.2:Math.PI-.15);ctx.stroke();}
+  ctx.fillStyle='rgba(24,28,32,.22)';ctx.beginPath();ctx.ellipse(0,5,48,10,0,0,Math.PI*2);ctx.fill();
+  // Legs are articulated at hips, knees and ankles rather than single rigid strokes.
+  const leg=(side:-1|1,hip:import('./types').BoneId,knee:import('./types').BoneId,foot:import('./types').BoneId)=>{
+    ctx.save();ctx.translate(side*15,-62);ctx.rotate(angle(hip));
+    ctx.fillStyle=secondary;ctx.beginPath();ctx.roundRect(-10,0,20,43,8);ctx.fill();
+    ctx.translate(0,41);ctx.rotate(angle(knee));
+    ctx.fillStyle=primary;ctx.beginPath();ctx.roundRect(-9,0,18,37,7);ctx.fill();
+    ctx.translate(0,35);ctx.rotate(angle(foot));
+    ctx.fillStyle='#252b39';ctx.beginPath();ctx.ellipse(side*8,8,19,7,side*.08,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  };
+  leg(-1,'legL','shinL','footL');leg(1,'legR','shinR','footR');
+  // Torso and layered clothing.
+  ctx.save();ctx.translate(0,-64);ctx.rotate(angle('hips'));
+  ctx.fillStyle=secondary;ctx.beginPath();ctx.roundRect(-34,-12,68,35,12);ctx.fill();
+  ctx.translate(0,-20);ctx.rotate(angle('torso'));
+  const cloth=ctx.createLinearGradient(-35,-90,35,12);cloth.addColorStop(0,primary);cloth.addColorStop(1,secondary);
+  ctx.fillStyle=cloth;ctx.beginPath();ctx.moveTo(-30,-85);ctx.quadraticCurveTo(-42,-80,-40,-55);ctx.lineTo(-34,12);ctx.quadraticCurveTo(0,25,34,12);ctx.lineTo(40,-55);ctx.quadraticCurveTo(42,-80,30,-85);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=accent;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-18,-78);ctx.lineTo(0,-36);ctx.lineTo(18,-78);ctx.stroke();
+  // Sleeves, elbows, forearms and hands.
+  limb(-30,-72,angle('armL',-8),angle('forearmL',12),31,30,14,primary,angle('handL'));
+  limb(30,-72,angle('armR',8),angle('forearmR',-12),31,30,14,primary,angle('handR'));
+  ctx.restore();
+  // Neck and head are independently rotated; facial channels stay live during speech.
+  ctx.fillStyle=skin;ctx.beginPath();ctx.roundRect(-9,-91,18,24,6);ctx.fill();
+  ctx.save();ctx.translate(0,-111);ctx.rotate(angle('neck')+angle('head')+face.headTilt*Math.PI/180);
+  const headGrad=ctx.createRadialGradient(-12,-17,3,0,0,43);headGrad.addColorStop(0,'#f4c8a2');headGrad.addColorStop(1,skin);
+  ctx.fillStyle=headGrad;ctx.beginPath();ctx.ellipse(0,0,34,41,0,0,Math.PI*2);ctx.fill();
+  // Ear details, hairline and brows provide a more finished character silhouette.
+  ctx.fillStyle=darkSkin;ctx.beginPath();ctx.ellipse(-34,2,6,10,0,0,Math.PI*2);ctx.ellipse(34,2,6,10,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=secondary;ctx.beginPath();ctx.moveTo(-34,-8);ctx.quadraticCurveTo(-44,-49,-4,-48);ctx.quadraticCurveTo(28,-53,37,-17);ctx.lineTo(27,-5);ctx.quadraticCurveTo(13,-25,2,-17);ctx.quadraticCurveTo(-14,-28,-25,-7);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();
+  if(face.blink>.75){ctx.roundRect(-21,-5,14,3,2);ctx.roundRect(7,-5,14,3,2);}
+  else{ctx.ellipse(-14,-5,7,9,0,0,Math.PI*2);ctx.ellipse(14,-5,7,9,0,0,Math.PI*2);}ctx.fill();
+  ctx.fillStyle='#263143';ctx.beginPath();ctx.arc(-13+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.arc(15+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=secondary;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-22,-19-face.browLeft*5);ctx.lineTo(-7,-18+face.browLeft*5);ctx.moveTo(7,-18-face.browRight*5);ctx.lineTo(22,-19+face.browRight*5);ctx.stroke();
+  ctx.strokeStyle='#9b684f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-1);ctx.lineTo(-2,10);ctx.lineTo(3,11);ctx.stroke();
+  ctx.fillStyle='#713f39';if(face.mouthOpen>.12){ctx.beginPath();ctx.ellipse(0,22,6+face.mouthOpen*5,3+face.jawDrop*7,0,0,Math.PI*2);ctx.fill();}
+  else{ctx.strokeStyle='#713f39';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(0,17,10,face.mouthSmile<0?Math.PI+.2:.15,face.mouthSmile<0?Math.PI*2-.2:Math.PI-.15);ctx.stroke();}
   ctx.restore();ctx.restore();
 }
 function drawCrow(ctx:CanvasRenderingContext2D,x:number,y:number,s:number,t:number) {
