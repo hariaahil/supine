@@ -35,6 +35,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
   const rafRef = useRef<number>(0);
+  const remoteRenderActiveRef = useRef(false);
   const lastRef = useRef<number>(0);
   const renderStateRef = useRef({project,time,assets});
   // The main editor must hydrate from the same Durable Object as MCP even when
@@ -119,6 +120,145 @@ export default function App() {
   }, [project, activeProjectId]);
   useEffect(()=>{ try { localStorage.setItem(ASSET_KEY + '.' + activeProjectId,JSON.stringify(assets)); } catch { setNotice('Asset storage is full. Export the project and assets to keep a backup.'); } },[assets]);
   useEffect(()=>{ const canvas=canvasRef.current; if(!canvas)return; const ctx=canvas.getContext('2d'); if(ctx) drawFrame(ctx,project,time,assets,{onAssetReady:()=>{const latest=renderStateRef.current;drawFrame(ctx,latest.project,latest.time,latest.assets);}}); },[project,time,assets]);
+  // MCP render requests are persisted by the Durable Object. The open Studio
+  // editor acts as the render consumer because canvas/MediaRecorder are browser APIs.
+  useEffect(() => {
+    let disposed = false;
+    const persistJobs = async (projectSnapshot: StudioProject, projectId: string, jobs: Array<Record<string, unknown>>) => {
+      const response = await fetch('/api/studio', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, document: { project: projectSnapshot, renderJobs: jobs } }),
+      });
+      if (!response.ok) throw new Error('Could not update render job (' + response.status + ')');
+    };
+    const poll = async () => {
+      if (disposed || remoteRenderActiveRef.current) return;
+      try {
+        const response = await fetch('/api/studio');
+        if (!response.ok) return;
+        const payload = await response.json() as {
+          document?: { project?: StudioProject; renderJobs?: Array<Record<string, unknown>> };
+          activeProjectId?: string;
+        };
+        const doc = payload.document;
+        if (!doc?.project || !Array.isArray(doc.renderJobs)) return;
+        const queued = doc.renderJobs.find(job => job.status === 'queued');
+        if (!queued || typeof queued.id !== 'string') return;
+        remoteRenderActiveRef.current = true;
+        const projectSnapshot = doc.project;
+        const projectId = payload.activeProjectId || projectSnapshot.id;
+        const fps = 24;
+        const sceneClip = queued.scope === 'scene' && typeof queued.targetId === 'string'
+          ? projectSnapshot.tracks.find(track => track.kind === 'video')?.clips.find(item => item.id === queued.targetId)
+          : undefined;
+        const start = sceneClip?.start ?? 0;
+        const duration = sceneClip?.duration ?? projectSnapshot.duration;
+        const totalFrames = Math.max(1, Math.ceil(duration * fps));
+        const now = new Date().toISOString();
+        let jobs = doc.renderJobs.map(job => job.id === queued.id
+          ? { ...job, status: 'rendering', progress: 0, framesRendered: 0, totalFrames, updatedAt: now }
+          : job);
+        await persistJobs(projectSnapshot, projectId, jobs);
+        const canvas = document.createElement('canvas');
+        canvas.width = 1080;
+        canvas.height = 1920;
+        const context = canvas.getContext('2d');
+        if (!context || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+          throw new Error('This browser does not support canvas video recording. Open Studio in a supported desktop or Android browser.');
+        }
+        const requestedFormat = typeof queued.format === 'string' ? queued.format : 'webm';
+        const mimeCandidates = requestedFormat === 'mp4'
+          ? ['video/mp4']
+          : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+        const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
+        if (!mimeType) throw new Error('This browser cannot encode ' + requestedFormat.toUpperCase() + '. Choose WebM or use a browser with MP4 recording support.');
+        const stream = canvas.captureStream(fps);
+        const recorder = new MediaRecorder(stream, { mimeType });
+        const chunks: BlobPart[] = [];
+        const fileExtension = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
+        let frame = 0;
+        let lastPersistedFrame = 0;
+        let timer = 0;
+        const fileName = projectSnapshot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + String(queued.scope || 'movie') + '.' + fileExtension;
+        const finish = async (error?: string) => {
+          window.clearTimeout(timer);
+          stream.getTracks().forEach(track => track.stop());
+          if (!disposed && !error) {
+            const blob = new Blob(chunks, { type: mimeType });
+            if (!blob.size) error = 'The browser produced an empty video file.';
+            else {
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+            }
+          }
+          const finalJobs = jobs.map(job => job.id === queued.id ? {
+            ...job,
+            status: error ? 'failed' : 'completed',
+            progress: error ? Number(job.progress || 0) : 100,
+            framesRendered: error ? Number(job.framesRendered || 0) : totalFrames,
+            totalFrames,
+            ...(error ? { error } : { outputUrl: 'downloaded-in-browser' }),
+            updatedAt: new Date().toISOString(),
+          } : job);
+          try { await persistJobs(projectSnapshot, projectId, finalJobs); } catch (saveError) {
+            console.error('Could not save final render status', saveError);
+          }
+          if (!disposed) setNotice(error ? 'Render failed: ' + error : 'Render completed and downloaded: ' + fileName);
+          remoteRenderActiveRef.current = false;
+        };
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        recorder.onerror = () => { void finish('Browser video recording failed.'); };
+        recorder.onstop = () => { void finish(); };
+        recorder.start(250);
+        const capture = async () => {
+          if (disposed) { if (recorder.state !== 'inactive') recorder.stop(); return; }
+          const current = start + Math.min(duration, frame / fps);
+          drawFrame(context, projectSnapshot, current, renderStateRef.current.assets, { width: canvas.width, height: canvas.height });
+          frame += 1;
+          if (frame >= totalFrames) {
+            if (recorder.state !== 'inactive') recorder.stop();
+            return;
+          }
+          if (frame - lastPersistedFrame >= fps) {
+            lastPersistedFrame = frame;
+            const progress = Math.min(99, Math.round(frame / totalFrames * 100));
+            jobs = jobs.map(job => job.id === queued.id
+              ? { ...job, status: 'rendering', progress, framesRendered: frame, totalFrames, updatedAt: new Date().toISOString() }
+              : job);
+            try { await persistJobs(projectSnapshot, projectId, jobs); } catch (saveError) { console.error('Render progress update failed', saveError); }
+          }
+          timer = window.setTimeout(() => { void capture(); }, 1000 / fps);
+        };
+        void capture();
+      } catch (error) {
+        console.error('Remote render consumer failed', error);
+        remoteRenderActiveRef.current = false;
+        try {
+          const response = await fetch('/api/studio');
+          const payload = await response.json() as { document?: { project?: StudioProject; renderJobs?: Array<Record<string, unknown>> }; activeProjectId?: string };
+          const doc = payload.document;
+          if (doc?.project && Array.isArray(doc.renderJobs)) {
+            const message = String(error);
+            const jobs = doc.renderJobs.map(job => job.status === 'rendering' || job.status === 'queued'
+              ? { ...job, status: 'failed', error: message, updatedAt: new Date().toISOString() }
+              : job);
+            await persistJobs(doc.project, payload.activeProjectId || doc.project.id, jobs);
+          }
+        } catch (saveError) { console.error('Could not persist render failure', saveError); }
+        if (!disposed) setNotice('Render failed: ' + String(error));
+      }
+    };
+    const interval = window.setInterval(() => { void poll(); }, 1200);
+    void poll();
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, []);
   useEffect(()=>{ if(!playing)return; const tick=(now:number)=>{ if(!lastRef.current)lastRef.current=now; const dt=(now-lastRef.current)/1000; lastRef.current=now; setTime(t=>{const next=t+dt; if(next>=project.duration){setPlaying(false);return project.duration;}return next;}); rafRef.current=requestAnimationFrame(tick); }; rafRef.current=requestAnimationFrame(tick); return ()=>{cancelAnimationFrame(rafRef.current);lastRef.current=0;}; },[playing,project.duration]);
   const commit=useCallback((next:StudioProject)=>{setHistory(h=>[...h.slice(-39),project]);setFuture([]);setProject({...next,revision:project.revision+1});},[project]);
   const updateClip=(id:string,patch:Partial<Clip>)=>commit({...project,tracks:project.tracks.map(t=>({...t,clips:t.clips.map(c=>c.id===id?{...c,...patch,start:Math.max(0,Math.min(project.duration-.1,patch.start??c.start)),duration:Math.max(.1,Math.min(project.duration-Math.max(0,Math.min(project.duration-.1,patch.start??c.start)),patch.duration??c.duration))}:c)}))});
