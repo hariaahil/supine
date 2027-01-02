@@ -492,11 +492,23 @@ export function executeMcpTool(
     case 'render_sequence':
     case 'export_movie': {
       const scope: RenderJob['scope'] = toolName === 'render_scene' ? 'scene' : toolName === 'render_sequence' ? 'sequence' : 'movie';
-      const totalFrames = Math.max(1, Math.round(next.project.duration * next.renderSettings.fps));
+      const targetId = typeof args.sceneId === 'string' ? args.sceneId : typeof args.sequenceId === 'string' ? args.sequenceId : undefined;
+      const sceneClip = scope === 'scene' && targetId
+        ? next.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === targetId)
+        : undefined;
+      if (scope === 'scene' && !sceneClip) {
+        return { ok: false, tool: toolName, document: doc, error: `Scene timeline clip "${targetId}" was not found.` };
+      }
+      const renderDuration = sceneClip?.duration ?? next.project.duration;
+      const totalFrames = Math.max(1, Math.round(renderDuration * next.renderSettings.fps));
+      const requestedFormat = args.format === 'mp4' || args.format === 'webm'
+        ? args.format
+        : next.renderSettings.format;
       const job: RenderJob = {
         id: uid('render'),
         scope,
-        targetId: typeof args.sceneId === 'string' ? args.sceneId : typeof args.sequenceId === 'string' ? args.sequenceId : undefined,
+        targetId,
+        format: requestedFormat,
         status: 'queued',
         progress: 0,
         framesRendered: 0,
