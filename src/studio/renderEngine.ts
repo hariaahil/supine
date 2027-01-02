@@ -260,7 +260,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
     activeClips.filter(clip=>!usedClipIds.has(clip.id)&&assets[clip.id]).forEach((clip,index)=>{const tr=sampleTransform(clip.keyframes,t-clip.start);const x=w*(activeClips.length===1?.5:(index===0?.34:.66))+tr.x*w;const y=h*.70+tr.y*h;const scale=clamp(tr.scale,.45,2.4)*Math.min(w,h)/560;drawImage(ctx,assets[clip.id],x,y,scale*250,scale*420,onAssetReady);});
     (scene.vfx ?? []).forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
   }
-  if(activeShot?.title){ctx.fillStyle='rgba(10,15,20,.48)';roundRect(ctx,w*.06,h*.86,w*.88,h*.075,8);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`700 ${Math.round(w*.035)}px system-ui`;ctx.fillText(activeShot.title,w*.5,h*.91,w*.8);}
+  if(activeShot?.title){ctx.fillStyle='rgba(10,15,20,.48)';roundRect(ctx,w*.06,h*.90,w*.88,h*.065,8);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`700 ${Math.round(w*.035)}px system-ui`;ctx.fillText(activeShot.title,w*.5,h*.95,w*.8);}
   ctx.restore();
   return {sceneId:scene?.id,shotId:activeShot?.id,characters:scene?.characterIds?.length??0};
 }
