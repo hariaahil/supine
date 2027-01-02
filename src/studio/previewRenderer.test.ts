@@ -30,6 +30,36 @@ describe('real animation frame preview renderer', () => {
     expect(preview.characterIds).toContain('char-preview');
   });
 
+
+  it('applies camera movement to imported full-frame backgrounds, not only foreground props', () => {
+    let doc = createInitialStudioDocument('Camera full-frame test');
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-camera-frame', title: 'Moving train', location: 'Countryside' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const shot = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-camera-frame', title: 'Train passes', start: 0, duration: 5 });
+    if (!shot.ok) throw new Error(shot.error);
+    doc = shot.document;
+    const asset = executeMcpTool(doc, 'reconstruct_frame', {
+      sceneId: 'scene-camera-frame',
+      blueprint: { width: 960, height: 540, layers: [{ name: 'Complete frame', depth: 1, elements: [{ type: 'rect', width: 960, height: 540, fill: '#123456' }] }] },
+    });
+    if (!asset.ok) throw new Error(asset.error);
+    doc = asset.document;
+    const attached = executeMcpTool(doc, 'add_background', { sceneId: 'scene-camera-frame', assetId: String((asset.data as { assetId: string }).assetId) });
+    if (!attached.ok) throw new Error(attached.error);
+    doc = attached.document;
+    const camera = executeMcpTool(doc, 'set_camera_movement', { sceneId: 'scene-camera-frame', shotId: (shot.data as { id: string }).id, time: 5, x: 0.2, zoom: 1.5 });
+    if (!camera.ok) throw new Error(camera.error);
+    doc = camera.document;
+
+    const preview = renderAnimationPreview(doc, { start: 0, end: 5, fps: 1, maxFrames: 6 });
+    const first = decodeURIComponent(preview.frames[0].dataUrl.split(',')[1]);
+    const last = decodeURIComponent(preview.frames[5].dataUrl.split(',')[1]);
+    expect(first).toContain('<g transform="">');
+    expect(last).toContain('translate(672 270) rotate(0) scale(1.5)');
+    expect(last).toContain('<image href=');
+  });
+
   it('uses centered prop anchors and non-overlapping staging for three actors', () => {
     expect(getPreviewPropTop(400, 200)).toBe(300);
     expect([0, 1, 2].map(index => getPreviewCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
