@@ -16,7 +16,12 @@ describe('native 2D visual generators', () => {
     expect(first.characterViews?.side).toContain('data:image/svg+xml;charset=utf-8,');
     expect(first.characterViews?.back).toContain('data:image/svg+xml;charset=utf-8,');
     expect(first.characterViews?.turnaround).toContain('data:image/svg+xml;charset=utf-8,');
-    expect(decodeURIComponent(first.dataUrl.split(',')[1])).toContain('Akbar');
+    const markup = decodeURIComponent(first.dataUrl.split(',')[1]);
+    expect(markup).toContain('Akbar');
+    expect(markup).toContain('frameforge-native-svg-v2');
+    expect(markup).toContain('stroke-opacity=".13"');
+    const distinct = generateCharacterArtwork(createCharacter({ id: 'char-different', name: 'Mira', role: 'Explorer' }));
+    expect(distinct.dataUrl).not.toBe(first.dataUrl);
   });
 
   it('generates an environment background and prop as reusable SVG assets', () => {
