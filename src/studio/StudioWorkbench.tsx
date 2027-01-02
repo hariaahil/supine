@@ -303,7 +303,14 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
                           <strong>{character.name}</strong>
                           <span className="hub-muted">{art ? 'Artwork ready' : 'No artwork yet'}</span>
                         </div>
-                        {character.views.front && <img src={character.views.front} alt={character.name + ' artwork'} style={{ width: 150, height: 150, objectFit: 'contain', background: '#202733', borderRadius: 10 }} />}
+                        {character.views.front && <div className="hub-inline-controls" style={{ flexWrap: 'wrap' }}>
+                          {(['front', 'side', 'back'] as const).map(view => character.views[view] && (
+                            <div key={view} style={{ display: 'grid', gap: 4, justifyItems: 'center' }}>
+                              <img src={character.views[view]} alt={character.name + ' ' + view + ' view'} style={{ width: 100, height: 110, objectFit: 'contain', background: '#202733', borderRadius: 8 }} />
+                              <span className="hub-muted">{view}</span>
+                            </div>
+                          ))}
+                        </div>}
                         <button type="button" className="primary" onClick={() => runTool('generate_character_art', { characterId: character.id })}>
                           {art ? 'Regenerate character artwork' : 'Generate character artwork'}
                         </button>
