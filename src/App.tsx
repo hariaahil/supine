@@ -143,11 +143,28 @@ export default function App() {
         };
         const doc = payload.document;
         if (!doc?.project || !Array.isArray(doc.renderJobs)) return;
+        const projectSnapshot = doc.project;
+        const projectId = payload.activeProjectId || projectSnapshot.id;
+        // A browser tab can close or reload after claiming a job. Requeue jobs
+        // whose heartbeat has stopped so another open Studio tab can resume them.
+        const staleBefore = Date.now() - 90_000;
+        const staleJob = doc.renderJobs.find(job =>
+          job.status === 'rendering' &&
+          typeof job.updatedAt === 'string' &&
+          Number.isFinite(Date.parse(job.updatedAt)) &&
+          Date.parse(job.updatedAt) < staleBefore
+        );
+        if (staleJob) {
+          const recoveredAt = new Date().toISOString();
+          const recoveredJobs = doc.renderJobs.map(job => job.id === staleJob.id
+            ? { ...job, status: 'queued', progress: 0, framesRendered: 0, updatedAt: recoveredAt, error: 'Recovered after the previous browser render session stopped.' }
+            : job);
+          await persistJobs(projectSnapshot, projectId, recoveredJobs);
+          doc.renderJobs = recoveredJobs;
+        }
         const queued = doc.renderJobs.find(job => job.status === 'queued');
         if (!queued || typeof queued.id !== 'string') return;
         remoteRenderActiveRef.current = true;
-        const projectSnapshot = doc.project;
-        const projectId = payload.activeProjectId || projectSnapshot.id;
         const fps = 24;
         const sceneClip = queued.scope === 'scene' && typeof queued.targetId === 'string'
           ? projectSnapshot.tracks.find(track => track.kind === 'video')?.clips.find(item => item.id === queued.targetId)
@@ -180,9 +197,17 @@ export default function App() {
         let frame = 0;
         let lastPersistedFrame = 0;
         let timer = 0;
+        let finishing = false;
         const fileName = projectSnapshot.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + String(queued.scope || 'movie') + '.' + fileExtension;
         const finish = async (error?: string) => {
+          if (finishing) return;
+          finishing = true;
           window.clearTimeout(timer);
+          // Prevent a second onstop callback when finalizing an error path.
+          if (recorder.state !== 'inactive') {
+            recorder.onstop = null;
+            try { recorder.stop(); } catch {}
+          }
           stream.getTracks().forEach(track => track.stop());
           if (!disposed && !error) {
             const blob = new Blob(chunks, { type: mimeType });
@@ -218,23 +243,29 @@ export default function App() {
         recorder.onstop = () => { void finish(); };
         recorder.start(250);
         const capture = async () => {
-          if (disposed) { if (recorder.state !== 'inactive') recorder.stop(); return; }
-          const current = start + Math.min(duration, frame / fps);
-          drawFrame(context, projectSnapshot, current, renderStateRef.current.assets, { width: canvas.width, height: canvas.height });
-          frame += 1;
-          if (frame >= totalFrames) {
-            if (recorder.state !== 'inactive') recorder.stop();
-            return;
+          if (finishing) return;
+          try {
+            if (disposed) { await finish('Render session ended before capture completed.'); return; }
+            const current = start + Math.min(duration, frame / fps);
+            drawFrame(context, projectSnapshot, current, renderStateRef.current.assets, { width: canvas.width, height: canvas.height });
+            frame += 1;
+            if (frame >= totalFrames) {
+              if (recorder.state !== 'inactive') recorder.stop();
+              return;
+            }
+            if (frame - lastPersistedFrame >= fps) {
+              lastPersistedFrame = frame;
+              const progress = Math.min(99, Math.round(frame / totalFrames * 100));
+              jobs = jobs.map(job => job.id === queued.id
+                ? { ...job, status: 'rendering', progress, framesRendered: frame, totalFrames, updatedAt: new Date().toISOString() }
+                : job);
+              try { await persistJobs(projectSnapshot, projectId, jobs); } catch (saveError) { console.error('Render progress update failed', saveError); }
+            }
+            timer = window.setTimeout(() => { void capture(); }, 1000 / fps);
+          } catch (error) {
+            console.error('Render frame capture failed', error);
+            await finish(error instanceof Error ? error.message : String(error));
           }
-          if (frame - lastPersistedFrame >= fps) {
-            lastPersistedFrame = frame;
-            const progress = Math.min(99, Math.round(frame / totalFrames * 100));
-            jobs = jobs.map(job => job.id === queued.id
-              ? { ...job, status: 'rendering', progress, framesRendered: frame, totalFrames, updatedAt: new Date().toISOString() }
-              : job);
-            try { await persistJobs(projectSnapshot, projectId, jobs); } catch (saveError) { console.error('Render progress update failed', saveError); }
-          }
-          timer = window.setTimeout(() => { void capture(); }, 1000 / fps);
         };
         void capture();
       } catch (error) {
