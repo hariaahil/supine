@@ -18,6 +18,7 @@ import {
 type HubTab =
   | 'mcp'
   | 'characters'
+  | 'assets'
   | 'scenes'
   | 'storyboard'
   | 'audio'
@@ -177,6 +178,7 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
             [
               ['mcp', 'AI Director / MCP'],
               ['characters', 'Characters & Rig'],
+              ['assets', 'Visual Generator'],
               ['scenes', 'Scenes & VFX'],
               ['storyboard', 'Storyboard'],
               ['audio', 'Audio & Lip-Sync'],
