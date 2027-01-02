@@ -277,6 +277,7 @@ describe('MCP prop cleanup', () => {
 describe('MCP timeline repositioning', () => {
   it('moves and resizes a clip only within project bounds', () => {
     const doc = createInitialStudioDocument('Timeline move test');
+    doc.project.duration = 30;
     const track = doc.project.tracks.find(item => item.kind === 'video')!;
     track.clips.push({ id: 'scene-clip', name: 'Placeholder', start: 2, duration: 8, color: '#3978aa' });
     const moved = executeMcpTool(doc, 'update_timeline_clip', {
