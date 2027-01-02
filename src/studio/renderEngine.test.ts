@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialStudioDocument } from './mcpRegistry';
+import { createScene, createShot } from './sceneEngine';
+import { resolveSceneAtTime } from './renderEngine';
+
+describe('scene-aware render timeline', () => {
+  it('resolves scene-local shot times after a scene starts later in the movie', () => {
+    const doc = createInitialStudioDocument('Timeline test');
+    const scene = createScene({ id: 'scene-two', title: 'Second scene', location: 'Garden' });
+    scene.shots.push(createShot({ id: 'shot-two-a', sceneId: scene.id, title: 'Opening', start: 0, duration: 3 }));
+    scene.shots.push(createShot({ id: 'shot-two-b', sceneId: scene.id, title: 'Close-up', start: 3, duration: 2, shotType: 'close-up' }));
+    doc.scenes.push(scene);
+    doc.project.duration = 20;
+    doc.project.tracks.find(track => track.kind === 'video')!.clips.push({
+      id: scene.id, name: scene.title, start: 8, duration: 5, color: '#3978aa',
+    });
+
+    const atNine = resolveSceneAtTime(doc.project, doc, 9);
+    const atTwelve = resolveSceneAtTime(doc.project, doc, 12);
+
+    expect(atNine.scene?.id).toBe(scene.id);
+    expect(atNine.localTime).toBe(1);
+    expect(atNine.activeShot?.id).toBe('shot-two-a');
+    expect(atTwelve.localTime).toBe(4);
+    expect(atTwelve.activeShot?.id).toBe('shot-two-b');
+  });
+
+  it('chooses the latest-starting scene when timeline clips overlap', () => {
+    const doc = createInitialStudioDocument('Overlap test');
+    const first = createScene({ id: 'first', title: 'First', location: 'Street' });
+    const second = createScene({ id: 'second', title: 'Second', location: 'Home' });
+    doc.scenes.push(first, second);
+    doc.project.duration = 20;
+    const track = doc.project.tracks.find(item => item.kind === 'video')!;
+    track.clips.push(
+      { id: first.id, name: first.title, start: 0, duration: 12, color: '#3978aa' },
+      { id: second.id, name: second.title, start: 8, duration: 8, color: '#3978aa' },
+    );
+
+    expect(resolveSceneAtTime(doc.project, doc, 9).scene?.id).toBe(second.id);
+    expect(resolveSceneAtTime(doc.project, doc, 7).scene?.id).toBe(first.id);
+  });
+});
