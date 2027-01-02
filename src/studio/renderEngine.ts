@@ -46,7 +46,7 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
     ctx.fillStyle='rgba(255,255,255,.85)';for(let i=0;i<42;i++){ctx.beginPath();ctx.arc((i*71+Math.sin(t+i)*16)%w,(i*59+t*38)%h,2,0,Math.PI*2);ctx.fill();}
   }
 }
-function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number,clip: { keyframes?: any[]; boneKeyframes?: any[]; facialKeyframes?: any[]; start:number }|undefined) {
+function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number) {
   const costume=ch.costumes.find(c=>c.id===ch.activeCostumeId)??ch.costumes[0];
   const primary=costume?.primaryColor??'#e85d75',secondary=costume?.secondaryColor??'#28344b';
   const bob=Math.sin(t*5+(x*.01))*3*s;
@@ -119,7 +119,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       const imageUrl=assets[ch.id]??ch.views.front;
       if(imageUrl&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
       if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
-      else drawHuman(ctx,ch,x,y,s,t,clip);
+      else drawHuman(ctx,ch,x,y,s,t);
     });
     scene.vfx.forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
   }
