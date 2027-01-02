@@ -16,7 +16,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x:number,y:number,w:number,h:n
   ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill();
 }
 function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined, w:number,h:number,t:number) {
-  const p = palettes[scene?.timeOfDay ?? 'day'];
+  const p = palettes[scene?.timeOfDay as keyof typeof palettes] ?? palettes.day;
   const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,p[0]); g.addColorStop(.62,p[1]); g.addColorStop(.621,p[2]); g.addColorStop(1,p[3]);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   if (scene?.setting === 'interior') {
@@ -108,9 +108,9 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   ctx.save();
   if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
   if(scene){
-    scene.props.forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=prop.assetId?doc.assets.find(a=>a.id===prop.assetId)?.dataUrl??assets[prop.assetId]:undefined;if(!asset||!drawImage(ctx,asset,px,py,Math.min(w,h)*.28,Math.min(w,h)*.28,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
+    (scene.props ?? []).forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=prop.assetId?doc.assets.find(a=>a.id===prop.assetId)?.dataUrl??assets[prop.assetId]:undefined;if(!asset||!drawImage(ctx,asset,px,py,Math.min(w,h)*.28,Math.min(w,h)*.28,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
     const activeClips=project.tracks.filter(tr=>tr.kind==='character').flatMap(tr=>tr.clips.filter(c=>t>=c.start&&t<c.start+c.duration));
-    const sceneChars=scene.characterIds.map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
+    const sceneChars=(scene.characterIds ?? []).map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
     const visible=sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
     const chars=visible.length?visible:sceneChars;
     chars.forEach((ch,i)=>{
@@ -125,9 +125,9 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
       else drawHuman(ctx,ch,x,y,s,t,face,bones);
     });
-    scene.vfx.forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
+    (scene.vfx ?? []).forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
   }
   if(activeShot?.title){ctx.fillStyle='rgba(10,15,20,.48)';roundRect(ctx,w*.06,h*.86,w*.88,h*.075,8);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`700 ${Math.round(w*.035)}px system-ui`;ctx.fillText(activeShot.title,w*.5,h*.91,w*.8);}
   ctx.restore();
-  return {sceneId:scene?.id,shotId:activeShot?.id,characters:scene?.characterIds.length??0};
+  return {sceneId:scene?.id,shotId:activeShot?.id,characters:scene?.characterIds?.length??0};
 }
