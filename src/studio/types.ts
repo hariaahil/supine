@@ -215,6 +215,8 @@ export interface SceneSpec {
   timeOfDay: EnvironmentTime;
   weather: 'clear' | 'rain' | 'snow' | 'fog' | 'wind';
   backgroundAssetId?: string;
+  /** Ordered full-frame image sequence, keyed by scene-local seconds. */
+  frameSequence?: Array<{ time: number; assetId: string }>;
   parallaxLayers: Array<{ id: string; depth: number; color: string; assetId?: string }>;
   props: PropInstance[];
   vfx: VfxLayer[];
