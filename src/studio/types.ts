@@ -238,14 +238,38 @@ export interface ScreenplaySpec {
   rawText: string;
 }
 
+export type VisualAssetStatus = 'planned' | 'generating' | 'ready' | 'failed' | 'needs-review';
+export type VisualAssetProvider = 'manual' | 'higgsfield' | 'openai' | 'custom';
+
+export interface VisualAssetMetadata {
+  status?: VisualAssetStatus;
+  provider?: VisualAssetProvider;
+  model?: string;
+  prompt?: string;
+  negativePrompt?: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  storageKey?: string;
+  sourceAssetIds?: string[];
+  generationJobId?: string;
+  error?: string;
+  approvedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface AssetItem {
   id: string;
   name: string;
   category: 'character' | 'background' | 'prop' | 'animation' | 'sound' | 'music' | 'voice';
   tags: string[];
   version: number;
+  /** Legacy/local import support. New generated binaries should use durable URLs. */
   dataUrl?: string;
-  metadata?: Record<string, unknown>;
+  /** Durable image URL or provider result URL. */
+  url?: string;
+  metadata?: VisualAssetMetadata & Record<string, unknown>;
 }
 
 export interface RenderSettings {
