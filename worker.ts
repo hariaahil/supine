@@ -23,7 +23,7 @@ interface DurableNamespace {
 interface Env {
   ASSETS: Fetcher;
   STUDIO_STATE: DurableNamespace;
-  DB: { prepare(query: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null>; run(): Promise<unknown> } } };
+  SUPABASE_URL: string;\n  SUPABASE_ANON_KEY: string;
 }
 
 interface JsonRpcRequest {
@@ -161,15 +161,31 @@ export class StudioStateDO {
   constructor(private readonly state: DurableState, private readonly env: Env) {
   }
 
+  private async supabaseRequest(path: string, init: RequestInit = {}): Promise<any> {
+    const key = this.env.SUPABASE_ANON_KEY;
+    const response = await fetch(`${this.env.SUPABASE_URL}/functions/v1/studio-backend/${path}`, {
+      ...init,
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        ...(init.headers ?? {}),
+      },
+    });
+    if (!response.ok) throw new Error(`Supabase backend ${response.status}: ${await response.text()}`);
+    return response.json();
+  }
+
   private async persistStore(store: { activeProjectId: string; items: StudioDocument[] }, doc: StudioDocument): Promise<void> {
-    // D1 is the shared canonical store. Keep the Durable Object snapshot as
-    // a local recovery copy so temporary D1 failures do not take Studio offline.
+    // Supabase is the shared canonical store. Keep the Durable Object snapshot
+    // as a recovery copy so temporary network/backend failures do not take Studio offline.
     try {
-      await this.env.DB.prepare(
-        'INSERT INTO studio_state (workspace_id, active_project_id, projects_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET active_project_id=excluded.active_project_id, projects_json=excluded.projects_json, updated_at=excluded.updated_at'
-      ).bind('primary', store.activeProjectId, JSON.stringify(store.items), new Date().toISOString()).run();
+      await this.supabaseRequest('state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activeProjectId: store.activeProjectId, projects: store.items }),
+      });
     } catch (error) {
-      console.error('Studio D1 write failed; retaining the Durable Object snapshot', {
+      console.error('Studio Supabase write failed; retaining the Durable Object snapshot', {
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -185,24 +201,21 @@ export class StudioStateDO {
 
   private async handleRequest(request: Request): Promise<Response> {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
-      // D1 is canonical. Durable Object storage remains a recovery fallback.
-      let dbRows: Array<{ active_project_id: string; projects_json: string }> = [];
+      // Supabase is canonical. Durable Object storage remains a recovery fallback.
+      let remoteState: { active_project_id: string; projects: StudioDocument[] } | null = null;
       try {
-        const row = await this.env.DB.prepare(
-          "SELECT active_project_id, projects_json FROM studio_state WHERE workspace_id = ? LIMIT 1"
-        ).bind('primary').first<{ active_project_id: string; projects_json: string }>();
-        if (row) dbRows = [row];
-        console.info('Studio D1 state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
+        const result = await this.supabaseRequest('state');
+        remoteState = result.state ?? null;
+        console.info('Studio Supabase state checked', { workspaceId: 'primary', found: !!remoteState });
       } catch (error) {
-        console.error('Studio D1 read failed; loading the Durable Object snapshot', {
+        console.error('Studio Supabase read failed; loading the Durable Object snapshot', {
           message: error instanceof Error ? error.message : String(error),
         });
       }
       const storedDoc = await this.state.storage.get<StudioDocument>('document');
       let store: ProjectStore | undefined;
-      if (dbRows.length) {
-        const row = dbRows[0] as { active_project_id: string; projects: StudioDocument[] };
-        store = { activeProjectId: row.active_project_id, items: JSON.parse(row.projects_json) as StudioDocument[] };
+      if (remoteState) {
+        store = { activeProjectId: remoteState.active_project_id, items: remoteState.projects };
       } else {
         store = await this.state.storage.get<ProjectStore>('projects');
         if (!store) {
@@ -217,10 +230,10 @@ export class StudioStateDO {
       }
       const activeIndex = store.items.findIndex(item => item.project.id === store!.activeProjectId);
       let doc = store.items[activeIndex] ?? store.items[0];
-      if (!dbRows.length) {
-        console.info('Migrating existing Studio state into D1', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
+      if (!remoteState) {
+        console.info('Migrating existing Studio state into Supabase', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
         await this.persistStore(store, doc);
-        console.info('Studio state migration into D1 completed', { projectCount: store.items.length });
+        console.info('Studio state migration into Supabase attempted', { projectCount: store.items.length });
       } else {
         await this.state.storage.put('projects', store);
         await this.state.storage.put('document', doc);
@@ -240,7 +253,7 @@ export class StudioStateDO {
           if (action === 'delete-all') {
             // Replace the entire workspace with one clean starter project. The old
             // project documents, timelines, characters, scenes, assets and render jobs
-            // are removed from the canonical Neon JSON and Durable Object snapshots.
+            // are removed from the canonical Supabase JSON and Durable Object snapshots.
             const fresh = createInitialStudioDocument('Untitled Project');
             fresh.project.id = crypto.randomUUID();
             fresh.project.tracks = fresh.project.tracks.map(track => ({ ...track, clips: [] }));
