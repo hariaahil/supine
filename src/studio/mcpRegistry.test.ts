@@ -252,3 +252,23 @@ describe('MCP scene repair and frame-directed editing', () => {
     expect(result.document.scenes[0].shots[0].cameraKeyframes[0].zoom).toBe(1);
   });
 });
+
+
+describe('MCP prop cleanup', () => {
+  it('removes only the selected prop from a scene', () => {
+    let doc = createInitialStudioDocument('Prop cleanup test');
+    const created = executeMcpTool(doc, 'create_scene', { id: 'scene-props', title: 'Court', location: 'Palace' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+    const first = executeMcpTool(doc, 'add_prop', { sceneId: 'scene-props', name: 'Old placeholder prop' });
+    if (!first.ok) throw new Error(first.error);
+    doc = first.document;
+    const second = executeMcpTool(doc, 'add_prop', { sceneId: 'scene-props', name: 'Royal throne' });
+    if (!second.ok) throw new Error(second.error);
+    const result = executeMcpTool(second.document, 'remove_prop_from_scene', {
+      sceneId: 'scene-props', propId: (first.data as { id: string }).id,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.document.scenes[0].props.map(prop => prop.name)).toEqual(['Royal throne']);
+  });
+});
