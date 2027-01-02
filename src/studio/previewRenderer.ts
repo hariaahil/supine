@@ -17,6 +17,10 @@ export function getPreviewCharacterBaseX(index: number, count: number) {
   return 0.2 + (index / (count - 1)) * 0.6;
 }
 
+export function getPreviewCharacterX(baseX: number, offset: number, width: number) {
+  return Math.max(width * 0.15, Math.min(width * 0.85, width * (baseX + offset)));
+}
+
 export function getPreviewPropTop(y: number, size: number) {
   return y - size / 2;
 }
@@ -82,7 +86,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
     const bones = clip ? sampleBonePose(clip.boneKeyframes ?? [],ct) : {};
     const baseX=getPreviewCharacterBaseX(i,chars.length);
-    const x=width*baseX+transform.x*width;
+    const x=getPreviewCharacterX(baseX,transform.x,width);
     const y=height*.70+transform.y*height;
     const scale=clamp(transform.scale,.45,2.4)*Math.min(width,height)/560;
     const cel = (id:string) => assetUrl(doc,`cel-${ch.id}-${id}`);
