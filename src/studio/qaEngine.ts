@@ -71,7 +71,8 @@ export function validateStudioDocument(doc: StudioDocument): ValidationIssue[] {
       }
       if (i > 0) {
         const prev = sorted[i - 1];
-        if (prev.start + prev.duration > clip.start + 0.001) {
+        const overlapNeedsReview = track.kind === 'voice' || (track.kind === 'character' && prev.name.trim().toLowerCase() === clip.name.trim().toLowerCase()) || track.kind === 'video';
+        if (overlapNeedsReview && prev.start + prev.duration > clip.start + 0.001) {
           issues.push({
             id: `clip-overlap-${prev.id}-${clip.id}`,
             severity: 'warning',
