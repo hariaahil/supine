@@ -16,7 +16,7 @@ A browser-based, editable 2D animation workspace built with React, TypeScript an
 - Browser speech synthesis, WebM recording and local director commands.
 - Supine Studio Hub with project, character, scene, storyboard, audio, render and QA workflows.
 
-## AI visual asset generation — implementation plan
+## Native 2D visual generation — initial implementation
 
 ### Goal
 
@@ -43,16 +43,24 @@ Turn story descriptions into production-usable visual assets and render those as
 - **Storage:** generated binaries need durable object storage; project JSON stores metadata and URLs, not large base64 image payloads. Browser local storage remains a compatibility path for manually imported images.
 - **Renderer:** existing image drawing helpers are reused and extended. Placeholder geometry remains only as an explicit fallback for projects that have not supplied visual assets.
 
+### Native generators now added to the codebase
+
+- `generate_character_art`: creates deterministic SVG character artwork from character identity and costume palette, then attaches it to the character front view.
+- `generate_scene_art`: creates an SVG scene environment from location, time of day and weather, then binds it as the scene background.
+- `generate_prop_art`: creates reusable SVG prop artwork and attaches it to a scene prop.
+- These are native procedural 2D generators: no provider API, image-generation credits or network calls are needed. They are not neural text-to-image models and do not promise photorealistic output.
+- The tools are available through the Studio MCP registry; the Studio Hub has not yet received a dedicated visual-generation panel.
+
 ### Delivery phases
 
-| Phase | Scope | Acceptance check |
+| Phase | Scope | Status |
 |---|---|---|
-| 1. Asset foundation | Typed metadata, validation, URL resolution, durable storage contract and renderer binding | A generated or uploaded background and character image render in preview and export |
-| 2. Provider integration | Server-side provider adapter, secure secrets, asynchronous jobs and clear cost/error states | A real image generation job completes and its image is ingested |
-| 3. Character generator | Reference sheet, identity lock, front/side/back views and reuse | Same character identity is preserved across generated views |
-| 4. Environment and prop generator | Scene backgrounds and reusable isolated props | Generated assets attach to the intended scene and props |
-| 5. Automatic pipeline | Story-to-asset planning, missing-asset generation, review and regeneration | One action prepares all required visual assets without duplicates |
-| 6. Production QA | Preview/export parity, loading/error handling, accessibility, regression tests and rollout | Actual production frame and WebM are visually inspected and meet acceptance criteria |
+| 1. Asset foundation | Typed metadata and renderer URL resolution | Implemented |
+| 2. Native 2D generators | Character, environment and prop SVG generators plus MCP tools | Implemented in source; production deployment pending |
+| 3. Studio UI | Dedicated visual asset controls and previews | Pending |
+| 4. Higher-quality drawing systems | More detailed character construction, layers, materials, lighting and style controls | Pending |
+| 5. Automatic pipeline | Story-to-asset planning, missing-asset generation and regeneration | Pending |
+| 6. Production QA | Build/test, production deployment, preview/export parity and visual inspection | Pending |
 
 ### Quality and safety requirements
 
@@ -67,7 +75,7 @@ Turn story descriptions into production-usable visual assets and render those as
 
 ## Known product boundaries
 
-The current renderer is a basic Canvas 2D scene compositor. It can draw image assets, but character rig animation currently falls back to procedural drawing when no character image is present; a single flat image is not automatically deformable by the existing bone rig. The AI visual asset pipeline described above is planned and is not yet implemented. Production-grade character deformation will require layered/rigged artwork or generated pose frames, not merely placing a PNG over a background.
+The renderer is a Canvas 2D scene compositor that can draw generated SVG assets. The new native generators are deterministic procedural artwork, not neural image synthesis. Character artwork is currently a single front-view SVG and is not automatically deformable by the existing bone rig; production-grade deformation will require layered artwork or generated pose frames. The dedicated UI and automated story-to-assets workflow are still pending.
 
 Generated images require a configured provider and may incur provider usage or credits. No provider credentials are stored in client code.
 
