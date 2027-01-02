@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
-import { getPreviewCharacterBaseX, getPreviewPropTop, renderAnimationPreview } from './previewRenderer';
+import { getPreviewCharacterBaseX, getPreviewCharacterX, getPreviewPropTop, renderAnimationPreview } from './previewRenderer';
 
 describe('real animation frame preview renderer', () => {
   it('returns every requested frame as SVG plus a complete contact sheet', () => {
@@ -34,6 +34,11 @@ describe('real animation frame preview renderer', () => {
     expect(getPreviewPropTop(400, 200)).toBe(300);
     expect([0, 1, 2].map(index => getPreviewCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
     expect([0, 1].map(index => getPreviewCharacterBaseX(index, 2))).toEqual([0.34, 0.66]);
+  });
+
+  it('clamps preview actor centers inside the frame safe area', () => {
+    expect(getPreviewCharacterX(0.2, -0.09, 960)).toBe(144);
+    expect(getPreviewCharacterX(0.8, 0.09, 960)).toBe(816);
   });
 
   it('keeps single-time preview backwards compatible and bounds frame counts', () => {
