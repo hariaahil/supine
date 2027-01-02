@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument } from './mcpRegistry';
 import { createScene, createShot } from './sceneEngine';
-import { resolveSceneAtTime } from './renderEngine';
+import { getScenePalette, resolveSceneAtTime } from './renderEngine';
 
 describe('scene-aware render timeline', () => {
+  it('falls back safely for legacy environment labels', () => {
+    expect(getScenePalette('morning')).toEqual(getScenePalette('day'));
+    expect(getScenePalette('unknown')).toEqual(getScenePalette('day'));
+  });
   it('resolves scene-local shot times after a scene starts later in the movie', () => {
     const doc = createInitialStudioDocument('Timeline test');
     const scene = createScene({ id: 'scene-two', title: 'Second scene', location: 'Garden' });
