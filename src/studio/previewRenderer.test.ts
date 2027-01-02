@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
+import { renderAnimationPreview } from './previewRenderer';
+
+describe('real animation frame preview renderer', () => {
+  it('returns every requested frame as SVG plus a complete contact sheet', () => {
+    let doc = createInitialStudioDocument('Preview renderer test');
+    const character = executeMcpTool(doc, 'create_character', { id: 'char-preview', name: 'Preview Hero' });
+    if (!character.ok) throw new Error(character.error);
+    doc = character.document;
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-preview', title: 'Garden', location: 'Garden' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const assigned = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-preview', characterId: 'char-preview' });
+    if (!assigned.ok) throw new Error(assigned.error);
+    doc = assigned.document;
+    const motion = executeMcpTool(doc, 'create_animation_sequence', { name: 'Preview Hero', start: 0, duration: 3, preset: 'walk' });
+    if (!motion.ok) throw new Error(motion.error);
+    doc = motion.document;
+
+    const preview = renderAnimationPreview(doc, { start: 0, end: 2, fps: 1 });
+    expect(preview.frames).toHaveLength(3);
+    expect(preview.frames.map(frame => frame.time)).toEqual([0, 1, 2]);
+    expect(preview.frames.every(frame => frame.dataUrl.startsWith('data:image/svg+xml;charset=utf-8,'))).toBe(true);
+    expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('<svg');
+    expect(preview.contactSheet.dataUrl.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+    expect(decodeURIComponent(preview.contactSheet.dataUrl.split(',')[1])).toContain('<image');
+    expect(preview.sceneIds).toContain('scene-preview');
+    expect(preview.characterIds).toContain('char-preview');
+  });
+
+  it('keeps single-time preview backwards compatible and bounds frame counts', () => {
+    const doc = createInitialStudioDocument('Single frame preview');
+    const one = renderAnimationPreview(doc, { time: 2 });
+    expect(one.frames).toHaveLength(1);
+    expect(one.frames[0].time).toBe(2);
+    const many = renderAnimationPreview(doc, { start: 0, end: 60, fps: 12, maxFrames: 4 });
+    expect(many.frames).toHaveLength(4);
+    expect(many.fps).toBe(12);
+  });
+});
