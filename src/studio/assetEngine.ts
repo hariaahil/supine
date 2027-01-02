@@ -23,6 +23,7 @@ export function generateCharacterArtwork(character: CharacterAsset): NativeAsset
   const secondary = costume?.secondaryColor ?? '#26364a';
   const accent = costume?.accentColor ?? '#e6bd65';
   const skin = pick(['#f2c49c', '#d99d76', '#bd805e', '#f0d0ad'], seed);
+  const skinShade = pick(['#b8785d', '#9e654e', '#754b3d', '#c68b69'], seed, 11);
   const hair = pick(['#24202a', '#453026', '#171b24', '#6a4632'], seed, 7);
   const headwear = /king|emperor|royal|prince|queen|princess|turban/i.test(character.role + ' ' + character.name)
     ? `<path d="M405 280 Q512 90 620 280 L590 320 L430 320Z" fill="${accent}" stroke="${secondary}" stroke-width="14"/><circle cx="512" cy="190" r="28" fill="#e9e5d5" stroke="${accent}" stroke-width="10"/>`
