@@ -385,6 +385,7 @@ describe('MCP shot character cast', () => {
 describe('import_image_asset', () => {
   it('imports a validated image and attaches it to a character view', () => {
     let doc = createInitialStudioDocument('Image import test');
+    const initialAssetCount = doc.assets.length;
     const created = executeMcpTool(doc, 'create_character', { id: 'char-import-test', name: 'Import Test' });
     if (!created.ok) throw new Error(created.error);
     doc = created.document;
@@ -392,9 +393,10 @@ describe('import_image_asset', () => {
     const imported = executeMcpTool(doc, 'import_image_asset', { name: 'Test character front', dataUrl, category: 'character', characterId: 'char-import-test', view: 'front' });
     expect(imported.ok).toBe(true);
     expect(imported.data).toMatchObject({ name: 'Test character front', category: 'character', characterId: 'char-import-test', view: 'front', mimeType: 'image/svg+xml' });
-    expect(imported.document.assets).toHaveLength(1);
-    expect(imported.document.assets[0].dataUrl).toBe(dataUrl);
-    expect(imported.document.characters[0].views.front).toBe((imported.data as { assetId: string }).assetId);
+    expect(imported.document.assets).toHaveLength(initialAssetCount + 1);
+    const assetId = (imported.data as { assetId: string }).assetId;
+    expect(imported.document.assets.find(asset => asset.id === assetId)?.dataUrl).toBe(dataUrl);
+    expect(imported.document.characters.find(character => character.id === 'char-import-test')?.views.front).toBe(assetId);
   });
 
   it('rejects invalid image data and missing attachment targets without mutating the document', () => {
