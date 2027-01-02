@@ -18,7 +18,7 @@ describe('native 2D visual generators', () => {
     expect(first.characterViews?.turnaround).toContain('data:image/svg+xml;charset=utf-8,');
     const markup = decodeURIComponent(first.dataUrl.split(',')[1]);
     expect(markup).toContain('Akbar');
-    expect(markup).toContain('frameforge-native-svg-v2');
+    expect(first.asset.metadata?.model).toBe('frameforge-native-svg-v2');
     expect(markup).toContain('stroke-opacity=".13"');
     const distinct = generateCharacterArtwork(createCharacter({ id: 'char-different', name: 'Mira', role: 'Explorer' }));
     expect(distinct.dataUrl).not.toBe(first.dataUrl);
