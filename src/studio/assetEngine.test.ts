@@ -28,10 +28,16 @@ describe('native 2D visual generators', () => {
     const scene = createScene({ id: 'scene-palace', title: 'Royal Durbar', location: 'Mughal Palace', timeOfDay: 'dawn' });
     const background = generateEnvironmentArtwork(scene);
     const prop = generatePropArtwork('Royal throne', scene.id);
+    const pillar = generatePropArtwork('Carved palace pillar', scene.id);
+    const pole = generatePropArtwork('Long wooden pole', scene.id);
+    const fire = generatePropArtwork('Small cooking fire', scene.id);
     expect(background.asset.category).toBe('background');
     expect(background.asset.metadata?.width).toBe(1920);
     expect(prop.asset.category).toBe('prop');
     expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('<svg');
+    expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
+    expect(decodeURIComponent(pole.dataUrl.split(',')[1])).toContain('M470 170');
+    expect(decodeURIComponent(fire.dataUrl.split(',')[1])).toContain('#e65d32');
   });
 });
 
