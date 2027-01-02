@@ -293,7 +293,7 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
             <div className="hub-grid">
               <div className="hub-card">
                 <h4>Native 2D Visual Generator</h4>
-                <p className="hub-muted">Create reusable SVG artwork locally in your browser. No image API, credits or provider key required.</p>
+                <p className="hub-muted">Generate detailed, identity-varied 2D character sheets, environments and props locally. Characters animate with articulated joints, facial expressions and lip-sync. No image API, credits or provider key required.</p>
                 <div className="hub-list">
                   {doc.characters.map(character => {
                     const art = doc.assets.find(asset => asset.id === `art-${character.id}`);
