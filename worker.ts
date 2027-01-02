@@ -195,7 +195,17 @@ export class StudioStateDO {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const operation = this.requestQueue.then(() => this.handleRequest(request));
+    const operation = this.requestQueue.then(async () => {
+      try {
+        return await this.handleRequest(request);
+      } catch (error) {
+        console.error('Unhandled Studio Durable Object request error', {
+          path: new URL(request.url).pathname,
+          message: error instanceof Error ? error.stack || error.message : String(error),
+        });
+        return jsonResponse({ error: 'Studio backend request failed.', detail: error instanceof Error ? error.message : String(error) }, 500);
+      }
+    });
     this.requestQueue = operation.then(() => undefined, () => undefined);
     return operation;
   }
@@ -203,10 +213,15 @@ export class StudioStateDO {
   private async handleRequest(request: Request): Promise<Response> {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
       // Supabase is canonical. Durable Object storage remains a recovery fallback.
-      let remoteState: { active_project_id: string; projects: StudioDocument[] } | null = null;
+      let remoteState: { active_project_id?: string; projects?: StudioDocument[] } | null = null;
       try {
         const result = await this.supabaseRequest('state');
-        remoteState = result.state ?? null;
+        const candidate = result?.state;
+        if (candidate && typeof candidate.active_project_id === 'string' && Array.isArray(candidate.projects)) {
+          remoteState = candidate;
+        } else if (candidate) {
+          console.error('Ignoring malformed Supabase Studio state; using the local recovery snapshot');
+        }
         console.info('Studio Supabase state checked', { workspaceId: 'primary', found: !!remoteState });
       } catch (error) {
         console.error('Studio Supabase read failed; loading the Durable Object snapshot', {
@@ -214,17 +229,42 @@ export class StudioStateDO {
         });
       }
       const storedDoc = await this.state.storage.get<StudioDocument>('document');
+      const isStudioDocument = (value: unknown): value is StudioDocument => {
+        if (!value || typeof value !== 'object') return false;
+        const candidate = value as Partial<StudioDocument>;
+        return !!candidate.project && typeof candidate.project.id === 'string' &&
+          Array.isArray(candidate.project.tracks);
+      };
       let store: ProjectStore | undefined;
       if (remoteState) {
-        store = { activeProjectId: remoteState.active_project_id, items: remoteState.projects };
+        store = { activeProjectId: remoteState.active_project_id!, items: remoteState.projects! };
       } else {
-        store = await this.state.storage.get<ProjectStore>('projects');
+        const cached = await this.state.storage.get<unknown>('projects');
+        if (cached && typeof cached === 'object' && Array.isArray((cached as Partial<ProjectStore>).items)) {
+          const candidate = cached as ProjectStore;
+          const validItems = candidate.items.filter(isStudioDocument);
+          if (validItems.length) {
+            store = {
+              activeProjectId: typeof candidate.activeProjectId === 'string' ? candidate.activeProjectId : validItems[0].project.id,
+              items: validItems,
+            };
+          }
+        } else if (Array.isArray(cached)) {
+          const validItems = cached.filter(isStudioDocument);
+          if (validItems.length) store = { activeProjectId: validItems[0].project.id, items: validItems };
+        } else if (isStudioDocument(cached)) {
+          store = { activeProjectId: cached.project.id, items: [cached] };
+        }
         if (!store) {
-          const legacy = normalizeStudioDocument(storedDoc ?? createInitialStudioDocument());
+          const legacy = normalizeStudioDocument(isStudioDocument(storedDoc) ? storedDoc : createInitialStudioDocument());
           store = { activeProjectId: legacy.project.id, items: [legacy] };
         }
       }
-      store.items = store.items.map(normalizeStudioDocument);
+      store.items = store.items.filter(isStudioDocument).map(normalizeStudioDocument);
+      if (!store.items.length) {
+        const fallback = normalizeStudioDocument(createInitialStudioDocument());
+        store = { activeProjectId: fallback.project.id, items: [fallback] };
+      }
       if (!store.items.length) store.items = [createInitialStudioDocument()];
       if (!store.items.some(item => item.project.id === store!.activeProjectId)) {
         store.activeProjectId = store.items[0].project.id;
