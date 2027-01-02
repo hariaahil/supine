@@ -273,8 +273,7 @@ export class StudioStateDO {
             if (index >= 0) store.items[index] = normalized;
           }
           doc = store.items.find(item => item.project.id === store.activeProjectId)!;
-          await this.state.storage.put('projects', store);
-          await this.state.storage.put('document', doc);
+          await this.persistStore(store, doc);
         }
 
         return jsonResponse({
