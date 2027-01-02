@@ -11,6 +11,16 @@ export interface PreviewFrame {
   mimeType: 'image/svg+xml';
   dataUrl: string;
 }
+export function getPreviewCharacterBaseX(index: number, count: number) {
+  if (count <= 1) return 0.5;
+  if (count === 2) return index === 0 ? 0.34 : 0.66;
+  return 0.2 + (index / (count - 1)) * 0.6;
+}
+
+export function getPreviewPropTop(y: number, size: number) {
+  return y - size / 2;
+}
+
 export interface AnimationPreview {
   start: number;
   end: number;
@@ -58,7 +68,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
   const props = (scene?.props ?? []).map(p => {
     const src = assetUrl(doc,p.assetId);
     const x = width*(.5+p.x), y = height*(.55+p.y), size = Math.min(width,height)*.25*clamp(p.scale,.2,4);
-    return src ? `<image href="${src}" x="${x-size/2}" y="${y-size/2}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" transform="rotate(${p.rotation} ${x} ${y})"/>`
+    return src ? `<image href="${src}" x="${x-size/2}" y="${getPreviewPropTop(y,size)}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" transform="rotate(${p.rotation} ${x} ${y})"/>`
       : `<g transform="translate(${x} ${y}) rotate(${p.rotation})"><rect x="-18" y="-26" width="36" height="32" rx="5" fill="#c7a45d" stroke="#583e35" stroke-width="3"/><title>${esc(p.name)}</title></g>`;
   }).join('');
   const characterTrack = doc.project.tracks.find(t => t.kind === 'character')?.clips ?? [];
@@ -72,7 +82,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
     const bones = clip ? sampleBonePose(clip.boneKeyframes ?? [],ct) : {};
     const face = clip ? sampleFacialState(clip.facialKeyframes ?? [],ct,ch.rig.facial) : ch.rig.facial;
-    const baseX=chars.length===1?.5:chars.length===2?(i===0?.34:.66):.2+(i/(chars.length-1))*.6;
+    const baseX=getPreviewCharacterBaseX(i,chars.length);
     const x=width*baseX+transform.x*width;
     const y=height*.79+transform.y*height;
     const scale=clamp(transform.scale,.45,2.4)*Math.min(width,height)/560;
