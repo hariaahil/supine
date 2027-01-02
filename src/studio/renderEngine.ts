@@ -15,8 +15,9 @@ const palettes = {
 function roundRect(ctx: CanvasRenderingContext2D, x:number,y:number,w:number,h:number,r:number) {
   ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill();
 }
+export function getScenePalette(timeOfDay?: string) { return palettes[timeOfDay as keyof typeof palettes] ?? palettes.day; }
 function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined, w:number,h:number,t:number) {
-  const p = palettes[scene?.timeOfDay as keyof typeof palettes] ?? palettes.day;
+  const p = getScenePalette(scene?.timeOfDay);
   const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,p[0]); g.addColorStop(.62,p[1]); g.addColorStop(.621,p[2]); g.addColorStop(1,p[3]);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   if (scene?.setting === 'interior') {
