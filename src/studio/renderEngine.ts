@@ -2,6 +2,7 @@ import type { StudioProject } from '../project';
 import type { CharacterAsset, SceneSpec, StudioDocument } from './types';
 import { sampleTransform } from '../animation';
 import { sampleCamera } from './sceneEngine';
+import { sampleBonePose, sampleFacialState } from './rigAnimation';
 
 const imageCache = new Map<string, HTMLImageElement>();
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -46,25 +47,26 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
     ctx.fillStyle='rgba(255,255,255,.85)';for(let i=0;i<42;i++){ctx.beginPath();ctx.arc((i*71+Math.sin(t+i)*16)%w,(i*59+t*38)%h,2,0,Math.PI*2);ctx.fill();}
   }
 }
-function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number) {
+function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number,face:CharacterAsset['rig']['facial'],bones:Partial<Record<import('./types').BoneId,number>>) {
   const costume=ch.costumes.find(c=>c.id===ch.activeCostumeId)??ch.costumes[0];
   const primary=costume?.primaryColor??'#e85d75',secondary=costume?.secondaryColor??'#28344b';
-  const bob=Math.sin(t*5+(x*.01))*3*s;
+  const bob=Math.sin(t*5+(x*.01))*3*s; const torso=(bones.torso??0)*Math.PI/180; const headTilt=(face.headTilt+(bones.head??0))*Math.PI/180;
   ctx.save();ctx.translate(x,y+bob);ctx.scale(s,s);
   ctx.fillStyle='rgba(24,28,32,.22)';ctx.beginPath();ctx.ellipse(0,5,47,10,0,0,Math.PI*2);ctx.fill();
   // legs, shoes, and body
   ctx.strokeStyle=secondary;ctx.lineWidth=13;ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(-13,-54);ctx.lineTo(-16,-8);ctx.moveTo(13,-54);ctx.lineTo(17,-8);ctx.stroke();
   ctx.fillStyle='#252b39';ctx.beginPath();ctx.ellipse(-22,-5,19,7,-.1,0,Math.PI*2);ctx.ellipse(22,-5,19,7,.1,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle=primary;roundRect(ctx,-34,-151,68,99,20);
+  ctx.save();ctx.rotate(torso);ctx.fillStyle=primary;roundRect(ctx,-34,-151,68,99,20);
   ctx.strokeStyle='#efb18c';ctx.lineWidth=13;ctx.beginPath();ctx.moveTo(-29,-128);ctx.lineTo(-48,-83);ctx.moveTo(29,-128);ctx.lineTo(49,-85);ctx.stroke();
-  ctx.fillStyle='#efb18c';roundRect(ctx,-9,-169,18,25,7);ctx.beginPath();ctx.ellipse(0,-195,38,42,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#efb18c';roundRect(ctx,-9,-169,18,25,7);ctx.save();ctx.translate(0,-195);ctx.rotate(headTilt);ctx.beginPath();ctx.ellipse(0,0,38,42,0,0,Math.PI*2);ctx.fill();
   // Individual hair silhouette from the character's name and personality.
-  ctx.fillStyle=secondary;ctx.beginPath();ctx.arc(0,-207,37,Math.PI,Math.PI*2);ctx.lineTo(34,-193);ctx.quadraticCurveTo(17,-204,8,-190);ctx.quadraticCurveTo(-5,-211,-18,-190);ctx.quadraticCurveTo(-31,-201,-36,-187);ctx.closePath();ctx.fill();
-  ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-13,-195,8,11,0,0,Math.PI*2);ctx.ellipse(13,-195,8,11,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#273143';ctx.beginPath();ctx.arc(-11,-194,3.8,0,Math.PI*2);ctx.arc(15,-194,3.8,0,Math.PI*2);ctx.fill();
-  ctx.strokeStyle='#713f39';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,-181,11,.15,Math.PI-.15);ctx.stroke();
-  ctx.restore();
+  ctx.fillStyle=secondary;ctx.beginPath();ctx.arc(0,-12,37,Math.PI,Math.PI*2);ctx.lineTo(34,2);ctx.quadraticCurveTo(17,-9,8,5);ctx.quadraticCurveTo(-5,-16,-18,5);ctx.quadraticCurveTo(-31,-6,-36,8);ctx.closePath();ctx.fill();
+  const eyeY=face.blink>.75?0:0;ctx.fillStyle='#fff';ctx.beginPath();if(face.blink>.75){ctx.ellipse(-13,0,8,2,0,0,Math.PI*2);ctx.ellipse(13,0,8,2,0,0,Math.PI*2);}else{ctx.ellipse(-13,0,8,11,0,0,Math.PI*2);ctx.ellipse(13,0,8,11,0,0,Math.PI*2);}ctx.fill();
+  ctx.fillStyle='#273143';ctx.beginPath();ctx.arc(-11+face.eyeDirX*5,face.eyeDirY*5+eyeY,3.8,0,Math.PI*2);ctx.arc(15+face.eyeDirX*5,face.eyeDirY*5+eyeY,3.8,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=secondary;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-22,-16-face.browLeft*7);ctx.lineTo(-5,-17+face.browLeft*7);ctx.moveTo(5,-17-face.browRight*7);ctx.lineTo(22,-16+face.browRight*7);ctx.stroke();
+  ctx.fillStyle='#713f39';if(face.mouthOpen>.12){ctx.beginPath();ctx.ellipse(0,20,7+face.mouthOpen*5,3+face.jawDrop*9,0,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle='#713f39';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,12,11,face.mouthSmile<0?Math.PI+.2:.15,face.mouthSmile<0?Math.PI*2-.2:Math.PI-.15);ctx.stroke();}
+  ctx.restore();ctx.restore();
 }
 function drawCrow(ctx:CanvasRenderingContext2D,x:number,y:number,s:number,t:number) {
   ctx.save();ctx.translate(x,y+Math.sin(t*6)*3);ctx.scale(s,s);
@@ -100,10 +102,12 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   const activeVideo=project.tracks.find(tr=>tr.kind==='video')?.clips.filter(c=>t>=c.start&&t<c.start+c.duration).sort((a,b)=>b.start-a.start)[0];
   const scene=doc.scenes.find(s=>s.id===activeVideo?.id)??doc.scenes.find(s=>t>=Math.min(...s.shots.map(sh=>sh.start),Infinity)&&t<Math.max(...s.shots.map(sh=>sh.start+sh.duration),-Infinity));
   ctx.clearRect(0,0,w,h);drawBackground(ctx,scene,w,h,t);
-  const activeShot=scene?.shots.filter(sh=>t>=sh.start&&t<sh.start+sh.duration).sort((a,b)=>b.start-a.start)[0];
-  const camera=activeShot?sampleCamera(activeShot.cameraKeyframes,t-activeShot.start):undefined;
+  if(scene?.backgroundAssetId){const bg=doc.assets.find(a=>a.id===scene.backgroundAssetId)?.dataUrl??assets[scene.backgroundAssetId];if(bg)drawImage(ctx,bg,w/2,h/2,w,h,onAssetReady);}
+  const sceneStart=activeVideo?.start??0; const localTime=t-sceneStart;
+  const activeShot=scene?.shots.filter(sh=>localTime>=sh.start&&localTime<sh.start+sh.duration).sort((a,b)=>b.start-a.start)[0];
+  const camera=activeShot?sampleCamera(activeShot.cameraKeyframes,localTime-activeShot.start):undefined;
   ctx.save();
-  if(camera){const zoom=clamp(camera.zoom,.5,3);ctx.translate(w*.5+camera.x*w,h*.5+camera.y*h);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
+  if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
   if(scene){
     scene.props.forEach(prop=>drawProp(ctx,prop.name,w*(.5+prop.x),h*(.55+prop.y),clamp(prop.scale,.2,4),prop.rotation));
     const activeClips=project.tracks.filter(tr=>tr.kind==='character').flatMap(tr=>tr.clips.filter(c=>t>=c.start&&t<c.start+c.duration));
@@ -112,14 +116,15 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
     const chars=visible.length?visible:sceneChars;
     chars.forEach((ch,i)=>{
       const clip=activeClips.find(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase()));
-      const tr=clip?sampleTransform(clip.keyframes,t-clip.start):sampleTransform();
+      const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
+      const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
       const x=w*(chars.length===1?.5:(i===0?.34:.66))+tr.x*w;
       const y=h*.79+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
       const imageUrl=assets[ch.id]??ch.views.front;
       if(imageUrl&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
       if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
-      else drawHuman(ctx,ch,x,y,s,t);
+      else drawHuman(ctx,ch,x,y,s,t,face,bones);
     });
     scene.vfx.forEach(layer=>{if(t<layer.start||t>=layer.start+layer.duration)return;ctx.save();ctx.globalAlpha=clamp(layer.intensity,0,1);if(layer.type==='glow'||layer.type==='magic'){const g=ctx.createRadialGradient(w*.5,h*.5,5,w*.5,h*.5,w*.5);g.addColorStop(0,layer.color??'rgba(255,220,130,.4)');g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}ctx.restore();});
   }
