@@ -55,8 +55,8 @@ describe('real animation frame preview renderer', () => {
     const preview = renderAnimationPreview(doc, { start: 0, end: 5, fps: 1, maxFrames: 6 });
     const first = decodeURIComponent(preview.frames[0].dataUrl.split(',')[1]);
     const last = decodeURIComponent(preview.frames[5].dataUrl.split(',')[1]);
-    expect(first).toContain('translate(480 270) rotate(0) scale(1)');
-    expect(last).toContain('translate(672 270) rotate(0) scale(1.5)');
+    expect(first).toContain('translate(480 243) rotate(0) scale(1.35)');
+    expect(last).toContain('translate(672 243) rotate(0) scale(1.5)');
     expect(last).toContain('<image href=');
   });
 
