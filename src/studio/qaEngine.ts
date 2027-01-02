@@ -71,7 +71,8 @@ export function validateStudioDocument(doc: StudioDocument): ValidationIssue[] {
       }
       if (i > 0) {
         const prev = sorted[i - 1];
-        const overlapNeedsReview = track.kind === 'voice' || (track.kind === 'character' && prev.name.trim().toLowerCase() === clip.name.trim().toLowerCase()) || track.kind === 'video';
+        // Different character clips and SFX/music may intentionally play together. Video scene overlaps are resolved deterministically by latest-starting scene in the renderer.
+        const overlapNeedsReview = track.kind === 'voice' || (track.kind === 'character' && prev.name.trim().toLowerCase() === clip.name.trim().toLowerCase());
         if (overlapNeedsReview && prev.start + prev.duration > clip.start + 0.001) {
           issues.push({
             id: `clip-overlap-${prev.id}-${clip.id}`,
