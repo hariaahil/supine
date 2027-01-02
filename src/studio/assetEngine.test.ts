@@ -88,11 +88,11 @@ describe('native visual generation MCP tools', () => {
     if (prop.ok) {
       expect(prop.document.scenes[0].props[0].assetId).toBeTruthy();
       expect(prop.document.assets).toHaveLength(2);
-      const refreshed = executeMcpTool(prop.document, 'generate_prop_art', { sceneId: 'scene-test', name: 'Brass lantern', x: 0.25, y: 0.6 });
+      const refreshed = executeMcpTool(prop.document, 'generate_prop_art', { sceneId: 'scene-test', name: 'Brass lantern', x: 0.25, y: 0.6, scale: 2.4 });
       expect(refreshed.ok).toBe(true);
       if (refreshed.ok) {
         expect(refreshed.document.scenes[0].props).toHaveLength(1);
-        expect(refreshed.document.scenes[0].props[0]).toMatchObject({ x: 0.25, y: 0.6 });
+        expect(refreshed.document.scenes[0].props[0]).toMatchObject({ x: 0.25, y: 0.6, scale: 2.4 });
       }
     }
   });
