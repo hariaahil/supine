@@ -107,7 +107,10 @@ describe('real animation frame preview renderer', () => {
     doc = frame.document;
     const sequence = executeMcpTool(doc, 'set_frame_sequence', {
       sceneId: 'scene-full-frame',
-      frames: [{ time: 0, assetId: String((frame.data as { assetId: string }).assetId) }],
+      frames: [
+        { time: 0, assetId: String((frame.data as { assetId: string }).assetId) },
+        { time: 1, assetId: String((frame.data as { assetId: string }).assetId) },
+      ],
     });
     if (!sequence.ok) throw new Error(sequence.error);
     doc = sequence.document;
