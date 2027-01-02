@@ -126,6 +126,22 @@ function normalizeStudioDocument(input: StudioDocument): StudioDocument {
   return doc;
 }
 
+/** Convert a renderer data URL into an MCP image-content payload so the
+ * connected model can inspect pixels instead of receiving opaque SVG strings. */
+function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string; mimeType: string } {
+  const separator = dataUrl.indexOf(',');
+  if (separator < 0) throw new Error('Invalid frame data URL.');
+  const mimeType = dataUrl.slice(5, dataUrl.indexOf(';', 5));
+  if (!mimeType.startsWith('image/')) throw new Error('Frame is not an image.');
+  const svgOrImage = decodeURIComponent(dataUrl.slice(separator + 1));
+  const bytes = new TextEncoder().encode(svgOrImage);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return { type: 'image', data: btoa(binary), mimeType };
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -326,7 +342,7 @@ export class StudioStateDO {
           result: {
             protocolVersion,
             capabilities: { tools: {} },
-            serverInfo: { name: 'supine-studio', version: '0.3.0' },
+            serverInfo: { name: 'supine-studio', version: '0.4.0' },
           },
         });
       }
@@ -367,22 +383,52 @@ export class StudioStateDO {
           await this.persistStore(store, doc);
         }
 
+        const content: Array<Record<string, unknown>> = [];
+        if (result.ok && name === 'preview_animation' && result.data && typeof result.data === 'object') {
+          const preview = result.data as {
+            start: number; end: number; fps: number; duration: number;
+            width: number; height: number;
+            frames: Array<{ index: number; time: number; width: number; height: number; dataUrl: string }>;
+            sceneIds: string[]; characterIds: string[];
+          };
+          content.push({
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              tool: name,
+              summary: {
+                start: preview.start, end: preview.end, fps: preview.fps,
+                duration: preview.duration, width: preview.width, height: preview.height,
+                frameCount: preview.frames.length,
+                sceneIds: preview.sceneIds, characterIds: preview.characterIds,
+                instruction: 'Inspect every following image in order. Each image is one actual rendered frame. Report defects by frame index and timestamp, then use the animation/camera MCP tools to correct them and call preview_animation again to verify.',
+              },
+              frames: preview.frames.map(frame => ({
+                index: frame.index, time: frame.time, width: frame.width, height: frame.height,
+              })),
+            }, null, 2),
+          });
+          for (const frame of preview.frames) {
+            content.push({ type: 'text', text: `FRAME ${frame.index} — ${frame.time.toFixed(3)}s` });
+            content.push(imageContentFromDataUrl(frame.dataUrl));
+          }
+        } else {
+          content.push({
+            type: 'text',
+            text: JSON.stringify(
+              result.ok
+                ? { ok: true, tool: name, data: result.data }
+                : { ok: false, tool: name, error: result.error },
+              null,
+              2,
+            ),
+          });
+        }
+
         return jsonResponse({
           jsonrpc: '2.0',
           id,
-          result: {
-            isError: !result.ok,
-            content: [{
-              type: 'text',
-              text: JSON.stringify(
-                result.ok
-                  ? { ok: true, tool: name, data: result.data }
-                  : { ok: false, tool: name, error: result.error },
-                null,
-                2,
-              ),
-            }],
-          },
+          result: { isError: !result.ok, content },
         });
       }
 
