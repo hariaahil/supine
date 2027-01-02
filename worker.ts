@@ -172,12 +172,21 @@ export class StudioStateDO {
   }
 
   private async persistStore(store: { activeProjectId: string; items: StudioDocument[] }, doc: StudioDocument): Promise<void> {
-    await this.sql`INSERT INTO frameforge.studio_state (workspace_id, active_project_id, projects, updated_at)
-      VALUES ('primary', ${store.activeProjectId}, ${this.sql.json(store.items)}, now())
-      ON CONFLICT (workspace_id) DO UPDATE SET
-        active_project_id = EXCLUDED.active_project_id,
-        projects = EXCLUDED.projects,
-        updated_at = now()`;
+    // Neon is the preferred shared store, but a quota/availability failure must
+    // never take the editor or MCP endpoint offline. Keep the Durable Object
+    // snapshot current even when the external database rejects a write.
+    try {
+      await this.sql`INSERT INTO frameforge.studio_state (workspace_id, active_project_id, projects, updated_at)
+        VALUES ('primary', ${store.activeProjectId}, ${this.sql.json(store.items)}, now())
+        ON CONFLICT (workspace_id) DO UPDATE SET
+          active_project_id = EXCLUDED.active_project_id,
+          projects = EXCLUDED.projects,
+          updated_at = now()`;
+    } catch (error) {
+      console.error('Studio Neon write failed; retaining the Durable Object snapshot', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     await this.state.storage.put('projects', store);
     await this.state.storage.put('document', doc);
   }
@@ -192,9 +201,19 @@ export class StudioStateDO {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
       // Neon is canonical. The Durable Object KV copy is retained as a recovery
       // fallback and is used to seed Neon exactly once for existing installations.
-      const dbRows = await this.sql`SELECT active_project_id, projects
-        FROM frameforge.studio_state WHERE workspace_id = 'primary' LIMIT 1`;
-      console.info('Studio Neon state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
+      let dbRows: Array<{ active_project_id: string; projects: StudioDocument[] }> = [];
+      try {
+        dbRows = await this.sql`SELECT active_project_id, projects
+          FROM frameforge.studio_state WHERE workspace_id = 'primary' LIMIT 1` as typeof dbRows;
+        console.info('Studio Neon state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
+      } catch (error) {
+        // Neon can reject queries when the project/account quota is exhausted.
+        // Fall back to the last Durable Object snapshot rather than throwing a
+        // Worker exception and making the whole Studio unavailable.
+        console.error('Studio Neon read failed; loading the Durable Object snapshot', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
       const storedDoc = await this.state.storage.get<StudioDocument>('document');
       let store: ProjectStore | undefined;
       if (dbRows.length) {
