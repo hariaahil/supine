@@ -403,9 +403,9 @@ describe('import_image_asset', () => {
     const doc = createInitialStudioDocument('Invalid image import test');
     const invalid = executeMcpTool(doc, 'import_image_asset', { name: 'Bad', dataUrl: 'not-an-image', category: 'background', sceneId: 'missing' });
     expect(invalid.ok).toBe(false);
-    expect(invalid.document.assets).toHaveLength(0);
+    expect(invalid.document.assets).toHaveLength(doc.assets.length);
     const missingTarget = executeMcpTool(doc, 'import_image_asset', { name: 'Good', dataUrl: 'data:image/png;base64,aGVsbG8=', category: 'background', sceneId: 'missing' });
     expect(missingTarget.ok).toBe(false);
-    expect(missingTarget.document.assets).toHaveLength(0);
+    expect(missingTarget.document.assets).toHaveLength(doc.assets.length);
   });
 });
