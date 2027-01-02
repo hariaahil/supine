@@ -8,7 +8,7 @@
 
 Build FrameForge Studio as an AI-directed 2D animation production environment that follows the proven workflow of traditional animation studios.
 
-The goal is not to generate AI images and stitch them into a video. The goal is to reproduce the work traditionally performed by writers, directors, storyboard artists, character designers, layout artists, key animators, in-betweeners, cleanup artists, background painters, compositors and editors—with ChatGPT coordinating production inside the Studio.
+The goal is not to depend on external image-generation models or stitch generated images into a video. FrameForge must create its own artwork from precise visual specifications using an in-house procedural drawing and reconstruction engine. The goal is to reproduce the work traditionally performed by writers, directors, storyboard artists, character designers, layout artists, key animators, in-betweeners, cleanup artists, background painters, compositors and editors—with ChatGPT coordinating production inside the Studio.
 
 The user should watch production happen on a live, editable timeline. ChatGPT should inspect the same production, make edits through Studio MCP, review actual rendered frames and iterate until the agreed quality bar is met.
 
@@ -16,9 +16,9 @@ The target is original, broadcast-quality 2D animation with professional charact
 
 ## 2. Core principle
 
-**AI-generated assets are production materials—not the finished animation.**
+**ChatGPT-directed visual reconstruction—not external image generation—is the artwork pipeline.**
 
-Use AI to create or assist with character artwork, backgrounds, props, expressions and visual references. Then process those assets through a structured animation pipeline using traditional 2D principles:
+ChatGPT defines the intended visual and converts it into a precise, structured drawing specification. FrameForge interprets that specification and constructs editable artwork with its own geometry, vector-path, material, shading, texture, layer-compositing and pixel-rendering systems. The engine must not require an external image-generation model or image-generation API. Artwork then enters a structured animation pipeline using traditional 2D principles:
 
 - Model sheets and character turnarounds
 - Storyboards and animatics
@@ -31,7 +31,7 @@ Use AI to create or assist with character artwork, backgrounds, props, expressio
 - Dialogue, lip-sync, music and sound effects
 - Final edit and quality control
 
-Where generated artwork is inconsistent, use reusable rigs, vector/raster layers, controlled redraws and editable corrections rather than accepting defective frames.
+Where a reconstruction is inaccurate, ChatGPT inspects the rendered result and issues targeted corrections to the underlying geometry, paths, proportions, colours, layers and rendering parameters. Use reusable rigs, vector/raster layers and editable corrections rather than accepting defective frames.
 
 ## 3. Three-part architecture
 
@@ -44,7 +44,7 @@ Responsibilities:
 - Create screenplay, scene breakdowns and shot lists.
 - Define acting, staging, screen direction, camera framing and timing.
 - Specify character actions, expressions, gestures and dialogue.
-- Direct asset creation and reuse approved character references.
+- Direct procedural artwork reconstruction and reuse approved character references.
 - Create and revise animation instructions.
 - Inspect actual rendered frames and contact sheets.
 - Identify continuity, anatomy, drawing, timing and compositing defects.
@@ -58,6 +58,10 @@ ChatGPT must work from structured project data and actual rendered outputs. It m
 The engine performs the production operations directed by ChatGPT.
 
 Core responsibilities:
+- FVIL (FrameForge Visual Instruction Language) parsing and validation
+- Visual reconstruction from structured drawing specifications
+- Geometry, vector paths, shapes, strokes, fills, gradients, shading and texture generation
+- Layered artwork construction and compositing
 - Asset registration, versioning and reuse
 - Character rigs and layered artwork
 - Pose and keyframe authoring
@@ -102,7 +106,7 @@ AI responsibilities:
 2. Write the screenplay and dialogue.
 3. Divide the story into scenes and shots.
 4. Define shot duration, framing, camera angle and screen direction.
-5. Generate storyboard panels.
+5. Construct storyboard panels from ChatGPT's layout and drawing specifications using the Visual Reconstruction Engine.
 6. Review continuity and revise the sequence.
 
 **Studio outputs:** Script, scene list, shot list, storyboard assets and storyboard timeline.
@@ -114,13 +118,13 @@ AI responsibilities:
 **Traditional role:** Character designer and model-sheet artist.
 
 AI responsibilities:
-1. Create a primary character design.
-2. Generate front, side, three-quarter and back views.
-3. Define proportions, silhouette, costume and colour palette.
+1. Define a primary character design as precise visual and geometric constraints.
+2. Construct front, side, three-quarter and back views from the same approved design specification.
+3. Define proportions, silhouette, costume and colour palette as reusable FVIL constraints.
 4. Create expression sheets and mouth shapes.
-5. Create pose references and hand references.
+5. Construct pose references and hand references from reusable geometry and design rules.
 6. Establish approved design rules for consistency.
-7. Create reusable props and secondary assets.
+7. Construct reusable props and secondary assets with the same procedural drawing system.
 
 **Studio outputs:** Character model sheets, expression library, pose references, layered character assets and prop library.
 
@@ -284,6 +288,8 @@ Studio MCP should expose structured, inspectable production operations. ChatGPT 
 
 ### Asset management
 - Create, register and retrieve assets
+- Submit, validate and version FVIL visual specifications
+- Construct and revise artwork through the Visual Reconstruction Engine
 - Read character model sheets and design constraints
 - Version and approve assets
 - Link assets to scenes and timeline tracks
@@ -359,6 +365,9 @@ A shot must not be approved solely because it renders successfully.
 **Exit criteria:** ChatGPT can create and edit timeline elements through MCP, and the user can immediately see and manually adjust those changes in Studio.
 
 ### Phase 2 — Character production system
+- Define and implement FVIL, a versioned visual instruction language for exact artwork construction.
+- Build the in-house Visual Reconstruction Engine: geometry, vector paths, strokes, fills, gradients, shading, textures, layer composition and pixel rendering.
+- Convert ChatGPT visual specifications into editable drawing data; support precise coordinates, proportions, constraints, reusable components and drawing order.
 - Build character model-sheet and reference management.
 - Support layered character artwork.
 - Add reusable body and facial rigs.
@@ -410,7 +419,9 @@ Use the existing Akbar–Birbal 30-second project as the production benchmark. I
 
 - Keep the existing FrameForge Studio project and infrastructure; do not create a parallel replacement system without explicit approval.
 - Preserve existing project data and assets during migrations.
-- Keep source artwork, rigs, keyframes and timeline data editable.
+- Keep source artwork, FVIL specifications, geometry, paths, rigs, keyframes and timeline data editable.
+- Do not require, call or depend on external image-generation models or image-generation APIs.
+- Treat binary image streaming only as an optional transport mechanism for moving rendered or imported asset bytes; it is not an artwork-generation method.
 - Version assets and production changes.
 - Make long-running render jobs observable and recoverable.
 - Do not report deployment or completion without production verification.
