@@ -28,6 +28,7 @@ describe('native 2D visual generators', () => {
     const scene = createScene({ id: 'scene-palace', title: 'Royal Durbar', location: 'Mughal Palace', timeOfDay: 'dawn' });
     const background = generateEnvironmentArtwork(scene);
     const prop = generatePropArtwork('Royal throne', scene.id);
+    const pot = generatePropArtwork('Khichdi cooking pot', scene.id);
     const pillar = generatePropArtwork('Carved palace pillar', scene.id);
     const pole = generatePropArtwork('Long wooden pole', scene.id);
     const fire = generatePropArtwork('Small cooking fire', scene.id);
@@ -35,6 +36,8 @@ describe('native 2D visual generators', () => {
     expect(background.asset.metadata?.width).toBe(1920);
     expect(prop.asset.category).toBe('prop');
     expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('<svg');
+    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#d5a64e');
+    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('M440 300');
     expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
     expect(decodeURIComponent(pole.dataUrl.split(',')[1])).toContain('M470 170');
     expect(decodeURIComponent(fire.dataUrl.split(',')[1])).toContain('#e65d32');
