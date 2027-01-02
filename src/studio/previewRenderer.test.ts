@@ -82,7 +82,7 @@ describe('real animation frame preview renderer', () => {
     const preview = renderAnimationPreview(doc, { start: 0, end: 3, fps: 1, maxFrames: 4 });
     expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('%23112233');
     expect(decodeURIComponent(preview.frames[2].dataUrl.split(',')[1])).toContain('%23334455');
-    expect(decodeURIComponent(preview.frames[3].dataUrl.split(',')[1])).toContain('#334455');
+    expect(decodeURIComponent(preview.frames[3].dataUrl.split(',')[1])).toContain('%23334455');
   });
 
   it('uses centered prop anchors and non-overlapping staging for three actors', () => {
