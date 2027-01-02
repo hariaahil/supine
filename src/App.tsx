@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AudioLines, Clapperboard, Download, Film, FolderOpen, Layers3, Mic2, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Upload, Users, WandSparkles, ZoomIn, ZoomOut, Trash2, Save, FileUp } from 'lucide-react';
 import { initialProject, type StudioProject, type Track, type Clip } from './project';
 import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';
+import { drawStudioFrame } from './studio/renderEngine';
+import type { StudioDocument } from './studio/types';
 import { createMotionPresetKeyframes, DEFAULT_TRANSFORM, sampleTransform, upsertKeyframe, type MotionPreset, type Transform } from './animation';
 import { StudioWorkbench } from './studio/StudioWorkbench';
 
@@ -17,6 +19,7 @@ const uid = () => crypto.randomUUID?.() ?? 'id-' + Date.now() + '-' + Math.rando
 
 export default function App() {
   const [project,setProject] = useState<StudioProject>(readProject);
+  const [studioDocument,setStudioDocument] = useState<StudioDocument | null>(null);
   const [assets,setAssets] = useState<Record<string,string>>(readAssets);
   const [activeProjectId,setActiveProjectId] = useState(project.id);
   const [projectOptions,setProjectOptions] = useState<ProjectOption[]>([{ id: project.id, name: project.name }]);
@@ -37,13 +40,13 @@ export default function App() {
   const rafRef = useRef<number>(0);
   const remoteRenderActiveRef = useRef(false);
   const lastRef = useRef<number>(0);
-  const renderStateRef = useRef({project,time,assets});
+  const renderStateRef = useRef({project,time,assets,studioDocument});
   // The main editor must hydrate from the same Durable Object as MCP even when
   // Studio Hub is closed. Keep a snapshot to distinguish remote changes from
   // local edits and avoid writing the initial localStorage value over MCP data.
   const sharedHydratedRef = useRef(false);
   const sharedSnapshotRef = useRef('');
-  renderStateRef.current = {project,time,assets};
+  renderStateRef.current = {project,time,assets,studioDocument};
   const handleHubProjectChange = useCallback((next: StudioProject) => {
     const previousIds = new Set(project.tracks.flatMap(track => track.clips.map(item => item.id)));
     const clips = next.tracks.flatMap(track => track.clips);
@@ -65,7 +68,7 @@ export default function App() {
       try {
         const response = await fetch('/api/studio');
         if (!response.ok) throw new Error('Shared project load failed (' + response.status + ')');
-        const payload = await response.json() as { document?: { project?: StudioProject }; activeProjectId?: string; projects?: ProjectOption[] };
+        const payload = await response.json() as { document?: StudioDocument; activeProjectId?: string; projects?: ProjectOption[] };
         const remoteProject = payload.document?.project;
         if (payload.projects) setProjectOptions(payload.projects);
         if (payload.activeProjectId) setActiveProjectId(payload.activeProjectId);
@@ -74,6 +77,7 @@ export default function App() {
         if (!sharedHydratedRef.current) {
           sharedHydratedRef.current = true;
           sharedSnapshotRef.current = snapshot;
+          if (payload.document) setStudioDocument(payload.document);
           setProject(remoteProject);
           setAssets(readAssets(payload.activeProjectId || remoteProject.id));
           const firstClip = remoteProject.tracks.flatMap(track => track.clips)[0];
@@ -84,6 +88,7 @@ export default function App() {
         }
         if (snapshot !== sharedSnapshotRef.current) {
           sharedSnapshotRef.current = snapshot;
+          if (payload.document) setStudioDocument(payload.document);
           setProject(remoteProject);
           setAssets(readAssets(payload.activeProjectId || remoteProject.id));
           setSelected(current => remoteProject.tracks.flatMap(track => track.clips).some(item => item.id === current)
@@ -251,7 +256,7 @@ export default function App() {
           try {
             if (disposed) { await finish('Render session ended before capture completed.'); return; }
             const current = start + Math.min(duration, frame / fps);
-            drawFrame(context, projectSnapshot, current, renderStateRef.current.assets, { width: canvas.width, height: canvas.height });
+            const latest=renderStateRef.current; if(latest.studioDocument) drawStudioFrame(context,projectSnapshot,latest.studioDocument,current,latest.assets); else drawFrame(context, projectSnapshot, current, latest.assets, { width: canvas.width, height: canvas.height });
             frame += 1;
             if (frame >= totalFrames) {
               if (recorder.state !== 'inactive') recorder.stop();
@@ -335,7 +340,7 @@ export default function App() {
   useEffect(()=>{const onKeyDown=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target&&(['INPUT','TEXTAREA','SELECT'].includes(target.tagName)||target.isContentEditable))return;if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();if(event.shiftKey)redo();else undo();}else if(event.code==='Space'){event.preventDefault();setPlaying(value=>!value);}else if(event.key==='Delete'||event.key==='Backspace'){deleteSelected();}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,deleteSelected]);
   const runDirector=()=>{const q=prompt.trim();if(!q)return;const lower=q.toLowerCase();let reply='I could not map that instruction to a supported local edit. Try “add scene”, “add track”, “move selected clip 2 seconds”, or “rename project to …”.';if(lower.includes('add scene')||lower.includes('new scene')){addScene();reply='Added a scene to the timeline.';}else if(lower.includes('add track')){addTrack();reply='Added a new video track.';}else if(lower.includes('move')&&clip){const m=lower.match(/(-?\d+(?:\.\d+)?)/);const amount=m?Number(m[1]):1;moveClip(clip.id,lower.includes('left')||lower.includes('back')?-Math.abs(amount):Math.abs(amount));reply='Moved '+clip.name+' on the timeline.';}else if(lower.includes('rename project')){const name=q.replace(/rename project to/i,'').trim();if(name){commit({...project,name});reply='Project renamed to '+name+'.';}}else if(lower.includes('delete selected')&&clip){deleteSelected();reply='Deleted the selected clip.';}else if(lower.includes('play')){setPlaying(true);reply='Playback started.';}else if(lower.includes('pause')||lower.includes('stop')){setPlaying(false);reply='Playback paused.';}else if(lower.includes('animate')||['walk','bounce','idle','enter','exit','pulse'].some(word=>lower.includes(word))){const preset:MotionPreset=lower.includes('walk')?'walk':lower.includes('bounce')?'bounce':lower.includes('enter')?'enter':lower.includes('exit')?'exit':lower.includes('pulse')?'pulse':'idle';if(clip&&project.tracks.some(track=>track.kind==='character'&&track.clips.some(item=>item.id===clip.id))){applyMotionPreset(preset);reply='Applied '+preset+' motion to '+clip.name+'.';}else reply='Select a character clip first.';}else if(lower.includes('inspect')){reply=clip?'Selected '+clip.name+', starts at '+clip.start+'s and lasts '+clip.duration+'s.':'Select a clip to inspect it.';}setMessages(m=>[...m,'You: '+q,'Director: '+reply]);setPrompt('');};
   const speak=()=>{const text=project.tracks.find(t=>t.kind==='voice')?.clips.map(c=>c.name).join('. ')||project.name;if(!('speechSynthesis'in window)){setNotice('Speech synthesis is not supported in this browser.');return;}window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.rate=1;window.speechSynthesis.speak(utterance);setNotice('Browser text-to-speech started.');};
-  const exportVideo=()=>{const canvas=canvasRef.current;if(!canvas)return;if(!('MediaRecorder'in window)||!canvas.captureStream){setNotice('Video recording is not supported in this browser.');return;}setPlaying(false);try{const stream=canvas.captureStream(24);const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);const chunks:BlobPart[]=[];const duration=Math.min(project.duration,60);const ctx=canvas.getContext('2d');let frame=0;let timer=0;recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onerror=()=>{window.clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());setNotice('Video recording failed in this browser.');};recorder.onstop=()=>{window.clearTimeout(timer);download(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.webm',new Blob(chunks,{type:recorder.mimeType||'video/webm'}),'video/webm');stream.getTracks().forEach(t=>t.stop());setNotice('WebM preview export completed.');};const capture=()=>{const current=Math.min(duration,frame/24);if(ctx)drawFrame(ctx,project,current,assets);setTime(current);frame+=1;if(current>=duration){recorder.stop();return;}timer=window.setTimeout(capture,1000/24);};setTime(0);if(ctx)drawFrame(ctx,project,0,assets);recorder.start();capture();setNotice('Recording preview to WebM at 24 FPS…');}catch{setNotice('Could not start video recording in this browser.');}}; 
+  const exportVideo=()=>{const canvas=canvasRef.current;if(!canvas)return;if(!('MediaRecorder'in window)||!canvas.captureStream){setNotice('Video recording is not supported in this browser.');return;}setPlaying(false);try{const stream=canvas.captureStream(24);const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);const chunks:BlobPart[]=[];const duration=Math.min(project.duration,60);const ctx=canvas.getContext('2d');let frame=0;let timer=0;recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onerror=()=>{window.clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());setNotice('Video recording failed in this browser.');};recorder.onstop=()=>{window.clearTimeout(timer);download(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.webm',new Blob(chunks,{type:recorder.mimeType||'video/webm'}),'video/webm');stream.getTracks().forEach(t=>t.stop());setNotice('WebM preview export completed.');};const capture=()=>{const current=Math.min(duration,frame/24);if(ctx){if(studioDocument)drawStudioFrame(ctx,project,studioDocument,current,assets);else drawFrame(ctx,project,current,assets);}setTime(current);frame+=1;if(current>=duration){recorder.stop();return;}timer=window.setTimeout(capture,1000/24);};setTime(0);if(ctx){if(studioDocument)drawStudioFrame(ctx,project,studioDocument,0,assets);else drawFrame(ctx,project,0,assets);}recorder.start();capture();setNotice('Recording preview to WebM at 24 FPS…');}catch{setNotice('Could not start video recording in this browser.');}}; 
   const trackIcon=(kind:Track['kind'])=>kind==='video'?'V':kind==='character'?'C':kind==='voice'?'D':kind==='music'?'M':'S';
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-icon"><Clapperboard size={19}/></div><div><b>SUPINE<span> STUDIO</span></b><small>2D ANIMATION WORKSPACE</small></div></div><div className="project-name"><i/><select aria-label="Switch project" className="project-switcher" value={activeProjectId} onChange={e=>void projectAction('switch',e.target.value)}>{projectOptions.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><small>Autosaved · Rev {project.revision}</small><button className="tiny-icon" title="Create project" onClick={()=>void projectAction('create')}><Plus size={14}/></button><button className="tiny-icon" title="Duplicate project" onClick={()=>void projectAction('duplicate',activeProjectId)}><FileUp size={14}/></button></div><div className="top-actions"><button className="icon-btn" onClick={undo} title="Undo" disabled={!history.length}><Undo2 size={17}/></button><button className="icon-btn" onClick={redo} title="Redo" disabled={!future.length}><Redo2 size={17}/></button><button className="secondary" onClick={()=>projectRef.current?.click()}><FileUp size={15}/> Open</button><button className="secondary" onClick={()=>fileRef.current?.click()}><Upload size={15}/> Import media</button><button className="secondary" onClick={()=>setShowHub(true)}><Sparkles size={15}/> Studio Hub</button><button className="primary" onClick={exportVideo}><Download size={15}/> Render WebM</button><input ref={projectRef} hidden type="file" accept=".json,.supine.json,application/json" onChange={e=>importProject(e.target.files?.[0])}/><input ref={fileRef} hidden type="file" accept="image/*" multiple onChange={e=>importAssets(e.target.files)}/></div></header>
