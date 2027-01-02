@@ -97,3 +97,26 @@ export function createRigMotionKeyframes(duration:number,preset:RigMotionPreset)
  const d=Math.max(.1,Number.isFinite(duration)?duration:.1); const points=curves[preset]??curves.idle;
  return {bones:points.map((v,i)=>({id:uid('bone-'+preset,i),time:v.p*d,angles:v.a,easing:'ease-in-out'})),facial:points.filter(v=>v.f).map((v,i)=>({id:uid('face-'+preset,i),time:v.p*d,state:v.f!,easing:'ease-in-out'}))};
 }
+
+/** Generate natural periodic blink keyframes across a clip duration (in seconds). */
+export function generateNaturalBlinks(duration: number, intervalSec = 3.2, startOffset = 0.9): FacialKeyframe[] {
+  const out: FacialKeyframe[] = [];
+  const d = Math.max(0.2, Number.isFinite(duration) ? duration : 0.2);
+  let i = 0;
+  for (let t = startOffset; t + 0.22 < d; t += Math.max(1.2, intervalSec + ((i % 3) - 1) * 0.45)) {
+    out.push({ id: uid('blink-open-a', i), time: Number(t.toFixed(3)), state: { blink: 0 }, easing: 'ease-in' });
+    out.push({ id: uid('blink-shut', i), time: Number((t + 0.08).toFixed(3)), state: { blink: 1 }, easing: 'ease-in' });
+    out.push({ id: uid('blink-open-b', i), time: Number((t + 0.2).toFixed(3)), state: { blink: 0 }, easing: 'ease-out' });
+    i += 1;
+  }
+  return out;
+}
+
+/** Deterministic follow-through / overlapping action sway for scarves, hair, capes or tails. */
+export function computeSecondaryLag(time: number, velocityX = 0, stiffness = 1, damping = 0.35): number {
+  const t = Number.isFinite(time) ? time : 0;
+  const wave = Math.sin(t * 4.2 * stiffness) * (1 - clamp(damping, 0, 0.9)) * 8;
+  const drag = clamp(-velocityX * 28, -32, 32);
+  return Number((drag + wave).toFixed(3));
+}
+

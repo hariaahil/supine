@@ -275,7 +275,7 @@ export interface AssetItem {
 }
 
 export interface RenderSettings {
-  fps: 24 | 30 | 60;
+  fps: 12 | 24 | 30 | 60;
   resolution: ResolutionPreset;
   aspectRatio: AspectRatio;
   format: ExportFormat;
