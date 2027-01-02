@@ -106,7 +106,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
   // Shot titles are editor metadata, never burned into the artwork frame.
   const title = '';
   const vfx = (scene?.vfx ?? []).filter(v=>time>=v.start&&time<v.start+v.duration).map(v=>v.type==='glow'||v.type==='magic'? `<circle cx="${width/2}" cy="${height/2}" r="${width*.35}" fill="${v.color??'#ffdc82'}" opacity="${clamp(v.intensity,0,1)*.22}" filter="url(#glow)"/>`:'').join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><radialGradient id="glow"><stop stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>${sceneBg}<g transform="${cameraTransform}">${props}${characters}${vfx}${title}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><radialGradient id="glow"><stop stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><g transform="${cameraTransform}">${sceneBg}${props}${characters}${vfx}${title}</g></svg>`;
 }
 export function renderAnimationPreview(doc: StudioDocument, args: { time?: number; start?: number; end?: number; fps?: number; maxFrames?: number } = {}): AnimationPreview {
   const duration = Math.max(0,doc.project.duration);
