@@ -10,6 +10,9 @@ describe('legacy Studio document normalization', () => {
     const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-legacy', title: 'Arrival', location: 'Station' });
     if (!scene.ok) throw new Error(scene.error);
     doc = scene.document;
+    const assigned = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-legacy', characterId: 'char-milo' });
+    if (!assigned.ok) throw new Error(assigned.error);
+    doc = assigned.document;
     const shot = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-legacy', title: 'Milo arrives', start: 0, duration: 8 });
     if (!shot.ok) throw new Error(shot.error);
     doc = shot.document;
