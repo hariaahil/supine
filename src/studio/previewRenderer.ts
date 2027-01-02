@@ -1,7 +1,7 @@
 import type { StudioDocument, CharacterAsset } from './types';
 import { sampleTransform } from '../animation';
 import { sampleCamera } from './sceneEngine';
-import { sampleBonePose, sampleFacialState } from './rigAnimation';
+import { sampleBonePose } from './rigAnimation';
 
 export interface PreviewFrame {
   index: number;
@@ -81,7 +81,6 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const ct = clip ? clamp(time-clip.start,0,clip.duration) : 0;
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
     const bones = clip ? sampleBonePose(clip.boneKeyframes ?? [],ct) : {};
-    const face = clip ? sampleFacialState(clip.facialKeyframes ?? [],ct,ch.rig.facial) : ch.rig.facial;
     const baseX=getPreviewCharacterBaseX(i,chars.length);
     const x=width*baseX+transform.x*width;
     const y=height*.70+transform.y*height;
@@ -98,8 +97,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
         + image(layers.arms,512,670,(angle('armL')+angle('armR')+angle('forearmL')+angle('forearmR'))/4)
         + image(layers.neck,512,560,angle('neck')) + image(layers.head,512,380,angle('head'))
       : ch.views.front ? `<image href="${ch.views.front}" x="-125" y="-210" width="250" height="420" preserveAspectRatio="xMidYMid meet"/>` : '';
-    const facial = '';
-    return `<g transform="translate(${x} ${y}) scale(${scale})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}${facial}</g>`;
+    return `<g transform="translate(${x} ${y}) scale(${scale})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}</g>`;
   }).join('');
   const title = shot?.title ? `<rect x="${width*.06}" y="${height*.86}" width="${width*.88}" height="${height*.075}" rx="8" fill="#0a0f14" opacity=".6"/><text x="${width/2}" y="${height*.91}" text-anchor="middle" fill="white" font-size="${Math.round(width*.035)}" font-weight="700">${esc(shot.title)}</text>` : '';
   const vfx = (scene?.vfx ?? []).filter(v=>time>=v.start&&time<v.start+v.duration).map(v=>v.type==='glow'||v.type==='magic'? `<circle cx="${width/2}" cy="${height/2}" r="${width*.35}" fill="${v.color??'#ffdc82'}" opacity="${clamp(v.intensity,0,1)*.22}" filter="url(#glow)"/>`:'').join('');
