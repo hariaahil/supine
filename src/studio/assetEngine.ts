@@ -116,7 +116,10 @@ export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult 
     : '';
   const horizon = night ? '#243a57' : '#f3d5ad';
   const body = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${horizon}"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#sky)"/><circle cx="820" cy="160" r="65" fill="${night ? '#e8e9e5' : '#ffe3a0'}"/><path d="M0 710 Q250 620 520 710 T1024 690 V1024 H0Z" fill="${ground}"/>${interior}${lake}${architecture}${trees}<path d="M0 850 Q512 760 1024 850 V1024 H0Z" fill="#293c35" opacity=".35"/>${snow}`;
-  const dataUrl = svgUrl(wrapSvg(scene.title, body, 1920, 1080));
+  // The scene art is authored on a 1024×1024 design grid. Keep that viewBox
+  // and stretch it into the 16:9 output viewport; using a 1920×1080 viewBox
+  // here left the right half of every generated background empty.
+  const dataUrl = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1024 1024" preserveAspectRatio="none" role="img" aria-label="${esc(scene.title)}">${body}</svg>`);
   return { dataUrl, asset: { id: `bg-${scene.id}`, name: `${scene.title} — Native environment`, category: 'background', tags: ['native-2d', 'procedural', scene.location], version: 1, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v1', mimeType: 'image/svg+xml', width: 1920, height: 1080, prompt: `${scene.location}, ${scene.timeOfDay}, ${scene.weather}`, createdAt: new Date().toISOString() } } };
 }
 
