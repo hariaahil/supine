@@ -1,4 +1,3 @@
-import postgres from 'postgres';
 import {
   MCP_TOOLS,
   createInitialStudioDocument,
@@ -21,12 +20,10 @@ interface DurableNamespace {
   get(id: unknown): { fetch(request: Request): Promise<Response> };
 }
 
-interface HyperdriveBinding { connectionString: string; }
-
 interface Env {
   ASSETS: Fetcher;
   STUDIO_STATE: DurableNamespace;
-  HYPERDRIVE: HyperdriveBinding;
+  DB: { prepare(query: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null>; run(): Promise<unknown> } } };
 }
 
 interface JsonRpcRequest {
@@ -159,31 +156,20 @@ function jsonResponse(body: unknown, status = 200): Response {
  * and storage survives Worker isolate restarts.
  */
 export class StudioStateDO {
-  private readonly sql: ReturnType<typeof postgres>;
   private requestQueue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly state: DurableState, env: Env) {
-    this.sql = postgres(env.HYPERDRIVE.connectionString, {
-      max: 1,
-      idle_timeout: 20,
-      connect_timeout: 10,
-      prepare: false,
-    });
+  constructor(private readonly state: DurableState, private readonly env: Env) {
   }
 
   private async persistStore(store: { activeProjectId: string; items: StudioDocument[] }, doc: StudioDocument): Promise<void> {
-    // Neon is the preferred shared store, but a quota/availability failure must
-    // never take the editor or MCP endpoint offline. Keep the Durable Object
-    // snapshot current even when the external database rejects a write.
+    // D1 is the shared canonical store. Keep the Durable Object snapshot as
+    // a local recovery copy so temporary D1 failures do not take Studio offline.
     try {
-      await this.sql`INSERT INTO frameforge.studio_state (workspace_id, active_project_id, projects, updated_at)
-        VALUES ('primary', ${store.activeProjectId}, ${this.sql.json(store.items)}, now())
-        ON CONFLICT (workspace_id) DO UPDATE SET
-          active_project_id = EXCLUDED.active_project_id,
-          projects = EXCLUDED.projects,
-          updated_at = now()`;
+      await this.env.DB.prepare(
+        'INSERT INTO studio_state (workspace_id, active_project_id, projects_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET active_project_id=excluded.active_project_id, projects_json=excluded.projects_json, updated_at=excluded.updated_at'
+      ).bind('primary', store.activeProjectId, JSON.stringify(store.items), new Date().toISOString()).run();
     } catch (error) {
-      console.error('Studio Neon write failed; retaining the Durable Object snapshot', {
+      console.error('Studio D1 write failed; retaining the Durable Object snapshot', {
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -199,18 +185,16 @@ export class StudioStateDO {
 
   private async handleRequest(request: Request): Promise<Response> {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
-      // Neon is canonical. The Durable Object KV copy is retained as a recovery
-      // fallback and is used to seed Neon exactly once for existing installations.
-      let dbRows: Array<{ active_project_id: string; projects: StudioDocument[] }> = [];
+      // D1 is canonical. Durable Object storage remains a recovery fallback.
+      let dbRows: Array<{ active_project_id: string; projects_json: string }> = [];
       try {
-        dbRows = await this.sql`SELECT active_project_id, projects
-          FROM frameforge.studio_state WHERE workspace_id = 'primary' LIMIT 1` as typeof dbRows;
-        console.info('Studio Neon state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
+        const row = await this.env.DB.prepare(
+          "SELECT active_project_id, projects_json FROM studio_state WHERE workspace_id = ? LIMIT 1"
+        ).bind('primary').first<{ active_project_id: string; projects_json: string }>();
+        if (row) dbRows = [row];
+        console.info('Studio D1 state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
       } catch (error) {
-        // Neon can reject queries when the project/account quota is exhausted.
-        // Fall back to the last Durable Object snapshot rather than throwing a
-        // Worker exception and making the whole Studio unavailable.
-        console.error('Studio Neon read failed; loading the Durable Object snapshot', {
+        console.error('Studio D1 read failed; loading the Durable Object snapshot', {
           message: error instanceof Error ? error.message : String(error),
         });
       }
@@ -218,7 +202,7 @@ export class StudioStateDO {
       let store: ProjectStore | undefined;
       if (dbRows.length) {
         const row = dbRows[0] as { active_project_id: string; projects: StudioDocument[] };
-        store = { activeProjectId: row.active_project_id, items: row.projects };
+        store = { activeProjectId: row.active_project_id, items: JSON.parse(row.projects_json) as StudioDocument[] };
       } else {
         store = await this.state.storage.get<ProjectStore>('projects');
         if (!store) {
@@ -234,9 +218,9 @@ export class StudioStateDO {
       const activeIndex = store.items.findIndex(item => item.project.id === store!.activeProjectId);
       let doc = store.items[activeIndex] ?? store.items[0];
       if (!dbRows.length) {
-        console.info('Migrating existing Studio state into Neon', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
+        console.info('Migrating existing Studio state into D1', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
         await this.persistStore(store, doc);
-        console.info('Studio state migration into Neon completed', { projectCount: store.items.length });
+        console.info('Studio state migration into D1 completed', { projectCount: store.items.length });
       } else {
         await this.state.storage.put('projects', store);
         await this.state.storage.put('document', doc);
