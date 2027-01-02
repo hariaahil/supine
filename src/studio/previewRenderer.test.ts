@@ -116,7 +116,7 @@ describe('real animation frame preview renderer', () => {
     doc = sequence.document;
 
     const svg = decodeURIComponent(renderAnimationPreview(doc, { time: 0 }).frames[0].dataUrl.split(',')[1]);
-    expect(svg).toContain('#112233');
+    expect(svg).toContain('%23112233');
     expect(svg).not.toContain('#c7a45d');
     expect(svg).not.toContain('char-full-frame');
     expect((svg.match(/<image href=/g) ?? []).length).toBe(1);
