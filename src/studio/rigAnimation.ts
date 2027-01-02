@@ -1,4 +1,4 @@
-import type { BoneId, FacialRigState, Viseme } from './types';
+import type { BoneId, FacialRigState } from './types';
 
 export type Easing = 'linear' | 'ease-in-out' | 'ease-out';
 export type BoneKeyframe = {

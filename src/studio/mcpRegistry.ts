@@ -367,7 +367,7 @@ export function executeMcpTool(
         next.project.tracks.push(track);
       }
       const duration = Math.max(0.5, Number(args.duration));
-      const clip = {
+      const clip: import('./types').Clip = {
         id: uid('char-clip'),
         name: String(args.name),
         start: Math.max(0, Number(args.start)),
