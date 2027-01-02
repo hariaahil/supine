@@ -131,11 +131,11 @@ function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string
 // Supabase is the canonical state store. Keep one in-isolate request queue;
 // routing through a Durable Object would consume the Workers Free DO row quota
 // without adding persistence (the DO no longer reads or writes its own storage).
-let studioRequestHandler: StudioRequestHandler | undefined;
+let studioRequestHandler: StudioStateDO | undefined;
 
 async function safeStudioFetch(env: Env, request: Request): Promise<Response> {
   try {
-    studioRequestHandler ??= new StudioRequestHandler(env);
+    studioRequestHandler ??= new StudioStateDO(env);
     return await studioRequestHandler.fetch(request);
   } catch (error) {
     const detail = error instanceof Error ? error.stack || error.message : String(error);
@@ -159,7 +159,7 @@ function jsonResponse(body: unknown, status = 200): Response {
  * requests here prevents concurrent MCP calls from overwriting one another,
  * and storage survives Worker isolate restarts.
  */
-export class StudioRequestHandler {
+export class StudioStateDO {
   private requestQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly env: Env) {
