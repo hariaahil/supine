@@ -17,6 +17,7 @@ describe('animation editor controls', () => {
       arc: vi.fn(),
       fill: vi.fn(),
       ellipse: vi.fn(),
+      roundRect: vi.fn(),
       save: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
