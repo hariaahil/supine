@@ -110,6 +110,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'set_character_expression', category: 'characters', description: 'Set a character facial expression preset.', requiredParams: ['characterId', 'expression'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, expression: { type: 'string' } } } },
   { name: 'set_character_pose', category: 'characters', description: 'Set a character pose label.', requiredParams: ['characterId', 'pose'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, pose: { type: 'string' } } } },
   { name: 'add_character_costume', category: 'characters', description: 'Add and activate a costume variant.', requiredParams: ['characterId', 'name'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, name: { type: 'string' }, primaryColor: { type: 'string' }, secondaryColor: { type: 'string' }, accentColor: { type: 'string' } } } },
+  { name: 'generate_character_art', category: 'characters', description: 'Generate native SVG character artwork and attach it to the character front view.', requiredParams: ['characterId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' } } } },
   // SCENES
   { name: 'create_scene', category: 'scenes', description: 'Create a new scene with layered environment.', requiredParams: ['title', 'location'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string' }, timeOfDay: { type: 'string' } } } },
   { name: 'update_scene', category: 'scenes', description: 'Update scene title, weather, time of day, or status.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, timeOfDay: { type: 'string' }, weather: { type: 'string' } } } },
@@ -183,6 +184,35 @@ export function executeMcpTool(
   const findSceneClip = (sceneId: string) => next.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === sceneId);
 
   switch (toolName) {
+    case 'generate_character_art': {
+      const character = next.characters.find(item => item.id === String(args.characterId));
+      if (!character) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
+      const result = generateCharacterArtwork(character);
+      const index = next.assets.findIndex(item => item.id === result.asset.id);
+      if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
+      character.views.front = result.dataUrl;
+      character.version += 1;
+      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, characterId: character.id, format: 'SVG' } };
+    }
+    case 'generate_scene_art': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const result = generateEnvironmentArtwork(scene);
+      const index = next.assets.findIndex(item => item.id === result.asset.id);
+      if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
+      scene.backgroundAssetId = result.asset.id;
+      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, sceneId: scene.id, format: 'SVG' } };
+    }
+    case 'generate_prop_art': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const result = generatePropArtwork(String(args.name), scene.id);
+      const index = next.assets.findIndex(item => item.id === result.asset.id);
+      if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
+      const prop = { id: uid('prop'), name: String(args.name), x: Number(args.x ?? 0), y: Number(args.y ?? 0), scale: 1, rotation: 0, assetId: result.asset.id };
+      scene.props.push(prop);
+      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, propId: prop.id, format: 'SVG' } };
+    }
     case 'create_project': {
       const fresh = createInitialStudioDocument(String(args.name));
       if (typeof args.duration === 'number' && args.duration > 0) fresh.project.duration = args.duration;
