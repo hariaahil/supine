@@ -73,6 +73,7 @@ function jsonResponse(body: unknown, status = 200): Response {
  */
 export class StudioStateDO {
   private readonly sql: ReturnType<typeof postgres>;
+  private requestQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly state: DurableState, env: Env) {
     this.sql = postgres(env.HYPERDRIVE.connectionString, {
@@ -95,7 +96,12 @@ export class StudioStateDO {
   }
 
   async fetch(request: Request): Promise<Response> {
-    return this.state.blockConcurrencyWhile(async () => {
+    const operation = this.requestQueue.then(() => this.handleRequest(request));
+    this.requestQueue = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
+
+  private async handleRequest(request: Request): Promise<Response> {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
       // Neon is canonical. The Durable Object KV copy is retained as a recovery
       // fallback and is used to seed Neon exactly once for existing installations.
@@ -301,7 +307,6 @@ export class StudioStateDO {
       return jsonResponse(
         { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${String(rpc.method)}` } },
       );
-    });
   }
 }
 
