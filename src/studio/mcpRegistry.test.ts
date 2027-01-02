@@ -409,3 +409,53 @@ describe('import_image_asset', () => {
     expect(missingTarget.document.assets).toHaveLength(doc.assets.length);
   });
 });
+
+
+describe('FAIP direct animation replication protocol', () => {
+  it('reconstructs a multi-step scene in one atomic MCP call', () => {
+    const doc = createInitialStudioDocument('FAIP test');
+    const result = executeMcpTool(doc, 'replicate_animation', {
+      spec: {
+        version: '1.0',
+        name: 'Station arrival',
+        operations: [
+          { tool: 'create_scene', arguments: { id: 'faip-scene', title: 'Station arrival', location: 'Countryside railway station', timeOfDay: 'sunset' } },
+          { tool: 'generate_scene_art', arguments: { sceneId: 'faip-scene' } },
+          { tool: 'create_shot', arguments: { sceneId: 'faip-scene', title: 'Wide establishing shot', start: 0, duration: 6, shotType: 'wide' } },
+          { tool: 'add_prop', arguments: { sceneId: 'faip-scene', name: 'Steam locomotive', x: 0.2, y: 0.65 } },
+        ],
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((result.data as { protocol: string; version: string; operationCount: number }).protocol).toBe('FAIP');
+    expect((result.data as { operationCount: number }).operationCount).toBe(4);
+    expect(result.document.scenes).toHaveLength(1);
+    expect(result.document.scenes[0].shots).toHaveLength(1);
+    expect(result.document.scenes[0].props).toHaveLength(1);
+    expect(result.document.scenes[0].backgroundAssetId).toBeTruthy();
+  });
+
+  it('rolls back the entire blueprint if any instruction fails', () => {
+    const doc = createInitialStudioDocument('FAIP rollback');
+    const result = executeMcpTool(doc, 'replicate_animation', {
+      spec: {
+        version: '1.0',
+        operations: [
+          { tool: 'create_scene', arguments: { id: 'faip-rollback', title: 'Temporary scene', location: 'Test set' } },
+          { tool: 'update_scene', arguments: { sceneId: 'missing-scene', title: 'Should fail' } },
+        ],
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.document.scenes).toHaveLength(0);
+    expect(result.error).toContain('operation 2');
+  });
+
+  it('rejects unsupported versions, excessive batches and recursive project creation', () => {
+    const doc = createInitialStudioDocument('FAIP validation');
+    expect(executeMcpTool(doc, 'replicate_animation', { spec: { version: '2.0', operations: [] } }).ok).toBe(false);
+    expect(executeMcpTool(doc, 'replicate_animation', { spec: { version: '1.0', operations: Array.from({ length: 257 }, () => ({ tool: 'get_project', arguments: {} })) } }).ok).toBe(false);
+    expect(executeMcpTool(doc, 'replicate_animation', { spec: { version: '1.0', operations: [{ tool: 'create_project', arguments: { name: 'Unsafe' } }] } }).ok).toBe(false);
+  });
+});
