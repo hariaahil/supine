@@ -199,9 +199,9 @@ export function executeMcpTool(
       const category = String(args.category ?? '');
       if (!name) return { ok: false, tool: toolName, document: doc, error: 'Image asset name is required.' };
       if (!['character','background','prop'].includes(category)) return { ok: false, tool: toolName, document: doc, error: 'Category must be character, background, or prop.' };
-      const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp|svg\\+xml));base64,([A-Za-z0-9+/=\\s]+)$/i);
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|svg\+xml));base64,([A-Za-z0-9+/=\s]+)$/i);
       if (!match) return { ok: false, tool: toolName, document: doc, error: 'dataUrl must be a base64 PNG, JPEG, WebP, or SVG image.' };
-      const base64 = match[2].replace(/\\s/g, '');
+      const base64 = match[2].replace(/\s/g, '');
       if (!base64 || base64.length > 14000000) return { ok: false, tool: toolName, document: doc, error: 'Image is empty or exceeds the 10 MB import limit.' };
       const characterId = typeof args.characterId === 'string' ? args.characterId : undefined;
       const sceneId = typeof args.sceneId === 'string' ? args.sceneId : undefined;
