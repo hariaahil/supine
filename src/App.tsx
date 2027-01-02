@@ -46,6 +46,7 @@ export default function App() {
   // local edits and avoid writing the initial localStorage value over MCP data.
   const sharedHydratedRef = useRef(false);
   const sharedSnapshotRef = useRef('');
+  const sharedDocumentSnapshotRef = useRef('');
   renderStateRef.current = {project,time,assets,studioDocument};
   const handleHubProjectChange = useCallback((next: StudioProject) => {
     const previousIds = new Set(project.tracks.flatMap(track => track.clips.map(item => item.id)));
@@ -77,6 +78,7 @@ export default function App() {
         if (!sharedHydratedRef.current) {
           sharedHydratedRef.current = true;
           sharedSnapshotRef.current = snapshot;
+          sharedDocumentSnapshotRef.current = JSON.stringify(payload.document ?? null);
           if (payload.document) setStudioDocument(payload.document);
           setProject(remoteProject);
           setAssets(readAssets(payload.activeProjectId || remoteProject.id));
@@ -85,6 +87,11 @@ export default function App() {
           setTime(0);
           setNotice('Connected to shared Supine Studio project storage.');
           return;
+        }
+        const documentSnapshot = JSON.stringify(payload.document ?? null);
+        if (documentSnapshot !== sharedDocumentSnapshotRef.current && payload.document) {
+          sharedDocumentSnapshotRef.current = documentSnapshot;
+          setStudioDocument(payload.document);
         }
         if (snapshot !== sharedSnapshotRef.current) {
           sharedSnapshotRef.current = snapshot;
