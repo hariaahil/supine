@@ -113,7 +113,7 @@ export function renderAnimationPreview(doc: StudioDocument, args: { time?: numbe
   const start = clamp(Number(args.start ?? args.time ?? 0),0,duration);
   const end = clamp(Number(args.end ?? start),start,duration);
   const fps = clamp(Math.round(Number(args.fps ?? 1)),1,24);
-  const maxFrames = clamp(Math.round(Number(args.maxFrames ?? 12)),1,24);
+  const maxFrames = clamp(Math.round(Number(args.maxFrames ?? 12)),1,240);
   const width = doc.renderSettings.aspectRatio==='9:16'?540:doc.renderSettings.aspectRatio==='1:1'?720:960;
   const height = doc.renderSettings.aspectRatio==='9:16'?960:doc.renderSettings.aspectRatio==='1:1'?720:540;
   const interval = 1/fps;
