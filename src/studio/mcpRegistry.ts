@@ -111,6 +111,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'set_character_expression', category: 'characters', description: 'Set a character facial expression preset.', requiredParams: ['characterId', 'expression'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, expression: { type: 'string' } } } },
   { name: 'set_character_pose', category: 'characters', description: 'Set a character pose label.', requiredParams: ['characterId', 'pose'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, pose: { type: 'string' } } } },
   { name: 'add_character_costume', category: 'characters', description: 'Add and activate a costume variant.', requiredParams: ['characterId', 'name'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, name: { type: 'string' }, primaryColor: { type: 'string' }, secondaryColor: { type: 'string' }, accentColor: { type: 'string' } } } },
+  { name: 'import_image_asset', category: 'production', description: 'Import a ChatGPT-generated or external image into the Studio asset library from a base64 data URL, optionally attaching it to a character view or scene background.', requiredParams: ['name','dataUrl','category'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, dataUrl: { type: 'string' }, category: { type: 'string', enum: ['character','background','prop'] }, characterId: { type: 'string' }, view: { type: 'string', enum: ['front','side','back','turnaround'] }, sceneId: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } } } },
   { name: 'generate_character_art', category: 'characters', description: 'Generate native SVG character artwork and attach it to the character front view.', requiredParams: ['characterId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' } } } },
   // SCENES
   { name: 'create_scene', category: 'scenes', description: 'Create a scene; if its ID already exists as a timeline clip, populate that clip instead of appending a duplicate.', requiredParams: ['title', 'location'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string' }, timeOfDay: { type: 'string' } } } },
@@ -192,6 +193,35 @@ export function executeMcpTool(
   const findSceneClip = (sceneId: string) => next.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === sceneId);
 
   switch (toolName) {
+    case 'import_image_asset': {
+      const name = String(args.name ?? '').trim();
+      const dataUrl = String(args.dataUrl ?? '').trim();
+      const category = String(args.category ?? '');
+      if (!name) return { ok: false, tool: toolName, document: doc, error: 'Image asset name is required.' };
+      if (!['character','background','prop'].includes(category)) return { ok: false, tool: toolName, document: doc, error: 'Category must be character, background, or prop.' };
+      const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp|svg\\+xml));base64,([A-Za-z0-9+/=\\s]+)$/i);
+      if (!match) return { ok: false, tool: toolName, document: doc, error: 'dataUrl must be a base64 PNG, JPEG, WebP, or SVG image.' };
+      const base64 = match[2].replace(/\\s/g, '');
+      if (!base64 || base64.length > 14000000) return { ok: false, tool: toolName, document: doc, error: 'Image is empty or exceeds the 10 MB import limit.' };
+      const characterId = typeof args.characterId === 'string' ? args.characterId : undefined;
+      const sceneId = typeof args.sceneId === 'string' ? args.sceneId : undefined;
+      const view = typeof args.view === 'string' ? args.view : 'front';
+      if (characterId && !next.characters.some(item => item.id === characterId)) return { ok: false, tool: toolName, document: doc, error: `Character "${characterId}" not found.` };
+      if (sceneId && !next.scenes.some(item => item.id === sceneId)) return { ok: false, tool: toolName, document: doc, error: `Scene "${sceneId}" not found.` };
+      if (category === 'character' && !characterId) return { ok: false, tool: toolName, document: doc, error: 'Character assets require characterId.' };
+      if (category === 'background' && !sceneId) return { ok: false, tool: toolName, document: doc, error: 'Background assets require sceneId.' };
+      if (characterId && !['front','side','back','turnaround'].includes(view)) return { ok: false, tool: toolName, document: doc, error: 'Character view must be front, side, back, or turnaround.' };
+      const assetId = uid('asset');
+      const asset = { id: assetId, name, category: category as 'character'|'background'|'prop', tags: Array.isArray(args.tags) ? args.tags.map(String).slice(0,30) : [], version: 1, dataUrl, metadata: { status: 'ready' as const, provider: 'openai' as const, mimeType: match[1], createdAt: new Date().toISOString() } };
+      next.assets.push(asset);
+      if (characterId) {
+        const character = next.characters.find(item => item.id === characterId)!;
+        character.views = { ...character.views, [view]: assetId };
+        character.version += 1;
+      }
+      if (sceneId) next.scenes.find(item => item.id === sceneId)!.backgroundAssetId = assetId;
+      return { ok: true, tool: toolName, document: next, data: { assetId, name, category, characterId, view: characterId ? view : undefined, sceneId, mimeType: match[1], bytesApprox: Math.floor(base64.length * 3 / 4) } };
+    }
     case 'generate_character_art': {
       const character = next.characters.find(item => item.id === String(args.characterId));
       if (!character) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
