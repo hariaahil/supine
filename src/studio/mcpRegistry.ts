@@ -4,7 +4,7 @@ import { initialProject } from '../project';
 import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotionPreset } from './animationEngine';
 import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
 import { validateStudioDocument } from './qaEngine';
-import { createScene, createShot } from './sceneEngine';
+import { createScene, createShot, getAutoFramingForShot } from './sceneEngine';
 import { generateCharacterArtwork, generateEnvironmentArtwork, generatePropArtwork } from './assetEngine';
 import { renderAnimationPreview } from './previewRenderer';
 import type {
@@ -113,13 +113,17 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'add_character_costume', category: 'characters', description: 'Add and activate a costume variant.', requiredParams: ['characterId', 'name'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, name: { type: 'string' }, primaryColor: { type: 'string' }, secondaryColor: { type: 'string' }, accentColor: { type: 'string' } } } },
   { name: 'generate_character_art', category: 'characters', description: 'Generate native SVG character artwork and attach it to the character front view.', requiredParams: ['characterId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' } } } },
   // SCENES
-  { name: 'create_scene', category: 'scenes', description: 'Create a new scene with layered environment.', requiredParams: ['title', 'location'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string' }, timeOfDay: { type: 'string' } } } },
-  { name: 'update_scene', category: 'scenes', description: 'Update scene title, weather, time of day, or status.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, timeOfDay: { type: 'string' }, weather: { type: 'string' } } } },
+  { name: 'create_scene', category: 'scenes', description: 'Create a scene; if its ID already exists as a timeline clip, populate that clip instead of appending a duplicate.', requiredParams: ['title', 'location'], inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string' }, timeOfDay: { type: 'string' } } } },
+  { name: 'update_scene', category: 'scenes', description: 'Update scene title, location, setting, weather, or time of day.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, location: { type: 'string' }, setting: { type: 'string', enum: ['interior','exterior'] }, timeOfDay: { type: 'string' }, weather: { type: 'string' } } } },
+  { name: 'get_scene', category: 'scenes', description: 'Retrieve a complete scene specification including shots, props, cast, background and timing.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
+  { name: 'remove_character_from_scene', category: 'scenes', description: 'Remove a character reference and its scene-specific character timeline clip.', requiredParams: ['sceneId','characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
+  { name: 'delete_timeline_clip', category: 'animation', description: 'Remove a specific clip from a named timeline track by exact clip ID.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' } } } },
+  { name: 'update_shot', category: 'scenes', description: 'Update a shot title, description, timing or shot type while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
   { name: 'generate_scene_art', category: 'scenes', description: 'Generate a layered native 2D SVG environment background from the scene location, time and weather, then attach it to the scene.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
-  { name: 'generate_prop_art', category: 'scenes', description: 'Generate a reusable native 2D SVG prop artwork and attach it to a scene prop.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' } } } },
+  { name: 'generate_prop_art', category: 'scenes', description: 'Generate or refresh native 2D SVG prop artwork, reusing an existing same-name prop when possible.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'create_shot', category: 'scenes', description: 'Create a shot inside a scene with auto-framing.', requiredParams: ['sceneId', 'title'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
   // ANIMATION
   { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
@@ -214,9 +218,13 @@ export function executeMcpTool(
       const result = generatePropArtwork(String(args.name), scene.id);
       const index = next.assets.findIndex(item => item.id === result.asset.id);
       if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
-      const prop = { id: uid('prop'), name: String(args.name), x: Number(args.x ?? 0), y: Number(args.y ?? 0), scale: 1, rotation: 0, assetId: result.asset.id };
-      scene.props.push(prop);
-      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, propId: prop.id, format: 'SVG' } };
+      const existing = scene.props.find(item => item.name.trim().toLowerCase() === String(args.name).trim().toLowerCase());
+      const prop = existing ?? { id: uid('prop'), name: String(args.name), x: Number(args.x ?? 0), y: Number(args.y ?? 0), scale: 1, rotation: 0 };
+      prop.assetId = result.asset.id;
+      if (typeof args.x === 'number') prop.x = args.x;
+      if (typeof args.y === 'number') prop.y = args.y;
+      if (!existing) scene.props.push(prop);
+      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, propId: prop.id, format: 'SVG', reusedExistingProp: !!existing } };
     }
     case 'create_project': {
       const fresh = createInitialStudioDocument(String(args.name));
@@ -313,8 +321,14 @@ export function executeMcpTool(
         setting: (args.setting as 'exterior' | 'interior') ?? 'exterior',
         timeOfDay: (args.timeOfDay as 'day' | 'sunset' | 'night' | 'dawn') ?? 'day',
       });
-      next.scenes.push(scene);
+      if (next.scenes.some(item => item.id === scene.id)) return { ok: false, tool: toolName, document: doc, error: `Scene "${scene.id}" already exists.` };
       const sceneTrack = ensureTimelineTrack('video', 'Scenes');
+      const existingClip = sceneTrack.clips.find(clip => clip.id === scene.id);
+      next.scenes.push(scene);
+      if (existingClip) {
+        existingClip.name = scene.title;
+        return { ok: true, tool: toolName, document: next, data: { ...scene, timelineStart: existingClip.start, timelineDuration: existingClip.duration, reusedTimelineClip: true } };
+      }
       const start = sceneTrack.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
       const duration = Math.min(8, next.project.duration - start);
       if (duration <= 0) return { ok: false, tool: toolName, document: doc, error: 'Project duration has no remaining space for another scene.' };
@@ -325,11 +339,55 @@ export function executeMcpTool(
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
       if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
       if (typeof args.title === 'string') scene.title = args.title;
+      if (typeof args.location === 'string') scene.location = args.location;
+      if (args.setting === 'interior' || args.setting === 'exterior') scene.setting = args.setting;
       if (typeof args.timeOfDay === 'string') scene.timeOfDay = args.timeOfDay as typeof scene.timeOfDay;
       if (typeof args.weather === 'string') scene.weather = args.weather as typeof scene.weather;
       const sceneClip = findSceneClip(scene.id);
       if (sceneClip) sceneClip.name = scene.title;
       return { ok: true, tool: toolName, document: next, data: scene };
+    }
+    case 'get_scene': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const timelineClip = findSceneClip(scene.id);
+      return { ok: true, tool: toolName, document: doc, data: { ...scene, timelineStart: timelineClip?.start, timelineDuration: timelineClip?.duration } };
+    }
+    case 'remove_character_from_scene': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const characterId = String(args.characterId);
+      scene.characterIds = scene.characterIds.filter(id => id !== characterId);
+      const characterTrack = next.project.tracks.find(track => track.kind === 'character');
+      if (characterTrack) characterTrack.clips = characterTrack.clips.filter(clip => clip.id !== `scene-character-${scene.id}-${characterId}`);
+      return { ok: true, tool: toolName, document: next, data: { sceneId: scene.id, characterId, remainingCharacterIds: scene.characterIds } };
+    }
+    case 'delete_timeline_clip': {
+      const trackKind = String(args.trackKind);
+      const track = next.project.tracks.find(item => item.kind === trackKind);
+      if (!track) return { ok: false, tool: toolName, document: doc, error: `Track "${trackKind}" not found.` };
+      const index = track.clips.findIndex(clip => clip.id === String(args.clipId));
+      if (index < 0) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found on track "${trackKind}".` };
+      const [removed] = track.clips.splice(index, 1);
+      return { ok: true, tool: toolName, document: next, data: removed };
+    }
+    case 'update_shot': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      const shot = scene.shots.find(item => item.id === String(args.shotId));
+      if (!shot) return { ok: false, tool: toolName, document: doc, error: `Shot "${args.shotId}" not found in scene "${args.sceneId}".` };
+      if (typeof args.title === 'string') shot.title = args.title;
+      if (typeof args.description === 'string') shot.description = args.description;
+      if (typeof args.start === 'number') shot.start = Math.max(0, args.start);
+      if (typeof args.duration === 'number') shot.duration = Math.max(0.5, args.duration);
+      if (typeof args.shotType === 'string') {
+        shot.shotType = args.shotType as ShotType;
+        shot.cameraDirection = shot.shotType;
+        if (shot.cameraKeyframes.length) Object.assign(shot.cameraKeyframes[0], getAutoFramingForShot(shot.shotType));
+      }
+      const sceneClip = findSceneClip(scene.id);
+      if (sceneClip) sceneClip.duration = Math.min(next.project.duration - sceneClip.start, Math.max(sceneClip.duration, ...scene.shots.map(item => item.start + item.duration)));
+      return { ok: true, tool: toolName, document: next, data: shot };
     }
     case 'add_background': {
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
