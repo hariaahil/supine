@@ -5,24 +5,8 @@ import {
   type StudioDocument,
 } from './src/studio';
 
-interface DurableStorage {
-  get<T>(key: string): Promise<T | undefined>;
-  put<T>(key: string, value: T): Promise<void>;
-}
-
-interface DurableState {
-  storage: DurableStorage;
-  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
-}
-
-interface DurableNamespace {
-  idFromName(name: string): unknown;
-  get(id: unknown): { fetch(request: Request): Promise<Response> };
-}
-
 interface Env {
   ASSETS: Fetcher;
-  STUDIO_STATE: DurableNamespace;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
 }
@@ -144,10 +128,15 @@ function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string
   return { type: 'image', ...imageDataFromDataUrl(dataUrl) };
 }
 
+// Supabase is the canonical state store. Keep one in-isolate request queue;
+// routing through a Durable Object would consume the Workers Free DO row quota
+// without adding persistence (the DO no longer reads or writes its own storage).
+let studioRequestHandler: StudioRequestHandler | undefined;
+
 async function safeStudioFetch(env: Env, request: Request): Promise<Response> {
   try {
-    const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
-    return await env.STUDIO_STATE.get(id).fetch(request);
+    studioRequestHandler ??= new StudioRequestHandler(env);
+    return await studioRequestHandler.fetch(request);
   } catch (error) {
     const detail = error instanceof Error ? error.stack || error.message : String(error);
     console.error('Studio state request failed before a response was produced', {
@@ -170,10 +159,10 @@ function jsonResponse(body: unknown, status = 200): Response {
  * requests here prevents concurrent MCP calls from overwriting one another,
  * and storage survives Worker isolate restarts.
  */
-export class StudioStateDO {
+export class StudioRequestHandler {
   private requestQueue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly state: DurableState, private readonly env: Env) {
+  constructor(private readonly env: Env) {
   }
 
   private async supabaseRequest(path: string, init: RequestInit = {}): Promise<any> {
