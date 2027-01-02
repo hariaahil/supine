@@ -3,6 +3,15 @@
   "name": "frameforge-studio",
   "main": "./worker.ts",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "2ebe1d49417d4de8b4940d29435d9d2f"
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -20,7 +29,16 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["StudioStateDO"]
+      "new_sqlite_classes": [
+        "StudioStateDO"
+      ]
     }
-  ]
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  }
 }

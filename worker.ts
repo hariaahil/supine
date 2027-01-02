@@ -1,3 +1,4 @@
+import postgres from 'postgres';
 import {
   MCP_TOOLS,
   createInitialStudioDocument,
@@ -20,9 +21,12 @@ interface DurableNamespace {
   get(id: unknown): { fetch(request: Request): Promise<Response> };
 }
 
+interface HyperdriveBinding { connectionString: string; }
+
 interface Env {
   ASSETS: Fetcher;
   STUDIO_STATE: DurableNamespace;
+  HYPERDRIVE: HyperdriveBinding;
 }
 
 interface JsonRpcRequest {
@@ -68,27 +72,63 @@ function jsonResponse(body: unknown, status = 200): Response {
  * and storage survives Worker isolate restarts.
  */
 export class StudioStateDO {
-  constructor(private readonly state: DurableState) {}
+  private readonly sql: ReturnType<typeof postgres>;
+
+  constructor(private readonly state: DurableState, env: Env) {
+    this.sql = postgres(env.HYPERDRIVE.connectionString, {
+      max: 1,
+      idle_timeout: 20,
+      connect_timeout: 10,
+      prepare: false,
+    });
+  }
+
+  private async persistStore(store: { activeProjectId: string; items: StudioDocument[] }, doc: StudioDocument): Promise<void> {
+    await this.sql`INSERT INTO frameforge.studio_state (workspace_id, active_project_id, projects, updated_at)
+      VALUES ('primary', ${store.activeProjectId}, ${JSON.stringify(store.items)}::jsonb, now())
+      ON CONFLICT (workspace_id) DO UPDATE SET
+        active_project_id = EXCLUDED.active_project_id,
+        projects = EXCLUDED.projects,
+        updated_at = now()`;
+    await this.state.storage.put('projects', store);
+    await this.state.storage.put('document', doc);
+  }
 
   async fetch(request: Request): Promise<Response> {
     return this.state.blockConcurrencyWhile(async () => {
       type ProjectStore = { activeProjectId: string; items: StudioDocument[] };
+      // Neon is canonical. The Durable Object KV copy is retained as a recovery
+      // fallback and is used to seed Neon exactly once for existing installations.
+      const dbRows = await this.sql`SELECT active_project_id, projects
+        FROM frameforge.studio_state WHERE workspace_id = 'primary' LIMIT 1`;
+      console.info('Studio Neon state checked', { workspaceId: 'primary', found: dbRows.length > 0 });
       const storedDoc = await this.state.storage.get<StudioDocument>('document');
-      let store = await this.state.storage.get<ProjectStore>('projects');
-      if (!store) {
-        const legacy = normalizeStudioDocument(storedDoc ?? createInitialStudioDocument());
-        store = { activeProjectId: legacy.project.id, items: [legacy] };
-        await this.state.storage.put('projects', store);
+      let store: ProjectStore | undefined;
+      if (dbRows.length) {
+        const row = dbRows[0] as { active_project_id: string; projects: StudioDocument[] };
+        store = { activeProjectId: row.active_project_id, items: row.projects };
+      } else {
+        store = await this.state.storage.get<ProjectStore>('projects');
+        if (!store) {
+          const legacy = normalizeStudioDocument(storedDoc ?? createInitialStudioDocument());
+          store = { activeProjectId: legacy.project.id, items: [legacy] };
+        }
       }
       store.items = store.items.map(normalizeStudioDocument);
-      if (!store.items.some(item => item.project.id === store!.activeProjectId)) {
-        store.activeProjectId = store.items[0]?.project.id ?? createInitialStudioDocument().project.id;
-      }
       if (!store.items.length) store.items = [createInitialStudioDocument()];
+      if (!store.items.some(item => item.project.id === store!.activeProjectId)) {
+        store.activeProjectId = store.items[0].project.id;
+      }
       const activeIndex = store.items.findIndex(item => item.project.id === store!.activeProjectId);
       let doc = store.items[activeIndex] ?? store.items[0];
-      await this.state.storage.put('projects', store);
-      await this.state.storage.put('document', doc);
+      if (!dbRows.length) {
+        console.info('Migrating existing Studio state into Neon', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
+        await this.persistStore(store, doc);
+        console.info('Studio state migration into Neon completed', { projectCount: store.items.length });
+      } else {
+        await this.state.storage.put('projects', store);
+        await this.state.storage.put('document', doc);
+      }
 
       // Same-origin document API used by the Studio UI. MCP tools and the
       // editor now read and write the exact same Durable Object document.
@@ -134,8 +174,7 @@ export class StudioStateDO {
             if (store.activeProjectId === payload.projectId) store.activeProjectId = store.items[0].project.id;
           } else return jsonResponse({ error: 'Unknown project action.' }, 400);
           doc = store.items.find(item => item.project.id === store.activeProjectId)!;
-          await this.state.storage.put('projects', store);
-          await this.state.storage.put('document', doc);
+          await this.persistStore(store, doc);
           return jsonResponse({ ok: true, document: doc, activeProjectId: store.activeProjectId,
             projects: store.items.map(item => ({ id: item.project.id, name: item.project.name })) });
         } catch {
@@ -158,8 +197,7 @@ export class StudioStateDO {
           const normalized = normalizeStudioDocument(merged);
           store.items[targetIndex] = normalized;
           if (store.activeProjectId === normalized.project.id) doc = normalized;
-          await this.state.storage.put('projects', store);
-          await this.state.storage.put('document', doc);
+          await this.persistStore(store, doc);
           return jsonResponse({ ok: true, document: normalized, activeProjectId: store.activeProjectId,
             projects: store.items.map(item => ({ id: item.project.id, name: item.project.name })) });
         } catch {
@@ -238,8 +276,7 @@ export class StudioStateDO {
             if (index >= 0) store.items[index] = normalized;
           }
           doc = store.items.find(item => item.project.id === store.activeProjectId)!;
-          await this.state.storage.put('projects', store);
-          await this.state.storage.put('document', doc);
+          await this.persistStore(store, doc);
         }
 
         return jsonResponse({
