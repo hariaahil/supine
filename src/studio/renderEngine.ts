@@ -40,6 +40,10 @@ export function getCharacterBaseX(index: number, count: number) {
   if (count === 2) return index === 0 ? 0.34 : 0.66;
   return 0.2 + (index / (count - 1)) * 0.6;
 }
+
+export function getCharacterX(baseX: number, offset: number, width: number) {
+  return clamp(width * (baseX + offset), width * 0.15, width * 0.85);
+}
 function resolveAssetUrl(doc: StudioDocument, assets: Record<string, string>, assetId?: string): string | undefined {
   if (!assetId) return undefined;
   const item = doc.assets.find(asset => asset.id === assetId);
@@ -235,7 +239,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
       const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
       const baseX=getCharacterBaseX(i,chars.length);
-      const x=w*baseX+tr.x*w;
+      const x=getCharacterX(baseX,tr.x,w);
       const y=h*.70+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
       const imageUrl=assets[ch.id]??ch.views.front??resolveAssetUrl(doc,assets,ch.id);
