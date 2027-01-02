@@ -293,7 +293,7 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
             <div className="hub-grid">
               <div className="hub-card">
                 <h4>Native 2D Visual Generator</h4>
-                <p className="hub-muted">Generate detailed, identity-varied 2D character sheets, environments and props locally. Characters animate with articulated joints, facial expressions and lip-sync. No image API, credits or provider key required.</p>
+                <p className="hub-muted">Traditional 2D production: generate a character model sheet plus separate transparent cel layers for head, torso, arms, legs and neck. Reuse painted-style environment and prop assets, then animate poses with interpolated bone keyframes and composite the scene. Native assets run locally without image API credits or provider keys.</p>
                 <div className="hub-list">
                   {doc.characters.map(character => {
                     const art = doc.assets.find(asset => asset.id === `art-${character.id}`);
@@ -303,6 +303,7 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
                           <strong>{character.name}</strong>
                           <span className="hub-muted">{art ? 'Artwork ready' : 'No artwork yet'}</span>
                         </div>
+                        {doc.assets.some(asset => asset.id.startsWith(`cel-${character.id}-`)) && <div className="hub-list-item"><strong>Character cel layers</strong><div className="hub-inline-controls" style={{ flexWrap: 'wrap' }}>{doc.assets.filter(asset => asset.id.startsWith(`cel-${character.id}-`)).map(layer => <div key={layer.id} style={{ display: 'grid', gap: 4, justifyItems: 'center' }}>{layer.dataUrl && <img src={layer.dataUrl} alt={layer.name} style={{ width: 82, height: 82, objectFit: 'contain', background: '#202733', borderRadius: 8 }} />}<span className="hub-muted">{layer.tags.find(tag => ['head','torso','arms','legs','neck'].includes(tag)) ?? 'cel'}</span></div>)}</div></div>}
                         {character.views.front && <div className="hub-inline-controls" style={{ flexWrap: 'wrap' }}>
                           {(['front', 'side', 'back'] as const).map(view => character.views[view] && (
                             <div key={view} style={{ display: 'grid', gap: 4, justifyItems: 'center' }}>
