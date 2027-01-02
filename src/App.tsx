@@ -124,7 +124,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [project, activeProjectId]);
   useEffect(()=>{ try { localStorage.setItem(ASSET_KEY + '.' + activeProjectId,JSON.stringify(assets)); } catch { setNotice('Asset storage is full. Export the project and assets to keep a backup.'); } },[assets]);
-  useEffect(()=>{ const canvas=canvasRef.current; if(!canvas)return; const ctx=canvas.getContext('2d'); if(ctx) drawFrame(ctx,project,time,assets,{onAssetReady:()=>{const latest=renderStateRef.current;drawFrame(ctx,latest.project,latest.time,latest.assets);}}); },[project,time,assets]);
+  useEffect(()=>{ const canvas=canvasRef.current; if(!canvas)return; const ctx=canvas.getContext('2d'); if(!ctx)return; const render=(p:StudioProject,doc:StudioDocument|null,at:number,a:Record<string,string>)=>{if(doc)drawStudioFrame(ctx,p,doc,at,a,()=>{const latest=renderStateRef.current;if(latest.studioDocument)drawStudioFrame(ctx,latest.project,latest.studioDocument,latest.time,latest.assets);});else drawFrame(ctx,p,at,a);}; render(project,studioDocument,time,assets); },[project,studioDocument,time,assets]);
   // MCP render requests are persisted by the Durable Object. The open Studio
   // editor acts as the render consumer because canvas/MediaRecorder are browser APIs.
   useEffect(() => {
