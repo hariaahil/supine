@@ -19,6 +19,17 @@ describe('skeletal and facial animation engine', () => {
     expect(value.mouthOpen).toBeCloseTo(.5);
     expect(value.viseme).toBe('M');
   });
+  it('supports holds and authored timing curves between poses', () => {
+    const keys = (easing:'hold'|'ease-in'|'ease-out'|'anticipate'|'overshoot') => [
+      { id:'a', time:0, angles:{ armL:0 } },
+      { id:'b', time:1, angles:{ armL:100 }, easing },
+    ];
+    expect(sampleBonePose(keys('hold'),.5).armL).toBe(0);
+    expect(sampleBonePose(keys('ease-in'),.5).armL).toBeLessThan(50);
+    expect(sampleBonePose(keys('ease-out'),.5).armL).toBeGreaterThan(50);
+    expect(sampleBonePose(keys('anticipate'),.5).armL).toBeLessThan(0);
+    expect(sampleBonePose(keys('overshoot'),.8).armL).toBeGreaterThan(100);
+  });
   it('creates articulated limb tracks for a walk cycle', () => {
     const rig=createRigMotionKeyframes(4,'walk');
     expect(rig.bones.length).toBeGreaterThan(3);
