@@ -294,3 +294,29 @@ describe('MCP timeline repositioning', () => {
     expect(rejected.ok).toBe(false);
   });
 });
+
+
+describe('MCP whole-clip character staging', () => {
+  it('offsets every transform keyframe without collapsing the motion', () => {
+    let doc = createInitialStudioDocument('Character staging test');
+    const character = executeMcpTool(doc, 'create_character', { id: 'char-stage', name: 'Stage character' });
+    if (!character.ok) throw new Error(character.error);
+    doc = character.document;
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-stage', title: 'Stage', location: 'Palace' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const added = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-stage', characterId: 'char-stage' });
+    if (!added.ok) throw new Error(added.error);
+    const clipId = 'scene-character-scene-stage-char-stage';
+    const animated = executeMcpTool(added.document, 'animate_character', { clipId, preset: 'talk' });
+    if (!animated.ok) throw new Error(animated.error);
+    const original = animated.document.project.tracks.find(track => track.kind === 'character')!.clips[0].keyframes;
+    const result = executeMcpTool(animated.document, 'offset_character_clip', { clipId, xOffset: -0.16 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const clip = result.document.project.tracks.find(track => track.kind === 'character')!.clips[0];
+    expect(clip.keyframes).toHaveLength(original.length);
+    expect(clip.keyframes.map(keyframe => keyframe.x)).toEqual(original.map(keyframe => keyframe.x - 0.16));
+    expect(clip.keyframes.map(keyframe => keyframe.time)).toEqual(original.map(keyframe => keyframe.time));
+  });
+});
