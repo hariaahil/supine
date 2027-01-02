@@ -167,3 +167,88 @@ describe('MCP rig animation tools', () => {
     expect(createRigMotionKeyframes(3,'wave').bones.length).toBeGreaterThan(0);
   });
 });
+
+describe('MCP scene repair and frame-directed editing', () => {
+  it('reuses an existing timeline placeholder when creating its missing scene record', () => {
+    const doc = createInitialStudioDocument('Repair test');
+    const track = doc.project.tracks.find(item => item.kind === 'video')!;
+    track.clips.push({ id: 'scene-placeholder', name: 'New scene', start: 2, duration: 8, color: '#3978aa' });
+
+    const result = executeMcpTool(doc, 'create_scene', {
+      id: 'scene-placeholder', title: 'The Winter Challenge', location: 'Frozen lake outside a Mughal palace',
+      setting: 'exterior', timeOfDay: 'night',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.project.tracks.find(item => item.kind === 'video')?.clips).toHaveLength(1);
+    expect(result.document.project.tracks.find(item => item.kind === 'video')?.clips[0]).toMatchObject({
+      id: 'scene-placeholder', start: 2, duration: 8, name: 'The Winter Challenge',
+    });
+    expect(result.document.scenes[0].location).toContain('Frozen lake');
+  });
+
+  it('updates scene location and setting without disturbing its timeline timing', () => {
+    let doc = createInitialStudioDocument('Repair test');
+    const created = executeMcpTool(doc, 'create_scene', { title: 'Old', location: 'Park' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+    const sceneId = doc.scenes[0].id;
+    const result = executeMcpTool(doc, 'update_scene', {
+      sceneId, title: 'Palace courtyard', location: 'Agra Mughal palace courtyard',
+      setting: 'exterior', timeOfDay: 'dawn',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.scenes[0]).toMatchObject({
+      title: 'Palace courtyard', location: 'Agra Mughal palace courtyard',
+      setting: 'exterior', timeOfDay: 'dawn',
+    });
+    expect(result.document.project.tracks.find(item => item.kind === 'video')?.clips[0]).toMatchObject({ start: 0, duration: 8 });
+  });
+
+  it('removes an unwanted character and only its scene-specific clip', () => {
+    let doc = createInitialStudioDocument('Repair test');
+    const character = executeMcpTool(doc, 'create_character', { id: 'char-old', name: 'Old test character' });
+    if (!character.ok) throw new Error(character.error);
+    doc = character.document;
+    const created = executeMcpTool(doc, 'create_scene', { id: 'scene-old', title: 'Old scene', location: 'Park' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+    const added = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-old', characterId: 'char-old' });
+    if (!added.ok) throw new Error(added.error);
+    doc = added.document;
+    const result = executeMcpTool(doc, 'remove_character_from_scene', { sceneId: 'scene-old', characterId: 'char-old' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.scenes[0].characterIds).not.toContain('char-old');
+    expect(result.document.project.tracks.find(item => item.kind === 'character')?.clips).toHaveLength(0);
+  });
+
+  it('deletes only the exact clip from the requested track', () => {
+    const doc = createInitialStudioDocument('Repair test');
+    const track = doc.project.tracks.find(item => item.kind === 'character')!;
+    track.clips.push({ id: 'old-test-clip', name: 'Old test', start: 0, duration: 6, color: '#8058b8' });
+    const result = executeMcpTool(doc, 'delete_timeline_clip', { trackKind: 'character', clipId: 'old-test-clip' });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.document.project.tracks.find(item => item.kind === 'character')?.clips).toHaveLength(0);
+  });
+
+  it('updates shot titles and framing without replacing the shot', () => {
+    let doc = createInitialStudioDocument('Repair test');
+    const created = executeMcpTool(doc, 'create_scene', { id: 'scene-shot', title: 'Court', location: 'Palace' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+    const shot = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-shot', title: 'Very long placeholder title', start: 0, duration: 8 });
+    if (!shot.ok) throw new Error(shot.error);
+    const shotId = (shot.data as { id: string }).id;
+    const result = executeMcpTool(shot.document, 'update_shot', {
+      sceneId: 'scene-shot', shotId, title: 'Royal Reward', shotType: 'wide',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.scenes[0].shots[0].title).toBe('Royal Reward');
+    expect(result.document.scenes[0].shots[0].shotType).toBe('wide');
+    expect(result.document.scenes[0].shots[0].cameraKeyframes[0].zoom).toBe(1);
+  });
+});
