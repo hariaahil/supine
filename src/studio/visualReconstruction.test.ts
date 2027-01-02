@@ -39,7 +39,7 @@ describe('structured visual reconstruction', () => {
     expect(result.document.assets.some(asset => asset.id === data.assetId && asset.category === 'background')).toBe(true);
     const preview = renderAnimationPreview(result.document, { time: 0 });
     const frame = decodeURIComponent(preview.frames[0].dataUrl.split(',')[1]);
-    expect(frame).toContain(encodeURIComponent(data.dataUrl).slice(0, 30));
+    expect(frame).toContain(data.dataUrl.slice(0, 45));
   });
 
   it('rejects unsafe SVG path data and missing scenes', () => {
