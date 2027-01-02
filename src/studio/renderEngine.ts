@@ -93,6 +93,7 @@ function drawProp(ctx:CanvasRenderingContext2D,name:string,x:number,y:number,sca
   else {ctx.fillStyle='#d9b46a';roundRect(ctx,-17,-13,34,26,5);}
   ctx.restore();
 }
+function drawImageCover(ctx:CanvasRenderingContext2D,url:string,w:number,h:number,onReady?:()=>void) {let img=imageCache.get(url);if(!img){img=new Image();imageCache.set(url,img);img.onload=()=>onReady?.();img.onerror=()=>imageCache.delete(url);img.src=url;}if(img.complete&&img.naturalWidth){const k=Math.max(w/img.naturalWidth,h/img.naturalHeight);const dw=img.naturalWidth*k,dh=img.naturalHeight*k;ctx.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);return true;}return false;}
 function drawImage(ctx:CanvasRenderingContext2D,url:string,x:number,y:number,maxW:number,maxH:number,onReady?:()=>void) {
   let img=imageCache.get(url);if(!img){img=new Image();imageCache.set(url,img);img.onload=()=>onReady?.();img.onerror=()=>imageCache.delete(url);img.src=url;}
   if(img.complete&&img.naturalWidth){const k=Math.min(maxW/img.naturalWidth,maxH/img.naturalHeight);ctx.drawImage(img,x-img.naturalWidth*k/2,y-img.naturalHeight*k,img.naturalWidth*k,img.naturalHeight*k);return true;}return false;
@@ -102,14 +103,14 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   const activeVideo=project.tracks.find(tr=>tr.kind==='video')?.clips.filter(c=>t>=c.start&&t<c.start+c.duration).sort((a,b)=>b.start-a.start)[0];
   const scene=doc.scenes.find(s=>s.id===activeVideo?.id)??doc.scenes.find(s=>t>=Math.min(...s.shots.map(sh=>sh.start),Infinity)&&t<Math.max(...s.shots.map(sh=>sh.start+sh.duration),-Infinity));
   ctx.clearRect(0,0,w,h);drawBackground(ctx,scene,w,h,t);
-  if(scene?.backgroundAssetId){const bg=doc.assets.find(a=>a.id===scene.backgroundAssetId)?.dataUrl??assets[scene.backgroundAssetId];if(bg)drawImage(ctx,bg,w/2,h/2,w,h,onAssetReady);}
+  if(scene?.backgroundAssetId){const bg=doc.assets.find(a=>a.id===scene.backgroundAssetId)?.dataUrl??assets[scene.backgroundAssetId];if(bg)drawImageCover(ctx,bg,w,h,onAssetReady);}
   const sceneStart=activeVideo?.start??0; const localTime=t-sceneStart;
   const activeShot=scene?.shots.filter(sh=>localTime>=sh.start&&localTime<sh.start+sh.duration).sort((a,b)=>b.start-a.start)[0];
   const camera=activeShot?sampleCamera(activeShot.cameraKeyframes,localTime-activeShot.start):undefined;
   ctx.save();
   if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
   if(scene){
-    scene.props.forEach(prop=>drawProp(ctx,prop.name,w*(.5+prop.x),h*(.55+prop.y),clamp(prop.scale,.2,4),prop.rotation));
+    scene.props.forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=prop.assetId?doc.assets.find(a=>a.id===prop.assetId)?.dataUrl??assets[prop.assetId]:undefined;if(!asset||!drawImage(ctx,asset,px,py,Math.min(w,h)*.28,Math.min(w,h)*.28,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
     const activeClips=project.tracks.filter(tr=>tr.kind==='character').flatMap(tr=>tr.clips.filter(c=>t>=c.start&&t<c.start+c.duration));
     const sceneChars=scene.characterIds.map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
     const visible=sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
