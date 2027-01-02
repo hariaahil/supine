@@ -102,7 +102,7 @@ export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult 
   const architecture = /palace|fort|castle|durbar|temple/i.test(scene.location + scene.title)
     ? `<path d="M130 700 V350 Q130 220 250 220 Q370 220 370 350 V700 M654 700 V350 Q654 220 774 220 Q894 220 894 350 V700" fill="#d8b68a" stroke="#9b7556" stroke-width="22"/><path d="M80 360 Q512 -20 944 360 L900 420 Q512 100 124 420Z" fill="#9d594c"/><rect x="390" y="380" width="244" height="320" rx="110" fill="#604a46" stroke="#e4c79d" stroke-width="22"/>`
     : `<path d="M120 700 V430 L300 300 L480 430 V700Z" fill="#d7b78e" stroke="#805e49" stroke-width="16"/><path d="M540 700 V390 L710 260 L890 390 V700Z" fill="#c59c78" stroke="#805e49" stroke-width="16"/><rect x="205" y="510" width="90" height="190" fill="#506274"/><rect x="635" y="470" width="90" height="230" fill="#506274"/>`;
-  const trees = /forest|jungle|garden|park|courtyard|village/i.test(scene.location + scene.title)
+  const trees = /forest|jungle|garden|park|village/i.test(scene.location + scene.title)
     ? Array.from({ length: 9 }, (_, i) => { const x = 40 + i * 118; const h = 140 + ((seed >>> (i % 16)) % 90); return `<path d="M${x+38} 760 V${760-h*.55}" stroke="#684a35" stroke-width="24"/><circle cx="${x+38}" cy="${760-h}" r="${h*.55}" fill="${pick(['#286b48','#3b8051','#5b9255'],seed,i)}"/>`; }).join('')
     : '';
   const interior = scene.setting === 'interior'
