@@ -126,7 +126,7 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
 
   // Scene & Shot form state
   const [newSceneTitle, setNewSceneTitle] = useState('');
-  const [newSceneLocation, setNewSceneLocation] = useState('');
+  const [newSceneLocation, setNewSceneLocation] = useState('');\n  const [newPropName, setNewPropName] = useState('');
   const [newShotTitle, setNewShotTitle] = useState('');
   const [newShotType, setNewShotType] = useState<ShotType>('medium');
   const [selectedSceneId, setSelectedSceneId] = useState<string>(doc.scenes[0]?.id ?? '');
@@ -280,6 +280,85 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
                       </div>
                     </div>
                   ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+
+          {tab === 'assets' && (
+            <div className="hub-grid">
+              <div className="hub-card">
+                <h4>Native 2D Visual Generator</h4>
+                <p className="hub-muted">Create reusable SVG artwork locally in your browser. No image API, credits or provider key required.</p>
+                <div className="hub-list">
+                  {doc.characters.map(character => {
+                    const art = doc.assets.find(asset => asset.id === `art-${character.id}`);
+                    return (
+                      <div key={character.id} className="hub-list-item">
+                        <div className="hub-inline-controls">
+                          <strong>{character.name}</strong>
+                          <span className="hub-muted">{art ? 'Artwork ready' : 'No artwork yet'}</span>
+                        </div>
+                        {character.views.front && <img src={character.views.front} alt={character.name + ' artwork'} style={{ width: 150, height: 150, objectFit: 'contain', background: '#202733', borderRadius: 10 }} />}
+                        <button type="button" className="primary" onClick={() => runTool('generate_character_art', { characterId: character.id })}>
+                          {art ? 'Regenerate character artwork' : 'Generate character artwork'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {doc.characters.length === 0 && <p className="hub-muted">Create a character first in Characters & Rig.</p>}
+                </div>
+              </div>
+              <div className="hub-card">
+                <h4>Environments & Props</h4>
+                <label className="hub-field">
+                  Active Scene
+                  <select value={activeScene?.id ?? ''} onChange={e => setSelectedSceneId(e.target.value)}>
+                    {doc.scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.title} · {scene.location}</option>)}
+                  </select>
+                </label>
+                {activeScene && (
+                  <>
+                    {activeScene.backgroundAssetId && (() => {
+                      const background = doc.assets.find(asset => asset.id === activeScene.backgroundAssetId);
+                      return background?.dataUrl ? <img src={background.dataUrl} alt={background.name} style={{ width: '100%', maxHeight: 190, objectFit: 'cover', borderRadius: 10, marginBottom: 10 }} /> : null;
+                    })()}
+                    <button type="button" className="primary" onClick={() => runTool('generate_scene_art', { sceneId: activeScene.id })}>
+                      {activeScene.backgroundAssetId ? 'Regenerate environment' : 'Generate environment'}
+                    </button>
+                    <label className="hub-field">
+                      Prop name
+                      <input value={newPropName} onChange={e => setNewPropName(e.target.value)} placeholder="e.g. royal throne, brass pot, lantern" />
+                    </label>
+                    <button type="button" className="secondary" disabled={!newPropName.trim()} onClick={() => {
+                      const result = runTool('generate_prop_art', { sceneId: activeScene.id, name: newPropName.trim() });
+                      if (result.ok) setNewPropName('');
+                    }}>Generate and add prop</button>
+                    <div className="hub-list">
+                      {activeScene.props.map(prop => {
+                        const asset = doc.assets.find(item => item.id === prop.assetId);
+                        return <div className="hub-list-item" key={prop.id}>
+                          <strong>{prop.name}</strong>
+                          {asset?.dataUrl && <img src={asset.dataUrl} alt={prop.name} style={{ width: 90, height: 90, objectFit: 'contain', background: '#202733', borderRadius: 8 }} />}
+                        </div>;
+                      })}
+                    </div>
+                  </>
+                )}
+                {!activeScene && <p className="hub-muted">Create a scene first in Scenes & VFX.</p>}
+              </div>
+              <div className="hub-card">
+                <h4>Asset Library ({doc.assets.length})</h4>
+                <div className="hub-list">
+                  {doc.assets.map(asset => (
+                    <div className="hub-list-item" key={asset.id}>
+                      <strong>{asset.name}</strong>
+                      <span className="hub-muted">{asset.category} · {asset.metadata?.model ?? 'imported'} · {asset.metadata?.status ?? 'ready'}</span>
+                      {asset.dataUrl?.startsWith('data:image/') && <img src={asset.dataUrl} alt={asset.name} style={{ width: 110, height: 90, objectFit: 'contain', background: '#202733', borderRadius: 8 }} />}
+                    </div>
+                  ))}
+                  {doc.assets.length === 0 && <p className="hub-muted">Generated and imported assets will appear here.</p>}
                 </div>
               </div>
             </div>
