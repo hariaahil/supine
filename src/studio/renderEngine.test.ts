@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument } from './mcpRegistry';
 import { createScene, createShot } from './sceneEngine';
-import { getPreviewDimensions, getRenderDimensions, getScenePalette, resolveSceneAtTime } from './renderEngine';
+import { getPreviewDimensions, getPropRenderSize, getRenderDimensions, getScenePalette, resolveSceneAtTime } from './renderEngine';
 
 describe('scene-aware render timeline', () => {
   it('maps configured output resolutions and aspect ratios correctly', () => {
@@ -9,6 +9,11 @@ describe('scene-aware render timeline', () => {
     expect(getRenderDimensions({ resolution: '1080p', aspectRatio: '16:9' })).toEqual({ width: 1920, height: 1080 });
     expect(getRenderDimensions({ resolution: '4k', aspectRatio: '1:1' })).toEqual({ width: 2160, height: 2160 });
     expect(getPreviewDimensions({ aspectRatio: '16:9' })).toEqual({ width: 960, height: 540 });
+  });
+  it('scales generated prop artwork consistently with its scene transform', () => {
+    expect(getPropRenderSize(1, 540)).toBeCloseTo(151.2);
+    expect(getPropRenderSize(2.4, 540)).toBeCloseTo(362.88);
+    expect(getPropRenderSize(10, 540)).toBeCloseTo(604.8);
   });
   it('falls back safely for legacy environment labels', () => {
     expect(getScenePalette('morning')).toEqual(getScenePalette('day'));
