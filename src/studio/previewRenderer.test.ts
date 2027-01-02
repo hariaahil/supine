@@ -84,5 +84,8 @@ describe('real animation frame preview renderer', () => {
     expect(fullRate.frames).toHaveLength(24);
     expect(fullRate.fps).toBe(24);
     expect(fullRate.frames[23].time).toBeCloseTo(23 / 24, 4);
+    const fiveSeconds = renderAnimationPreview(doc, { start: 0, end: 5, fps: 24, maxFrames: 120 });
+    expect(fiveSeconds.frames).toHaveLength(120);
+    expect(fiveSeconds.frames[119].time).toBeCloseTo(119 / 24, 4);
   });
 });
