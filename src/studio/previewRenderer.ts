@@ -84,7 +84,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const face = clip ? sampleFacialState(clip.facialKeyframes ?? [],ct,ch.rig.facial) : ch.rig.facial;
     const baseX=getPreviewCharacterBaseX(i,chars.length);
     const x=width*baseX+transform.x*width;
-    const y=height*.79+transform.y*height;
+    const y=height*.70+transform.y*height;
     const scale=clamp(transform.scale,.45,2.4)*Math.min(width,height)/560;
     const cel = (id:string) => assetUrl(doc,`cel-${ch.id}-${id}`);
     const layers = { legs:cel('legs'), torso:cel('torso'), arms:cel('arms'), neck:cel('neck'), head:cel('head') };
