@@ -586,11 +586,11 @@ export function executeMcpTool(
         const time = Number(frame.time);
         const name = String(frame.name ?? `Frame ${index + 1}`).trim();
         const dataUrl = String(frame.dataUrl ?? '').trim();
-        const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp|svg\\+xml));base64,([A-Za-z0-9+/=\\s]+)$/i);
+        const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|svg\+xml));base64,([A-Za-z0-9+/=\s]+)$/i);
         if (!Number.isFinite(time) || time < 0 || !name || !match) {
           return { ok: false, tool: toolName, document: doc, error: `Frame ${index} needs a non-negative time, name and base64 PNG/JPEG/WebP/SVG data URL.` };
         }
-        const base64 = match[2].replace(/\\s/g, '');
+        const base64 = match[2].replace(/\s/g, '');
         if (!base64 || base64.length > 14000000) {
           return { ok: false, tool: toolName, document: doc, error: `Frame ${index} is empty or exceeds the 10 MB image limit.` };
         }
