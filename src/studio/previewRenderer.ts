@@ -1,7 +1,7 @@
 import type { StudioDocument, CharacterAsset } from './types';
 import { sampleTransform } from '../animation';
 import { sampleCamera } from './sceneEngine';
-import { sampleBonePose } from './rigAnimation';
+import { sampleBonePose, sampleFacialState, computeSecondaryLag } from './rigAnimation';
 
 export interface PreviewFrame {
   index: number;
@@ -86,6 +86,12 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const ct = clip ? clamp(time-clip.start,0,clip.duration) : 0;
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
     const bones = clip ? sampleBonePose(clip.boneKeyframes ?? [],ct) : {};
+    const face = clip ? sampleFacialState(clip.facialKeyframes ?? [], ct, { ...ch.rig.facial }) : { ...ch.rig.facial };
+    const prevTr = clip ? sampleTransform(clip.keyframes, Math.max(0, ct - 0.05)) : transform;
+    const velocityX = (transform.x - prevTr.x) / 0.05;
+    const sway = computeSecondaryLag(time, velocityX, 1.05, 0.35);
+    const sx = clamp(transform.scaleX ?? 1, 0.5, 1.8);
+    const sy = clamp(transform.scaleY ?? 1, 0.5, 1.8);
     const baseX=getPreviewCharacterBaseX(i,chars.length);
     const x=getPreviewCharacterX(baseX,transform.x,width);
     const y=height*.70+transform.y*height;
@@ -96,13 +102,59 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const angle=(id:string)=>Number((bones as Record<string,number>)[id]??0);
     const k=scale*250;
     const image=(src:string|undefined,pivotX:number,pivotY:number,rotation:number)=>src?`<image href="${src}" x="-${pivotX*k/1024}" y="-${pivotY*k/1024}" width="${k}" height="${k}" transform="translate(${pivotX*k/1024} ${pivotY*k/1024}) rotate(${rotation}) translate(${-pivotX*k/1024} ${-pivotY*k/1024})"/>`:'';
+    const costume = ch.costumes.find(c => c.id === ch.activeCostumeId) ?? ch.costumes[0];
+    const primary = costume?.primaryColor ?? '#d9534f';
+    const secondary = costume?.secondaryColor ?? '#2c3548';
+    const accent = costume?.accentColor ?? '#f4b942';
+    const ink = '#1d1822';
+    const blink = clamp(face.blink, 0, 1);
+    const eyeRy = Math.max(1.2, 9.5 * (1 - blink));
+    const pxL = -13.5 + clamp(face.eyeDirX, -1, 1) * 3.8;
+    const pxR = 14.5 + clamp(face.eyeDirX, -1, 1) * 3.8;
+    const py = -5 + clamp(face.eyeDirY, -1, 1) * 3.2;
+    const eyes = blink < 0.72
+      ? `<circle cx="${pxL}" cy="${py}" r="3.8" fill="#2e4e7a"/><circle cx="${pxR}" cy="${py}" r="3.8" fill="#2e4e7a"/><circle cx="${pxL}" cy="${py}" r="1.9" fill="${ink}"/><circle cx="${pxR}" cy="${py}" r="1.9" fill="${ink}"/><circle cx="${pxL-1.3}" cy="${py-1.4}" r="1.3" fill="#fff"/><circle cx="${pxR-1.3}" cy="${py-1.4}" r="1.3" fill="#fff"/>`
+      : '';
+    const mouthOpen = clamp(face.mouthOpen, 0, 1);
+    const smile = clamp(face.mouthSmile, -1, 1);
+    const mouth = mouthOpen > 0.1 || (face.viseme !== 'rest' && face.viseme !== 'M')
+      ? `<ellipse cx="0" cy="21" rx="${face.viseme === 'O' || face.viseme === 'U' ? 6.5 : 9 + mouthOpen * 3}" ry="${3.5 + Math.max(mouthOpen, face.jawDrop) * 7.5}" fill="#5c1f29" stroke="${ink}" stroke-width="2.4"/>`
+      : `<path d="M-10 ${21 + (smile > 0 ? -1 : 1)} Q0 ${23 + smile * 7} 10 ${21 + (smile > 0 ? -1 : 1)}" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`;
+    const rigSvg = `<g>
+      <g transform="translate(-15 -62) rotate(${angle('legL')})"><rect x="-10" y="0" width="20" height="43" rx="8" fill="${secondary}" stroke="${ink}" stroke-width="2.6"/><g transform="translate(0 41) rotate(${angle('shinL')})"><rect x="-9" y="0" width="18" height="37" rx="7" fill="${primary}" stroke="${ink}" stroke-width="2.6"/><ellipse cx="-8" cy="43" rx="20" ry="7.5" fill="#242938" stroke="${ink}" stroke-width="2.6"/></g></g>
+      <g transform="translate(15 -62) rotate(${angle('legR')})"><rect x="-10" y="0" width="20" height="43" rx="8" fill="${secondary}" stroke="${ink}" stroke-width="2.6"/><g transform="translate(0 41) rotate(${angle('shinR')})"><rect x="-9" y="0" width="18" height="37" rx="7" fill="${primary}" stroke="${ink}" stroke-width="2.6"/><ellipse cx="8" cy="43" rx="20" ry="7.5" fill="#242938" stroke="${ink}" stroke-width="2.6"/></g></g>
+      <g transform="translate(0 -64) rotate(${angle('hips')})">
+        <rect x="-34" y="-12" width="68" height="35" rx="12" fill="${secondary}" stroke="${ink}" stroke-width="2.6"/>
+        <g transform="translate(0 -20) rotate(${angle('torso')})">
+          <path d="M-8 -76 Q-32 -58 -44 -34 L-30 -30 Q-20 -54 2 -70 Z" fill="${accent}" stroke="${ink}" stroke-width="2.6" transform="rotate(${(sway * 0.9).toFixed(2)} -8 -76)"/>
+          <path d="M-30 -85 Q-42 -80 -40 -55 L-34 12 Q0 25 34 12 L40 -55 Q42 -80 30 -85 Z" fill="${primary}" stroke="${ink}" stroke-width="2.8"/>
+          <rect x="-28" y="-86" width="56" height="15" rx="7" fill="${accent}" stroke="${ink}" stroke-width="2.6"/>
+          <g transform="translate(-30 -72) rotate(${angle('armL') || -8})"><line x1="0" y1="0" x2="0" y2="31" stroke="${ink}" stroke-width="18.5" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="31" stroke="${primary}" stroke-width="14" stroke-linecap="round"/><g transform="translate(0 31) rotate(${angle('forearmL') || 12})"><line x1="0" y1="0" x2="0" y2="30" stroke="${ink}" stroke-width="15.2" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="30" stroke="${primary}" stroke-width="11.2" stroke-linecap="round"/><ellipse cx="0" cy="35" rx="5" ry="6.2" fill="#ecc098" stroke="${ink}" stroke-width="2.4"/></g></g>
+          <g transform="translate(30 -72) rotate(${angle('armR') || 8})"><line x1="0" y1="0" x2="0" y2="31" stroke="${ink}" stroke-width="18.5" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="31" stroke="${primary}" stroke-width="14" stroke-linecap="round"/><g transform="translate(0 31) rotate(${angle('forearmR') || -12})"><line x1="0" y1="0" x2="0" y2="30" stroke="${ink}" stroke-width="15.2" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="30" stroke="${primary}" stroke-width="11.2" stroke-linecap="round"/><ellipse cx="0" cy="35" rx="5" ry="6.2" fill="#ecc098" stroke="${ink}" stroke-width="2.4"/></g></g>
+        </g>
+      </g>
+      <rect x="-9" y="-91" width="18" height="24" rx="6" fill="#ecc098" stroke="${ink}" stroke-width="2.4"/>
+      <g transform="translate(0 -111) rotate(${(angle('neck') + angle('head') + face.headTilt).toFixed(2)})">
+        <ellipse cx="-35" cy="2" rx="6" ry="10" fill="#c68a65" stroke="${ink}" stroke-width="2.4"/>
+        <ellipse cx="35" cy="2" rx="6" ry="10" fill="#c68a65" stroke="${ink}" stroke-width="2.4"/>
+        <ellipse cx="0" cy="0" rx="33" ry="41" fill="#ecc098" stroke="${ink}" stroke-width="2.8"/>
+        <path d="M-35 -6 Q-43 -50 -4 -50 Q29 -54 38 -15 L28 -4 Q13 -24 2 -16 Q-14 -27 -25 -6 Z" fill="#24202a" stroke="${ink}" stroke-width="2.6" transform="rotate(${(sway * 0.14).toFixed(2)})"/>
+        <ellipse cx="-14" cy="-5" rx="7.5" ry="${eyeRy.toFixed(2)}" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
+        <ellipse cx="14" cy="-5" rx="7.5" ry="${eyeRy.toFixed(2)}" fill="#fff" stroke="${ink}" stroke-width="2.2"/>
+        ${eyes}
+        <path d="M-22 ${(-19 - face.browLeft * 5).toFixed(2)} Q-14 ${(-22 - face.browLeft * 6).toFixed(2)} -6 ${(-18 + face.browLeft * 2.5).toFixed(2)}" fill="none" stroke="#24202a" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M6 ${(-18 + face.browRight * 2.5).toFixed(2)} Q14 ${(-22 - face.browRight * 6).toFixed(2)} 22 ${(-19 - face.browRight * 5).toFixed(2)}" fill="none" stroke="#24202a" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M0 -1 L-2.5 9 L3 10.5" fill="none" stroke="#c68a65" stroke-width="2.2" stroke-linecap="round"/>
+        ${mouth}
+      </g>
+    </g>`;
     const art = hasCels
       ? image(layers.legs,512,900,(angle('legL')+angle('legR'))/2)
         + image(layers.torso,512,610,angle('hips')+angle('torso'))
         + image(layers.arms,512,670,(angle('armL')+angle('armR')+angle('forearmL')+angle('forearmR'))/4)
         + image(layers.neck,512,560,angle('neck')) + image(layers.head,512,380,angle('head'))
-      : ch.views.front ? `<image href="${ch.views.front}" x="-125" y="-210" width="250" height="420" preserveAspectRatio="xMidYMid meet"/>` : '';
-    return `<g transform="translate(${x} ${y}) scale(${scale})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}</g>`;
+      : ch.views.front ? `<image href="${ch.views.front}" x="-125" y="-210" width="250" height="420" preserveAspectRatio="xMidYMid meet"/>` : rigSvg;
+    return `<g transform="translate(${x} ${y}) scale(${(scale * sx).toFixed(4)} ${(scale * sy).toFixed(4)})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}</g>`;
   }).join('');
   // Shot titles are editor metadata, never burned into the artwork frame.
   const title = '';
