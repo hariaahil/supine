@@ -85,7 +85,7 @@ export class StudioStateDO {
 
   private async persistStore(store: { activeProjectId: string; items: StudioDocument[] }, doc: StudioDocument): Promise<void> {
     await this.sql`INSERT INTO frameforge.studio_state (workspace_id, active_project_id, projects, updated_at)
-      VALUES ('primary', ${store.activeProjectId}, ${JSON.stringify(store.items)}::jsonb, now())
+      VALUES ('primary', ${store.activeProjectId}, ${this.sql.json(store.items)}, now())
       ON CONFLICT (workspace_id) DO UPDATE SET
         active_project_id = EXCLUDED.active_project_id,
         projects = EXCLUDED.projects,
