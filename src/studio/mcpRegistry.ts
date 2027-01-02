@@ -125,6 +125,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
+  { name: 'reconstruct_frame', category: 'production', description: 'Reconstruct one editable vector frame from a structured visual blueprint. Supply canvas dimensions and ordered layers containing SVG primitives; the resulting SVG is saved as a native Studio background asset and returned for visual inspection.', requiredParams: ['sceneId','blueprint'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, blueprint: { type: 'object', properties: { width: { type: 'number' }, height: { type: 'number' }, layers: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, depth: { type: 'number' }, elements: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['rect','circle','ellipse','path','polygon','line','text'] }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, radius: { type: 'number' }, rx: { type: 'number' }, ry: { type: 'number' }, points: { type: 'string' }, d: { type: 'string' }, fill: { type: 'string' }, stroke: { type: 'string' }, strokeWidth: { type: 'number' }, opacity: { type: 'number' }, text: { type: 'string' }, fontSize: { type: 'number' } } } } } } } } } } } },
   { name: 'generate_scene_art', category: 'scenes', description: 'Generate a layered native 2D SVG environment background from the scene location, time and weather, then attach it to the scene.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },
   { name: 'generate_prop_art', category: 'scenes', description: 'Generate or refresh native 2D SVG prop artwork, reusing an existing same-name prop when possible.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' } } } },
   { name: 'create_shot', category: 'scenes', description: 'Create a shot inside a scene with auto-framing.', requiredParams: ['sceneId', 'title'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
@@ -235,6 +236,42 @@ export function executeMcpTool(
       if (result.characterViews) { character.views.side = result.characterViews.side; character.views.back = result.characterViews.back; character.views.turnaround = result.characterViews.turnaround; }
       character.version += 1;
       return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, celLayerIds: (result.celLayers ?? []).map(layer => layer.id), characterId: character.id, format: 'SVG', workflow: 'traditional-2d-cel-layers' } };
+    }
+    case 'reconstruct_frame': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      if (!args.blueprint || typeof args.blueprint !== 'object' || Array.isArray(args.blueprint)) return { ok: false, tool: toolName, document: doc, error: 'blueprint must be an object.' };
+      const blueprint = args.blueprint as { width?: number; height?: number; layers?: Array<{ name?: string; depth?: number; elements?: Array<Record<string, unknown>> }> };
+      const width = Number(blueprint.width ?? 1920), height = Number(blueprint.height ?? 1080);
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 64 || height < 64 || width > 4096 || height > 4096) return { ok: false, tool: toolName, document: doc, error: 'Blueprint dimensions must be between 64 and 4096 pixels.' };
+      if (!Array.isArray(blueprint.layers) || blueprint.layers.length < 1 || blueprint.layers.length > 100) return { ok: false, tool: toolName, document: doc, error: 'Blueprint must contain 1 to 100 ordered layers.' };
+      const escSvg = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;' }[ch]!));
+      const num = (value: unknown, fallback = 0) => { const n = Number(value ?? fallback); return Number.isFinite(n) ? Math.max(-100000, Math.min(100000, n)) : fallback; };
+      const color = (value: unknown, fallback = 'none') => { const s = String(value ?? fallback); return /^(#[0-9a-f]{3,8}|rgba?\([0-9.,%\s]+\)|[a-zA-Z]+|none|url\(#[a-zA-Z0-9_-]+\))$/i.test(s) ? s : fallback; };
+      const elements = blueprint.layers.map((layer, li) => {
+        if (!Array.isArray(layer.elements) || layer.elements.length > 2000) throw new Error(`Layer ${li} must contain at most 2000 elements.`);
+        const body = (layer.elements ?? []).map((el, ei) => {
+          const type = String(el.type ?? '');
+          const x=num(el.x), y=num(el.y), fill=color(el.fill), stroke=color(el.stroke), sw=Math.max(0,num(el.strokeWidth,1)), opacity=Math.max(0,Math.min(1,num(el.opacity,1)));
+          const common = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}" opacity="${opacity}"`;
+          if (type === 'rect') return `<rect x="${x}" y="${y}" width="${Math.max(0,num(el.width))}" height="${Math.max(0,num(el.height))}" rx="${Math.max(0,num(el.radius))}" ${common}/>`;
+          if (type === 'circle') return `<circle cx="${x}" cy="${y}" r="${Math.max(0,num(el.radius))}" ${common}/>`;
+          if (type === 'ellipse') return `<ellipse cx="${x}" cy="${y}" rx="${Math.max(0,num(el.rx))}" ry="${Math.max(0,num(el.ry))}" ${common}/>`;
+          if (type === 'line') return `<line x1="${x}" y1="${y}" x2="${num(el.width)}" y2="${num(el.height)}" stroke="${stroke === 'none' ? '#000' : stroke}" stroke-width="${sw}" opacity="${opacity}"/>`;
+          if (type === 'polygon') { const points=String(el.points ?? ''); if (!/^[0-9eE+.,\s-]+$/.test(points)) throw new Error(`Invalid polygon points at layer ${li}, element ${ei}.`); return `<polygon points="${points}" ${common}/>`; }
+          if (type === 'path') { const d=String(el.d ?? ''); if (!/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(d)) throw new Error(`Invalid path data at layer ${li}, element ${ei}.`); return `<path d="${d}" ${common}/>`; }
+          if (type === 'text') return `<text x="${x}" y="${y}" fill="${fill === 'none' ? '#111' : fill}" font-size="${Math.max(1,num(el.fontSize,24))}" stroke="${stroke}" opacity="${opacity}">${escSvg(el.text)}</text>`;
+          throw new Error(`Unsupported primitive "${type}" at layer ${li}, element ${ei}.`);
+        }).join('');
+        return `<g data-layer="${escSvg(layer.name ?? `Layer ${li+1}`)}" data-depth="${num(layer.depth,li)}">${body}</g>`;
+      }).join('');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${elements}</svg>`;
+      const assetId = uid('asset');
+      const asset = { id: assetId, name: `${scene.title} — reconstructed frame`, category: 'background' as const, tags: ['visual-reconstruction','editable-svg'], version: 1, dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, metadata: { status: 'ready' as const, provider: 'manual' as const, mimeType: 'image/svg+xml', width, height, createdAt: new Date().toISOString() } };
+      next.assets.push(asset);
+      scene.backgroundAssetId = assetId;
+      scene.status = 'in-progress';
+      return { ok: true, tool: toolName, document: next, data: { assetId, sceneId: scene.id, width, height, layerCount: blueprint.layers.length, elementCount: blueprint.layers.reduce((sum, layer) => sum + (layer.elements?.length ?? 0), 0), mimeType: 'image/svg+xml', dataUrl: asset.dataUrl } };
     }
     case 'generate_scene_art': {
       const scene = next.scenes.find(item => item.id === String(args.sceneId));
