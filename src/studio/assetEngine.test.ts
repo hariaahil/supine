@@ -29,6 +29,7 @@ describe('native 2D visual generators', () => {
     const background = generateEnvironmentArtwork(scene);
     const prop = generatePropArtwork('Royal throne', scene.id);
     const pot = generatePropArtwork('Khichdi cooking pot', scene.id);
+    const lantern = generatePropArtwork('Distant palace lantern', scene.id);
     const pillar = generatePropArtwork('Carved palace pillar', scene.id);
     const pole = generatePropArtwork('Long wooden pole', scene.id);
     const fire = generatePropArtwork('Small cooking fire', scene.id);
@@ -39,6 +40,9 @@ describe('native 2D visual generators', () => {
     expect(backgroundSvg).toContain('preserveAspectRatio="none"');
     expect(prop.asset.category).toBe('prop');
     expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('<svg');
+    expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('#7b1e2b');
+    expect(decodeURIComponent(lantern.dataUrl.split(',')[1])).toContain('#b98543');
+    expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#4b4f54');
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#d5a64e');
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('M440 300');
     expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
