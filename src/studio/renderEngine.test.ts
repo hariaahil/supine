@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument } from './mcpRegistry';
 import { createScene, createShot } from './sceneEngine';
-import { getPreviewDimensions, getPropRenderSize, getRenderDimensions, getScenePalette, resolveSceneAtTime } from './renderEngine';
+import { getCharacterBaseX, getCharacterX, getPreviewDimensions, getPropRenderSize, getRenderDimensions, getScenePalette, resolveSceneAtTime } from './renderEngine';
 
 describe('scene-aware render timeline', () => {
   it('maps configured output resolutions and aspect ratios correctly', () => {
@@ -14,6 +14,11 @@ describe('scene-aware render timeline', () => {
     expect(getPropRenderSize(1, 540)).toBeCloseTo(151.2);
     expect(getPropRenderSize(2.4, 540)).toBeCloseTo(362.88);
     expect(getPropRenderSize(10, 540)).toBeCloseTo(604.8);
+  });
+  it('keeps three actors evenly spaced and inside safe frame margins', () => {
+    expect([0, 1, 2].map(index => getCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
+    expect(getCharacterX(0.2, -0.09, 960)).toBe(144);
+    expect(getCharacterX(0.8, 0.09, 960)).toBe(816);
   });
   it('falls back safely for legacy environment labels', () => {
     expect(getScenePalette('morning')).toEqual(getScenePalette('day'));
