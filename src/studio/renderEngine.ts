@@ -20,7 +20,7 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
   const p = getScenePalette(scene?.timeOfDay);
   const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,p[0]); g.addColorStop(.62,p[1]); g.addColorStop(.621,p[2]); g.addColorStop(1,p[3]);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
-  if (scene?.setting === 'interior') {
+  if (/interior|inside|room|kitchen|bedroom|office|classroom|hall/i.test(scene?.setting ?? '')) {
     ctx.fillStyle='#e7c99c';ctx.fillRect(0,h*.08,w,h*.72);
     ctx.fillStyle='#9a6546';ctx.fillRect(0,h*.78,w,h*.22);
     ctx.fillStyle='#704a38';ctx.fillRect(w*.08,h*.17,w*.84,h*.025);
@@ -36,7 +36,7 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
       ctx.fillStyle='#a95c4d';ctx.beginPath();ctx.moveTo(w*.04,h*.44);ctx.lineTo(w*.2,h*.29);ctx.lineTo(w*.36,h*.44);ctx.closePath();ctx.fill();
       ctx.fillStyle='#526b80';ctx.fillRect(w*.15,h*.52,w*.07,h*.1);
     }
-    if (/forest|wood|jungle|garden|park/i.test((scene?.location??'')+' '+(scene?.title??''))) {
+    if (/forest|wood|jungle|garden|park|courtyard|mango|tree/i.test((scene?.location??'')+' '+(scene?.title??''))) {
       for(let i=0;i<7;i++){const x=w*(.04+i*.15),y=h*(.44+(i%3)*.035);ctx.fillStyle='#684b37';ctx.fillRect(x+w*.025,y,w*.025,h*.24);ctx.fillStyle=['#347b4e','#4e9156','#286b48'][i%3];ctx.beginPath();ctx.arc(x+w*.037,y-h*.015,w*.09,0,Math.PI*2);ctx.fill();}
     }
   }
@@ -56,10 +56,11 @@ function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:num
   ctx.fillStyle='rgba(24,28,32,.22)';ctx.beginPath();ctx.ellipse(0,5,47,10,0,0,Math.PI*2);ctx.fill();
   // legs, shoes, and body
   ctx.strokeStyle=secondary;ctx.lineWidth=13;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(-13,-54);ctx.lineTo(-16,-8);ctx.moveTo(13,-54);ctx.lineTo(17,-8);ctx.stroke();
+  ctx.save();ctx.translate(-13,-54);ctx.rotate((bones.legL??0)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-3,46);ctx.stroke();ctx.restore();
+  ctx.save();ctx.translate(13,-54);ctx.rotate((bones.legR??0)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(4,46);ctx.stroke();ctx.restore();
   ctx.fillStyle='#252b39';ctx.beginPath();ctx.ellipse(-22,-5,19,7,-.1,0,Math.PI*2);ctx.ellipse(22,-5,19,7,.1,0,Math.PI*2);ctx.fill();
   ctx.save();ctx.rotate(torso);ctx.fillStyle=primary;roundRect(ctx,-34,-151,68,99,20);
-  ctx.strokeStyle='#efb18c';ctx.lineWidth=13;ctx.beginPath();ctx.moveTo(-29,-128);ctx.lineTo(-48,-83);ctx.moveTo(29,-128);ctx.lineTo(49,-85);ctx.stroke();
+  ctx.strokeStyle='#efb18c';ctx.lineWidth=13;ctx.save();ctx.translate(-29,-128);ctx.rotate((bones.armL??-8)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-19,45);ctx.stroke();ctx.restore();ctx.save();ctx.translate(29,-128);ctx.rotate((bones.armR??8)*Math.PI/180);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(20,43);ctx.stroke();ctx.restore();
   ctx.fillStyle='#efb18c';roundRect(ctx,-9,-169,18,25,7);ctx.save();ctx.translate(0,-195);ctx.rotate(headTilt);ctx.beginPath();ctx.ellipse(0,0,38,42,0,0,Math.PI*2);ctx.fill();
   // Individual hair silhouette from the character's name and personality.
   ctx.fillStyle=secondary;ctx.beginPath();ctx.arc(0,-12,37,Math.PI,Math.PI*2);ctx.lineTo(34,2);ctx.quadraticCurveTo(17,-9,8,5);ctx.quadraticCurveTo(-5,-16,-18,5);ctx.quadraticCurveTo(-31,-6,-36,8);ctx.closePath();ctx.fill();
