@@ -105,7 +105,17 @@ export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult 
   const trees = /forest|jungle|garden|park|courtyard|village/i.test(scene.location + scene.title)
     ? Array.from({ length: 9 }, (_, i) => { const x = 40 + i * 118; const h = 140 + ((seed >>> (i % 16)) % 90); return `<path d="M${x+38} 760 V${760-h*.55}" stroke="#684a35" stroke-width="24"/><circle cx="${x+38}" cy="${760-h}" r="${h*.55}" fill="${pick(['#286b48','#3b8051','#5b9255'],seed,i)}"/>`; }).join('')
     : '';
-  const body = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="#f3d5ad"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#sky)"/><circle cx="820" cy="160" r="65" fill="${night ? '#e8e9e5' : '#ffe3a0'}"/><path d="M0 710 Q250 620 520 710 T1024 690 V1024 H0Z" fill="${ground}"/>${architecture}${trees}<path d="M0 850 Q512 760 1024 850 V1024 H0Z" fill="#293c35" opacity=".35"/>`;
+  const interior = scene.setting === 'interior'
+    ? `<rect x="0" y="0" width="1024" height="1024" fill="#6d5145" opacity=".2"/><path d="M80 720 V330 Q80 110 260 110 Q440 110 440 330 V720 M584 720 V330 Q584 110 764 110 Q944 110 944 330 V720" fill="#d7b98f" stroke="#8b6248" stroke-width="28"/><path d="M0 830 H1024" stroke="#d3a85e" stroke-width="28"/><path d="M180 830 L512 930 L844 830" fill="#a3473d" opacity=".7"/>`
+    : '';
+  const lake = /lake|river|water|ice|frozen/i.test(scene.location + ' ' + scene.title)
+    ? `<path d="M0 760 Q260 690 520 760 T1024 750 V930 Q520 860 0 930Z" fill="#a9d8e6" stroke="#d9f3f6" stroke-width="12"/><path d="M80 820 Q260 770 420 820 M590 810 Q760 770 950 820 M180 885 Q360 850 520 885" fill="none" stroke="#f3ffff" stroke-width="10" opacity=".85"/><path d="M0 930 Q512 860 1024 930" fill="none" stroke="#79b7ce" stroke-width="12"/>`
+    : '';
+  const snow = scene.weather === 'snow'
+    ? Array.from({ length: 46 }, (_, i) => `<circle cx="${(i*173+seed%97)%1024}" cy="${(i*97+seed%131)%760}" r="${3+(i%4)}" fill="#fff" opacity=".82"/>`).join('')
+    : '';
+  const horizon = night ? '#243a57' : '#f3d5ad';
+  const body = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${horizon}"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#sky)"/><circle cx="820" cy="160" r="65" fill="${night ? '#e8e9e5' : '#ffe3a0'}"/><path d="M0 710 Q250 620 520 710 T1024 690 V1024 H0Z" fill="${ground}"/>${interior}${lake}${architecture}${trees}<path d="M0 850 Q512 760 1024 850 V1024 H0Z" fill="#293c35" opacity=".35"/>${snow}`;
   const dataUrl = svgUrl(wrapSvg(scene.title, body, 1920, 1080));
   return { dataUrl, asset: { id: `bg-${scene.id}`, name: `${scene.title} — Native environment`, category: 'background', tags: ['native-2d', 'procedural', scene.location], version: 1, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v1', mimeType: 'image/svg+xml', width: 1920, height: 1080, prompt: `${scene.location}, ${scene.timeOfDay}, ${scene.weather}`, createdAt: new Date().toISOString() } } };
 }
