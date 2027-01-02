@@ -1,5 +1,6 @@
-import { upsertKeyframe } from '../animation';
-import { createRigMotionKeyframes, sampleBonePose, sampleFacialState, type RigMotionPreset } from './rigAnimation';
+import { upsertKeyframe, type TransformEasing } from '../animation';
+import { createRigMotionKeyframes, generateNaturalBlinks, sampleBonePose, sampleFacialState, type RigMotionPreset } from './rigAnimation';
+import { createBenchmarkStudioDocument } from './benchmarkScene';
 import { initialProject } from '../project';
 import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotionPreset } from './animationEngine';
 import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
@@ -135,7 +136,9 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   // ANIMATION
   { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
   { name: 'apply_motion_preset', category: 'animation', description: 'Alias to apply a reusable motion preset.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
-  { name: 'set_keyframe', category: 'animation', description: 'Insert or update a root transform keyframe on a clip.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } } } },
+  { name: 'set_keyframe', category: 'animation', description: 'Insert or update a root transform keyframe on a clip, with optional easing, squash-and-stretch (scaleX/scaleY), and arcOffset.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, scaleX: { type: 'number' }, scaleY: { type: 'number' }, arcOffset: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in','ease-out','ease-in-out','hold','anticipate','overshoot'] } } } },
+  { name: 'add_natural_blinks', category: 'animation', description: 'Generate natural periodic blinking facial keyframes across a character clip.', requiredParams: ['clipId'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, intervalSec: { type: 'number' }, startOffset: { type: 'number' } } } },
+  { name: 'load_benchmark_scene', category: 'project', description: 'Load the 12-second original benchmark cartoon scene (Pip and the Twilight Lantern) with walk cycle, squash-and-stretch, blinking, 4 facial expressions, camera move, and glow VFX.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
   { name: 'offset_character_clip', category: 'animation', description: 'Apply a constant staging offset across every transform keyframe in a character clip so characters stay separated throughout the shot.', requiredParams: ['clipId'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, xOffset: { type: 'number' }, yOffset: { type: 'number' }, scaleMultiplier: { type: 'number' } } } },
   { name: 'set_bone_keyframe', category: 'animation', description: 'Animate one skeleton bone at a precise time. Bone angles are in degrees; supports arms, forearms, hands, thighs, shins, feet, torso, neck and head.', requiredParams: ['clipId','time','boneId','angle'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, boneId: { type: 'string' }, angle: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
   { name: 'set_facial_keyframe', category: 'animation', description: 'Animate eyes, brows, blink, mouth, jaw and viseme on a character clip.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, blink: { type: 'number' }, eyeDirX: { type: 'number' }, eyeDirY: { type: 'number' }, browLeft: { type: 'number' }, browRight: { type: 'number' }, mouthOpen: { type: 'number' }, mouthSmile: { type: 'number' }, jawDrop: { type: 'number' }, headTilt: { type: 'number' }, viseme: { type: 'string' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
@@ -669,8 +672,25 @@ export function executeMcpTool(
         scale: Number(args.scale ?? 1),
         rotation: Number(args.rotation ?? 0),
         opacity: Number(args.opacity ?? 1),
+        ...(args.scaleX !== undefined ? { scaleX: Number(args.scaleX) } : {}),
+        ...(args.scaleY !== undefined ? { scaleY: Number(args.scaleY) } : {}),
+        ...(args.arcOffset !== undefined ? { arcOffset: Number(args.arcOffset) } : {}),
+        ...(typeof args.easing === 'string' ? { easing: args.easing as TransformEasing } : {}),
       });
       return { ok: true, tool: toolName, document: next, data: clip.keyframes };
+    }
+    case 'add_natural_blinks': {
+      const clip = next.project.tracks.flatMap(t => t.clips).find(c => c.id === String(args.clipId));
+      if (!clip) return { ok: false, tool: toolName, document: doc, error: `Clip "${args.clipId}" not found.` };
+      const intervalSec = args.intervalSec !== undefined ? Number(args.intervalSec) : 3.2;
+      const startOffset = args.startOffset !== undefined ? Number(args.startOffset) : 0.9;
+      const blinks = generateNaturalBlinks(clip.duration, intervalSec, startOffset);
+      clip.facialKeyframes = [...(clip.facialKeyframes ?? []), ...blinks].sort((a, b) => a.time - b.time);
+      return { ok: true, tool: toolName, document: next, data: { clipId: clip.id, blinksAdded: blinks.length / 3, facialKeyframes: clip.facialKeyframes.length } };
+    }
+    case 'load_benchmark_scene': {
+      const bench = createBenchmarkStudioDocument();
+      return { ok: true, tool: toolName, document: bench, data: { projectId: bench.project.id, name: bench.project.name, duration: bench.project.duration, characterIds: bench.characters.map(c => c.id), sceneIds: bench.scenes.map(s => s.id) } };
     }
     case 'offset_character_clip': {
       const characterTrack = next.project.tracks.find(track => track.kind === 'character');
