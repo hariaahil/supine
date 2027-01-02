@@ -6,6 +6,55 @@ type ActiveClip = Clip & { kind: TrackKind };
 const imageCache = new Map<string, HTMLImageElement>();
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
+function drawCartoonConductor(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, time: number, phase: number, color = '#5b45a8') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  const wave = Math.sin(time * 5 + phase) * 0.58;
+  const bob = Math.sin(time * 3.2 + phase) * 3;
+  ctx.translate(0, bob);
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(24,36,35,.2)';
+  ctx.beginPath(); ctx.ellipse(0, 7, 43, 10, 0, 0, Math.PI * 2); ctx.fill();
+  // Legs and polished shoes
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#34334d'; ctx.lineWidth = 13;
+  ctx.beginPath(); ctx.moveTo(-13, -65); ctx.lineTo(-17 + Math.sin(time * 4 + phase) * 3, -12); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(13, -65); ctx.lineTo(18 - Math.sin(time * 4 + phase) * 3, -12); ctx.stroke();
+  ctx.fillStyle = '#25283d';
+  ctx.beginPath(); ctx.ellipse(-22, -9, 18, 8, -.12, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(22, -9, 18, 8, .12, 0, Math.PI * 2); ctx.fill();
+  // Body, jacket and lapels
+  ctx.fillStyle = '#fff0d8';
+  ctx.beginPath(); ctx.roundRect(-31, -153, 62, 96, 19); ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(-34, -158, 68, 101, 20); ctx.fill();
+  ctx.fillStyle = '#f4c95d';
+  ctx.beginPath(); ctx.moveTo(-9,-151); ctx.lineTo(0,-112); ctx.lineTo(10,-151); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff2d2'; ctx.beginPath(); ctx.roundRect(-4,-145,8,63,4); ctx.fill();
+  for (let i=0;i<3;i++) { ctx.fillStyle='#f4c95d'; ctx.beginPath(); ctx.arc(0,-132+i*18,2.5,0,Math.PI*2); ctx.fill(); }
+  // Arms: one raised in a friendly wave
+  ctx.strokeStyle = '#e8a47f'; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.moveTo(-27,-140); ctx.quadraticCurveTo(-53,-112,-47,-79); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(27,-140); ctx.quadraticCurveTo(48,-128,52,-103); ctx.quadraticCurveTo(61,-89,65 + wave*12,-108 + wave*8); ctx.stroke();
+  ctx.fillStyle = '#e8a47f'; ctx.beginPath(); ctx.arc(65 + wave*12,-108 + wave*8,10,0,Math.PI*2); ctx.fill();
+  // Neck and friendly face
+  ctx.fillStyle = '#e8a47f'; ctx.beginPath(); ctx.roundRect(-10,-177,20,26,8); ctx.fill();
+  ctx.fillStyle = '#f2b58d'; ctx.beginPath(); ctx.ellipse(0,-198,35,39,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#684334'; ctx.beginPath(); ctx.arc(-2,-211,32,Math.PI,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-28,-195,8,12,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(28,-195,8,12,0,0,Math.PI*2); ctx.fill();
+  // Eyes, brows and smile
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(-12,-199,7,9,0,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.ellipse(12,-199,7,9,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#2b3040'; ctx.beginPath(); ctx.arc(-11,-198,3.5,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(13,-198,3.5,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#7d3d38'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0,-187,12,.15,Math.PI-.15); ctx.stroke();
+  // Conductor cap and gold badge
+  ctx.fillStyle = '#3e327e'; ctx.beginPath(); ctx.roundRect(-37,-240,74,22,8); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0,-239,31,13,0,Math.PI,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#f4c95d'; ctx.beginPath(); ctx.arc(0,-231,5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
 export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject, time: number, assets: Record<string, string>, options: RenderOptions = {}) {
   const width = options.width ?? ctx.canvas.width;
   const height = options.height ?? ctx.canvas.height;
@@ -50,7 +99,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, project: StudioProject,
         ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', 0, 0);
       }
     } else {
-      ctx.font = `${Math.round(width*.2)}px system-ui`; ctx.textAlign='center'; ctx.fillText('🐒', 0, 0);
+      const palette = ['#5b45a8', '#287f80', '#bd6547', '#456b9a'];
+      const paletteIndex = character ? Math.abs(character.id.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)) % palette.length : 0;
+      drawCartoonConductor(ctx, 0, 0, Math.min(width, height) / 540, t, paletteIndex * 1.7, palette[paletteIndex]);
     }
     ctx.restore();
   };
