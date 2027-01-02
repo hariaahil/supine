@@ -103,7 +103,8 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
       : ch.views.front ? `<image href="${ch.views.front}" x="-125" y="-210" width="250" height="420" preserveAspectRatio="xMidYMid meet"/>` : '';
     return `<g transform="translate(${x} ${y}) scale(${scale})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}</g>`;
   }).join('');
-  const title = shot?.title ? `<rect x="${width*.06}" y="${height*.90}" width="${width*.88}" height="${height*.065}" rx="8" fill="#0a0f14" opacity=".6"/><text x="${width/2}" y="${height*.95}" text-anchor="middle" fill="white" font-size="${Math.round(width*.035)}" font-weight="700">${esc(shot.title)}</text>` : '';
+  // Shot titles are editor metadata, never burned into the artwork frame.
+  const title = '';
   const vfx = (scene?.vfx ?? []).filter(v=>time>=v.start&&time<v.start+v.duration).map(v=>v.type==='glow'||v.type==='magic'? `<circle cx="${width/2}" cy="${height/2}" r="${width*.35}" fill="${v.color??'#ffdc82'}" opacity="${clamp(v.intensity,0,1)*.22}" filter="url(#glow)"/>`:'').join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><radialGradient id="glow"><stop stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>${sceneBg}<g transform="${cameraTransform}">${props}${characters}${vfx}${title}</g></svg>`;
 }
