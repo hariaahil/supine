@@ -6,6 +6,7 @@ import { addCostume, applyExpression, createCharacter, createRigPreset } from '.
 import { validateStudioDocument } from './qaEngine';
 import { createScene, createShot } from './sceneEngine';
 import { generateCharacterArtwork, generateEnvironmentArtwork, generatePropArtwork } from './assetEngine';
+import { renderAnimationPreview } from './previewRenderer';
 import type {
   CharacterRig,
   ExpressionName,
@@ -129,7 +130,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'sample_character_animation', category: 'animation', description: 'Sample the interpolated bone pose and facial state of a character clip at a local clip time.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' } } } },
   { name: 'create_animation_sequence', category: 'animation', description: 'Create a new clip on the character track with a preset.', requiredParams: ['name', 'start', 'duration'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, preset: { type: 'string' } } } },
   { name: 'set_camera_movement', category: 'animation', description: 'Add a camera keyframe to a shot.', requiredParams: ['sceneId', 'shotId', 'time'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, zoom: { type: 'number' } } } },
-  { name: 'preview_animation', category: 'animation', description: 'Return preview metadata for a time range.', requiredParams: [], inputSchema: { type: 'object', properties: { time: { type: 'number' } } } },
+  { name: 'preview_animation', category: 'animation', description: 'Render actual SVG frame images for a time or time range and return a complete contact sheet. Defaults to one frame at time; supports start, end, fps (1–12), and maxFrames (1–24).', requiredParams: [], inputSchema: { type: 'object', properties: { time: { type: 'number' }, start: { type: 'number' }, end: { type: 'number' }, fps: { type: 'number', minimum: 1, maximum: 12 }, maxFrames: { type: 'number', minimum: 1, maximum: 24 } } } },
   // AUDIO
   { name: 'add_dialogue', category: 'audio', description: 'Add a dialogue line with automatic lip-sync cues.', requiredParams: ['characterId', 'text'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, text: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, emotion: { type: 'string' } } } },
   { name: 'assign_voice', category: 'audio', description: 'Assign a voice profile to a character.', requiredParams: ['characterId', 'voiceProfileId'], inputSchema: { type: 'object', properties: { characterId: { type: 'string' }, voiceProfileId: { type: 'string' } } } },
@@ -480,7 +481,13 @@ export function executeMcpTool(
       return { ok: true, tool: toolName, document: next, data: shot.cameraKeyframes };
     }
     case 'preview_animation':
-      return { ok: true, tool: toolName, document: doc, data: { time: Number(args.time ?? 0), duration: doc.project.duration } };
+      return { ok: true, tool: toolName, document: doc, data: renderAnimationPreview(doc, {
+        time: args.time === undefined ? undefined : Number(args.time),
+        start: args.start === undefined ? undefined : Number(args.start),
+        end: args.end === undefined ? undefined : Number(args.end),
+        fps: args.fps === undefined ? undefined : Number(args.fps),
+        maxFrames: args.maxFrames === undefined ? undefined : Number(args.maxFrames),
+      }) };
 
     case 'add_dialogue': {
       const start = Number(args.start ?? 0);
