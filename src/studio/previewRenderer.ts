@@ -18,7 +18,7 @@ export function getPreviewCharacterBaseX(index: number, count: number) {
 }
 
 export function getPreviewCharacterX(baseX: number, offset: number, width: number) {
-  return Math.max(width * 0.15, Math.min(width * 0.85, width * (baseX + offset)));
+  return Math.max(width * 0.15, Math.min(width * 0.85, width * (baseX + offset * 0.25)));
 }
 
 export function getPreviewPropTop(y: number, size: number) {
