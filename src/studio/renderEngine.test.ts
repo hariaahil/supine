@@ -5,7 +5,7 @@ import { getPreviewDimensions, getRenderDimensions, getScenePalette, resolveScen
 
 describe('scene-aware render timeline', () => {
   it('maps configured output resolutions and aspect ratios correctly', () => {
-    expect(getRenderDimensions({ resolution: '1080p', aspectRatio: '9:16' })).toEqual({ width: 608, height: 1080 });
+    expect(getRenderDimensions({ resolution: '1080p', aspectRatio: '9:16' })).toEqual({ width: 1080, height: 1920 });
     expect(getRenderDimensions({ resolution: '1080p', aspectRatio: '16:9' })).toEqual({ width: 1920, height: 1080 });
     expect(getRenderDimensions({ resolution: '4k', aspectRatio: '1:1' })).toEqual({ width: 2160, height: 2160 });
     expect(getPreviewDimensions({ aspectRatio: '16:9' })).toEqual({ width: 960, height: 540 });
