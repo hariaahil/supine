@@ -232,7 +232,7 @@ export function executeMcpTool(
       next.scenes.push(scene);
       const sceneTrack = ensureTimelineTrack('video', 'Scenes');
       const start = sceneTrack.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
-      const duration = Math.max(4, Math.min(8, next.project.duration - start));
+      const duration = next.project.duration - start;
       if (duration <= 0) return { ok: false, tool: toolName, document: doc, error: 'Project duration has no remaining space for another scene.' };
       upsertTimelineClip('video', 'Scenes', { id: scene.id, name: scene.title, start, duration, color: '#3978aa' });
       return { ok: true, tool: toolName, document: next, data: scene };
