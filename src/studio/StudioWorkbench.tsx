@@ -590,9 +590,9 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
                   FPS
                   <select
                     value={doc.renderSettings.fps}
-                    onChange={e => setDoc(p => ({ ...p, renderSettings: { ...p.renderSettings, fps: Number(e.target.value) as 24 | 30 | 60 } }))}
+                    onChange={e => setDoc(p => ({ ...p, renderSettings: { ...p.renderSettings, fps: Number(e.target.value) as 12 | 24 | 30 | 60 } }))}
                   >
-                    {[24, 30, 60].map(f => <option key={f} value={f}>{f}</option>)}
+                    {[12, 24, 30, 60].map(f => <option key={f} value={f}>{f}</option>)}
                   </select>
                 </label>
                 <label className="hub-field">
