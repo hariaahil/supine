@@ -4,6 +4,7 @@ export type NativeAssetKind = 'character' | 'background' | 'prop';
 export interface NativeAssetResult {
   asset: AssetItem;
   dataUrl: string;
+  characterViews?: { front: string; side: string; back: string; turnaround: string };
 }
 
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
@@ -51,7 +52,20 @@ export function generateCharacterArtwork(character: CharacterAsset): NativeAsset
   `;
   const svg = wrapSvg(character.name, body);
   const dataUrl = svgUrl(svg);
-  return { dataUrl, asset: { id: `art-${character.id}`, name: `${character.name} — Native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v1', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
+  const sideBody = body
+    .replace('rx="145" ry="175"', 'rx="105" ry="175"')
+    .replace('<ellipse cx="569" cy="390" rx="20" ry="27" fill="#fff"/>', '')
+    .replace('<circle cx="564" cy="394" r="10" fill="#27364b"/>', '')
+    .replace('M512 390 L495 440 L520 445', 'M512 390 L530 440 L510 445');
+  const backBody = body
+    .replace('<ellipse cx="455" cy="390" rx="20" ry="27" fill="#fff"/>', '')
+    .replace('<ellipse cx="569" cy="390" rx="20" ry="27" fill="#fff"/>', '')
+    .replace('<circle cx="460" cy="394" r="10" fill="#27364b"/>', '')
+    .replace('<circle cx="564" cy="394" r="10" fill="#27364b"/>', '');
+  const side = svgUrl(wrapSvg(character.name + ' side view', sideBody));
+  const back = svgUrl(wrapSvg(character.name + ' back view', backBody));
+  const turnaround = svgUrl(wrapSvg(character.name + ' turnaround', '<g transform="translate(-340 0) scale(.66 1)">' + body + '</g><g transform="translate(0 0) scale(.66 1)">' + sideBody + '</g><g transform="translate(340 0) scale(.66 1)">' + backBody + '</g>', 1536, 1024));
+  return { dataUrl, characterViews: { front: dataUrl, side, back, turnaround }, asset: { id: `art-${character.id}`, name: `${character.name} — Native 2D artwork`, category: 'character', tags: ['native-2d', 'procedural', character.role ?? 'character'], version: character.version, dataUrl, metadata: { status: 'ready', provider: 'manual', model: 'frameforge-native-svg-v1', mimeType: 'image/svg+xml', width: 1024, height: 1024, prompt: [character.name, character.role, character.personality].filter(Boolean).join(', '), createdAt: new Date().toISOString() } } };
 }
 
 export function generateEnvironmentArtwork(scene: SceneSpec): NativeAssetResult {
