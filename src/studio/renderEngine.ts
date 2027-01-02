@@ -164,7 +164,7 @@ function drawCelLayer(ctx: CanvasRenderingContext2D, url: string, x: number, y: 
   if (!img.complete || !img.naturalWidth) return false;
   const unit = scale / 1024;
   ctx.save();
-  ctx.translate(x + (pivot.x - 512) * unit, y - 250 * unit + (pivot.y - 512) * unit);
+  ctx.translate(x + (pivot.x - 512) * unit, y + (pivot.y - 1024) * unit);
   ctx.rotate(rotation * Math.PI / 180);
   ctx.drawImage(img, -pivot.x * unit, -pivot.y * unit, 1024 * unit, 1024 * unit);
   ctx.restore();
