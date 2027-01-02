@@ -61,7 +61,8 @@ function assetUrl(doc: StudioDocument, id?: string) {
 function renderFrame(doc: StudioDocument, time: number, width: number, height: number) {
   const { scene, shot, localTime } = sceneAt(doc, time);
   const [sky, horizon, ground] = palettes[scene?.timeOfDay ?? 'day'] ?? palettes.day;
-  const bg = assetUrl(doc, scene?.backgroundAssetId);
+  const sequenceFrame = scene?.frameSequence?.filter(frame => frame.time <= localTime + 1e-7).at(-1) ?? scene?.frameSequence?.[0];
+  const bg = assetUrl(doc, sequenceFrame?.assetId ?? scene?.backgroundAssetId);
   const camera = shot ? sampleCamera(shot.cameraKeyframes, localTime - shot.start) : undefined;
   const cameraTransform = camera
     ? `translate(${width/2 + camera.x*width} ${height/2 + camera.y*height}) rotate(${camera.rotation}) scale(${clamp(camera.zoom,.5,3)}) translate(${-width/2} ${-height/2})`
