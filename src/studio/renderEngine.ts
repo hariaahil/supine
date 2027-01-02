@@ -161,6 +161,10 @@ function drawImage(ctx:CanvasRenderingContext2D,url:string,x:number,y:number,max
   let img=imageCache.get(url);if(!img){img=new Image();imageCache.set(url,img);img.onload=()=>onReady?.();img.onerror=()=>imageCache.delete(url);img.src=url;}
   if(img.complete&&img.naturalWidth){const k=Math.min(maxW/img.naturalWidth,maxH/img.naturalHeight);ctx.drawImage(img,x-img.naturalWidth*k/2,y-img.naturalHeight*k,img.naturalWidth*k,img.naturalHeight*k);return true;}return false;
 }
+function drawImageCentered(ctx:CanvasRenderingContext2D,url:string,x:number,y:number,maxW:number,maxH:number,onReady?:()=>void) {
+  let img=imageCache.get(url);if(!img){img=new Image();imageCache.set(url,img);img.onload=()=>onReady?.();img.onerror=()=>imageCache.delete(url);img.src=url;}
+  if(img.complete&&img.naturalWidth){const k=Math.min(maxW/img.naturalWidth,maxH/img.naturalHeight);ctx.drawImage(img,x-img.naturalWidth*k/2,y-img.naturalHeight*k/2,img.naturalWidth*k,img.naturalHeight*k);return true;}return false;
+}
 export function resolveSceneAtTime(project:StudioProject,doc:StudioDocument,time:number) {const t=clamp(time,0,project.duration);const activeVideo=project.tracks.find(track=>track.kind==='video')?.clips.filter(clip=>t>=clip.start&&t<clip.start+clip.duration).sort((a,b)=>b.start-a.start)[0];const scene=doc.scenes.find(item=>item.id===activeVideo?.id)??doc.scenes.find(item=>item.shots.some(shot=>t>=shot.start&&t<shot.start+shot.duration));const sceneStart=activeVideo?.start??0;const localTime=t-sceneStart;const activeShot=scene?.shots.filter(shot=>localTime>=shot.start&&localTime<shot.start+shot.duration).sort((a,b)=>b.start-a.start)[0];return {scene,sceneStart,localTime,activeShot};}
 function drawCelLayer(ctx: CanvasRenderingContext2D, url: string, x: number, y: number, scale: number, pivot: { x: number; y: number }, rotation: number, onReady?: () => void) {
   let img = imageCache.get(url);
@@ -213,7 +217,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   ctx.save();
   if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
   if(scene){
-    (scene.props ?? []).forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=resolveAssetUrl(doc,assets,prop.assetId),size=getPropRenderSize(prop.scale,Math.min(w,h));if(!asset||!drawImage(ctx,asset,px,py,size,size,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
+    (scene.props ?? []).forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=resolveAssetUrl(doc,assets,prop.assetId),size=getPropRenderSize(prop.scale,Math.min(w,h));if(!asset||!drawImageCentered(ctx,asset,px,py,size,size,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
     const activeClips=project.tracks.filter(tr=>tr.kind==='character').flatMap(tr=>tr.clips.filter(c=>t>=c.start&&t<c.start+c.duration));
     const sceneChars=(scene.characterIds ?? []).map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
     const visible=sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
@@ -224,7 +228,8 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       if(clip)usedClipIds.add(clip.id);
       const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
       const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
-      const x=w*(chars.length===1?.5:(i===0?.34:.66))+tr.x*w;
+      const baseX=chars.length===1?.5:chars.length===2?(i===0?.34:.66):.2+(i/(chars.length-1))*.6;
+      const x=w*baseX+tr.x*w;
       const y=h*.79+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
       const imageUrl=assets[ch.id]??ch.views.front??resolveAssetUrl(doc,assets,ch.id);
