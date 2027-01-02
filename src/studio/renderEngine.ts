@@ -131,7 +131,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
     const chars=visible.length?visible:sceneChars;
     const usedClipIds=new Set<string>();
     chars.forEach((ch,i)=>{
-      const clip=activeClips.find(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase()));
+      const clip=[...activeClips].sort((a,b)=>b.start-a.start).find(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase()));
       if(clip)usedClipIds.add(clip.id);
       const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
       const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
