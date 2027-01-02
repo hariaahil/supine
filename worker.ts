@@ -190,8 +190,8 @@ export class StudioStateDO {
         message: error instanceof Error ? error.message : String(error),
       });
     }
-    await this.state.storage.put('projects', store);
-    await this.state.storage.put('document', doc);
+    // Supabase is the sole persistent store. Avoid Durable Object storage writes,
+    // which are quota-limited on the free tier; the DO only serializes requests.
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -228,38 +228,25 @@ export class StudioStateDO {
           message: error instanceof Error ? error.message : String(error),
         });
       }
-      const storedDoc = await this.state.storage.get<StudioDocument>('document');
       const isStudioDocument = (value: unknown): value is StudioDocument => {
         if (!value || typeof value !== 'object') return false;
         const candidate = value as Partial<StudioDocument>;
         return !!candidate.project && typeof candidate.project.id === 'string' &&
           Array.isArray(candidate.project.tracks);
       };
-      let store: ProjectStore | undefined;
-      if (remoteState) {
-        store = { activeProjectId: remoteState.active_project_id!, items: remoteState.projects! };
-      } else {
-        const cached = await this.state.storage.get<unknown>('projects');
-        if (cached && typeof cached === 'object' && Array.isArray((cached as Partial<ProjectStore>).items)) {
-          const candidate = cached as ProjectStore;
-          const validItems = candidate.items.filter(isStudioDocument);
-          if (validItems.length) {
-            store = {
-              activeProjectId: typeof candidate.activeProjectId === 'string' ? candidate.activeProjectId : validItems[0].project.id,
-              items: validItems,
-            };
+      // Supabase is canonical; do not read or write Durable Object storage.
+      // Durable Object is used only as a per-workspace request serializer.
+      const remoteProjects = Array.isArray(remoteState?.projects)
+        ? remoteState.projects.filter(isStudioDocument)
+        : [];
+      const fallback = normalizeStudioDocument(createInitialStudioDocument());
+      let store: ProjectStore = remoteProjects.length
+        ? {
+            activeProjectId: typeof remoteState?.active_project_id === 'string'
+              ? remoteState.active_project_id : remoteProjects[0].project.id,
+            items: remoteProjects.map(normalizeStudioDocument),
           }
-        } else if (Array.isArray(cached)) {
-          const validItems = cached.filter(isStudioDocument);
-          if (validItems.length) store = { activeProjectId: validItems[0].project.id, items: validItems };
-        } else if (isStudioDocument(cached)) {
-          store = { activeProjectId: cached.project.id, items: [cached] };
-        }
-        if (!store) {
-          const legacy = normalizeStudioDocument(isStudioDocument(storedDoc) ? storedDoc : createInitialStudioDocument());
-          store = { activeProjectId: legacy.project.id, items: [legacy] };
-        }
-      }
+        : { activeProjectId: fallback.project.id, items: [fallback] };
       store.items = store.items.filter(isStudioDocument).map(normalizeStudioDocument);
       if (!store.items.length) {
         const fallback = normalizeStudioDocument(createInitialStudioDocument());
@@ -271,13 +258,9 @@ export class StudioStateDO {
       }
       const activeIndex = store.items.findIndex(item => item.project.id === store!.activeProjectId);
       let doc = store.items[activeIndex] ?? store.items[0];
-      if (!remoteState) {
-        console.info('Migrating existing Studio state into Supabase', { projectCount: store.items.length, activeProjectId: store.activeProjectId });
+      if (!remoteState || !remoteProjects.length) {
+        console.info('Initializing empty Supabase Studio workspace', { activeProjectId: store.activeProjectId });
         await this.persistStore(store, doc);
-        console.info('Studio state migration into Supabase attempted', { projectCount: store.items.length });
-      } else {
-        await this.state.storage.put('projects', store);
-        await this.state.storage.put('document', doc);
       }
 
       // Same-origin document API used by the Studio UI. MCP tools and the
