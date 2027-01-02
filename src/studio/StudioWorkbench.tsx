@@ -126,7 +126,8 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
 
   // Scene & Shot form state
   const [newSceneTitle, setNewSceneTitle] = useState('');
-  const [newSceneLocation, setNewSceneLocation] = useState('');\n  const [newPropName, setNewPropName] = useState('');
+  const [newSceneLocation, setNewSceneLocation] = useState('');
+  const [newPropName, setNewPropName] = useState('');
   const [newShotTitle, setNewShotTitle] = useState('');
   const [newShotType, setNewShotType] = useState<ShotType>('medium');
   const [selectedSceneId, setSelectedSceneId] = useState<string>(doc.scenes[0]?.id ?? '');
