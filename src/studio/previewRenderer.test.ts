@@ -80,8 +80,8 @@ describe('real animation frame preview renderer', () => {
     if (!sequence.ok) throw new Error(sequence.error);
     doc = sequence.document;
     const preview = renderAnimationPreview(doc, { start: 0, end: 3, fps: 1, maxFrames: 4 });
-    expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('#112233');
-    expect(decodeURIComponent(preview.frames[2].dataUrl.split(',')[1])).toContain('#334455');
+    expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('%23112233');
+    expect(decodeURIComponent(preview.frames[2].dataUrl.split(',')[1])).toContain('%23334455');
     expect(decodeURIComponent(preview.frames[3].dataUrl.split(',')[1])).toContain('#334455');
   });
 
