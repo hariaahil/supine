@@ -349,3 +349,35 @@ describe('MCP camera keyframe editing', () => {
     expect(invalid.ok).toBe(false);
   });
 });
+
+
+describe('MCP shot character cast', () => {
+  it('updates shot cast using only characters assigned to the scene', () => {
+    let doc = createInitialStudioDocument('Shot cast test');
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-cast', title: 'Court', location: 'Palace' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const first = executeMcpTool(doc, 'create_character', { id: 'char-cast-a', name: 'Akbar' });
+    if (!first.ok) throw new Error(first.error);
+    doc = first.document;
+    const second = executeMcpTool(doc, 'create_character', { id: 'char-cast-b', name: 'Birbal' });
+    if (!second.ok) throw new Error(second.error);
+    doc = second.document;
+    const third = executeMcpTool(doc, 'create_character', { id: 'char-cast-c', name: 'Extra' });
+    if (!third.ok) throw new Error(third.error);
+    doc = third.document;
+    for (const characterId of ['char-cast-a', 'char-cast-b']) {
+      const assigned = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-cast', characterId });
+      if (!assigned.ok) throw new Error(assigned.error);
+      doc = assigned.document;
+    }
+    const created = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-cast', title: 'Two shot', start: 0, duration: 4 });
+    if (!created.ok) throw new Error(created.error);
+    const result = executeMcpTool(created.document, 'update_shot', {
+      sceneId: 'scene-cast', shotId: (created.data as { id: string }).id,
+      characterIds: ['char-cast-a', 'char-cast-b', 'char-cast-c', 'char-cast-a'],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.document.scenes[0].shots[0].characterIds).toEqual(['char-cast-a', 'char-cast-b']);
+  });
+});
