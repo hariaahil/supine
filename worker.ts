@@ -214,7 +214,22 @@ export class StudioStateDO {
         try {
           const payload = await request.json() as { action?: string; projectId?: string; name?: string };
           const action = payload.action;
-          if (action === 'create') {
+          if (action === 'delete-all') {
+            // Replace the entire workspace with one clean starter project. The old
+            // project documents, timelines, characters, scenes, assets and render jobs
+            // are removed from the canonical Neon JSON and Durable Object snapshots.
+            const fresh = createInitialStudioDocument('Untitled Project');
+            fresh.project.id = crypto.randomUUID();
+            fresh.project.tracks = fresh.project.tracks.map(track => ({ ...track, clips: [] }));
+            fresh.scenes = [];
+            fresh.characters = [];
+            fresh.dialogue = [];
+            fresh.assets = [];
+            fresh.renderJobs = [];
+            fresh.screenplay = { ...fresh.screenplay, acts: [], rawText: '' };
+            store.items = [fresh];
+            store.activeProjectId = fresh.project.id;
+          } else if (action === 'create') {
             const fresh = createInitialStudioDocument(payload.name?.trim() || 'Untitled Project');
             fresh.project.id = crypto.randomUUID();
             fresh.project.tracks = fresh.project.tracks.map(track => ({ ...track, clips: [] }));
