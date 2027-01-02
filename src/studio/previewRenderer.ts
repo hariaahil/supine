@@ -70,7 +70,9 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
   const sceneBg = bg
     ? `<image href="${bg}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/>`
     : `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${horizon}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#sky)"/><circle cx="${width*.78}" cy="${height*.17}" r="${Math.min(width,height)*.055}" fill="${scene?.timeOfDay==='night'?'#e8e9e5':'#ffe3a0'}"/><path d="M0 ${height*.72} Q${width*.25} ${height*.60} ${width*.5} ${height*.72} T${width} ${height*.70} V${height} H0Z" fill="${ground}"/>`;
-  const props = (scene?.props ?? []).map(p => {
+  // A frameSequence contains complete, already-composited frames. Do not redraw
+  // editable foreground props or characters over those pixels.
+  const props = sequenceFrame ? '' : (scene?.props ?? []).map(p => {
     const src = assetUrl(doc,p.assetId);
     const x = width*(.5+p.x), y = height*(.55+p.y), size = Math.min(width,height)*.25*clamp(p.scale,.2,4);
     return src ? `<image href="${src}" x="${x-size/2}" y="${getPreviewPropTop(y,size)}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" transform="rotate(${p.rotation} ${x} ${y})"/>`
@@ -81,7 +83,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
   const activeClips = characterTrack.filter(c=>time>=c.start&&time<c.start+c.duration);
   const visible = sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
   const chars = visible.length ? visible : sceneChars;
-  const characters = chars.map((ch,i) => {
+  const characters = sequenceFrame ? '' : chars.map((ch,i) => {
     const clip = [...activeClips].sort((a,b)=>b.start-a.start).find(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase()));
     const ct = clip ? clamp(time-clip.start,0,clip.duration) : 0;
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
