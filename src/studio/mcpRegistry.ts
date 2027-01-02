@@ -5,6 +5,7 @@ import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotion
 import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
 import { validateStudioDocument } from './qaEngine';
 import { createScene, createShot } from './sceneEngine';
+import { generateCharacterArtwork, generateEnvironmentArtwork, generatePropArtwork } from './assetEngine';
 import type {
   CharacterRig,
   ExpressionName,
@@ -115,7 +116,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
-  { name: 'create_shot', category: 'scenes', description: 'Create a shot inside a scene with auto-framing.', requiredParams: ['sceneId', 'title'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
+  { name: 'generate_scene_art', category: 'scenes', description: 'Generate a layered native 2D SVG environment background from the scene location, time and weather, then attach it to the scene.', requiredParams: ['sceneId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } } } },\n  { name: 'generate_prop_art', category: 'scenes', description: 'Generate a reusable native 2D SVG prop artwork and attach it to a scene prop.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' } } } },\n  { name: 'create_shot', category: 'scenes', description: 'Create a shot inside a scene with auto-framing.', requiredParams: ['sceneId', 'title'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, title: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
   // ANIMATION
   { name: 'animate_character', category: 'animation', description: 'Apply a motion preset to a character clip.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
   { name: 'apply_motion_preset', category: 'animation', description: 'Alias to apply a reusable motion preset.', requiredParams: ['clipId', 'preset'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, preset: { type: 'string' } } } },
