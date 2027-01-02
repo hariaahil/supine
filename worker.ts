@@ -144,6 +144,20 @@ function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string
   return { type: 'image', ...imageDataFromDataUrl(dataUrl) };
 }
 
+async function safeStudioFetch(env: Env, request: Request): Promise<Response> {
+  try {
+    const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
+    return await env.STUDIO_STATE.get(id).fetch(request);
+  } catch (error) {
+    const detail = error instanceof Error ? error.stack || error.message : String(error);
+    console.error('Studio state request failed before a response was produced', {
+      path: new URL(request.url).pathname,
+      detail,
+    });
+    return jsonResponse({ error: 'Studio state request failed.', detail }, 502);
+  }
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -511,10 +525,9 @@ export default {
     }
 
     if (url.pathname === '/api/studio' && ['GET', 'PUT', 'POST'].includes(request.method)) {
-      const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
       const target = new URL(request.url);
       target.pathname = '/document';
-      return env.STUDIO_STATE.get(id).fetch(new Request(target, request));
+      return safeStudioFetch(env, new Request(target, request));
     }
 
     // Keep the Studio UI at the root domain. Only the trailing-slash MCP
@@ -534,8 +547,7 @@ export default {
     }
 
     if (url.pathname === '/mcp' && request.method === 'POST') {
-      const id = env.STUDIO_STATE.idFromName('supine-studio-primary');
-      return env.STUDIO_STATE.get(id).fetch(request);
+      return safeStudioFetch(env, request);
     }
 
     return env.ASSETS.fetch(request);
