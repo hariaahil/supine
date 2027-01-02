@@ -128,7 +128,7 @@ function normalizeStudioDocument(input: StudioDocument): StudioDocument {
 
 /** Convert a renderer data URL into an MCP image-content payload so the
  * connected model can inspect pixels instead of receiving opaque SVG strings. */
-function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string; mimeType: string } {
+function imageDataFromDataUrl(dataUrl: string): { data: string; mimeType: string } {
   const separator = dataUrl.indexOf(',');
   if (separator < 0) throw new Error('Invalid frame data URL.');
   const mimeType = dataUrl.slice(5, dataUrl.indexOf(';', 5));
@@ -139,7 +139,11 @@ function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
   }
-  return { type: 'image', data: btoa(binary), mimeType };
+  return { data: btoa(binary), mimeType };
+}
+
+function imageContentFromDataUrl(dataUrl: string): { type: 'image'; data: string; mimeType: string } {
+  return { type: 'image', ...imageDataFromDataUrl(dataUrl) };
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -388,9 +392,12 @@ export class StudioStateDO {
           const preview = result.data as {
             start: number; end: number; fps: number; duration: number;
             width: number; height: number;
-            frames: Array<{ index: number; time: number; width: number; height: number; dataUrl: string }>;
+            frames: Array<{ index: number; time: number; width: number; height: number; dataUrl: string; mimeType: string }>;
+            contactSheet: { width: number; height: number; columns: number; rows: number; dataUrl: string; mimeType: string };
             sceneIds: string[]; characterIds: string[];
           };
+          const includeFrameData = args.includeFrameData === true;
+          const includeContactSheetData = args.includeContactSheetData === true;
           content.push({
             type: 'text',
             text: JSON.stringify({
@@ -401,16 +408,33 @@ export class StudioStateDO {
                 duration: preview.duration, width: preview.width, height: preview.height,
                 frameCount: preview.frames.length,
                 sceneIds: preview.sceneIds, characterIds: preview.characterIds,
-                instruction: 'Inspect every following image in order. Each image is one actual rendered frame. Report defects by frame index and timestamp, then use the animation/camera MCP tools to correct them and call preview_animation again to verify.',
+                frameDataIncluded: includeFrameData,
+                contactSheetDataIncluded: includeContactSheetData,
+                instruction: 'Inspect every returned frame in order. Each image is an actual rendered frame. Report defects by frame index and timestamp, then correct, replace or recreate the affected shot and re-render.',
               },
               frames: preview.frames.map(frame => ({
                 index: frame.index, time: frame.time, width: frame.width, height: frame.height,
+                ...(includeFrameData ? { mimeType: frame.mimeType, imageData: imageDataFromDataUrl(frame.dataUrl).data } : {}),
               })),
+              ...(includeContactSheetData ? {
+                contactSheet: {
+                  width: preview.contactSheet.width, height: preview.contactSheet.height,
+                  columns: preview.contactSheet.columns, rows: preview.contactSheet.rows,
+                  mimeType: preview.contactSheet.mimeType,
+                  imageData: imageDataFromDataUrl(preview.contactSheet.dataUrl).data,
+                },
+              } : {}),
             }, null, 2),
           });
-          for (const frame of preview.frames) {
-            content.push({ type: 'text', text: `FRAME ${frame.index} — ${frame.time.toFixed(3)}s` });
-            content.push(imageContentFromDataUrl(frame.dataUrl));
+          if (includeContactSheetData) {
+            content.push({ type: 'text', text: 'CONTACT SHEET — all requested frames in timeline order' });
+            content.push(imageContentFromDataUrl(preview.contactSheet.dataUrl));
+          }
+          if (includeFrameData || !includeContactSheetData) {
+            for (const frame of preview.frames) {
+              content.push({ type: 'text', text: `FRAME ${frame.index} — ${frame.time.toFixed(3)}s` });
+              content.push(imageContentFromDataUrl(frame.dataUrl));
+            }
           }
         } else {
           content.push({
