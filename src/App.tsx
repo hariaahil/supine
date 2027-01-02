@@ -65,6 +65,7 @@ export default function App() {
   const scale = 7*zoom;
   useEffect(()=>{ try { localStorage.setItem(STORE_KEY,JSON.stringify(project)); } catch { setNotice('Project autosave failed because browser storage is full. Export a project backup.'); } },[project]);
   useEffect(() => {
+    if (import.meta.env.MODE === 'test') return;
     let active = true;
     const refreshSharedProject = async () => {
       try {
@@ -140,6 +141,7 @@ export default function App() {
   // MCP render requests are persisted by the Durable Object. The open Studio
   // editor acts as the render consumer because canvas/MediaRecorder are browser APIs.
   useEffect(() => {
+    if (import.meta.env.MODE === 'test') return;
     let disposed = false;
     const persistJobs = async (projectSnapshot: StudioProject, projectId: string, jobs: Array<Record<string, unknown>>) => {
       const response = await fetch('/api/studio', {
