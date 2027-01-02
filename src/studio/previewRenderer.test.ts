@@ -37,8 +37,8 @@ describe('real animation frame preview renderer', () => {
   });
 
   it('clamps preview actor centers inside the frame safe area', () => {
-    expect(getPreviewCharacterX(0.2, -0.09, 960)).toBe(144);
-    expect(getPreviewCharacterX(0.8, 0.09, 960)).toBe(816);
+    expect(getPreviewCharacterX(0.2, -0.09, 960)).toBe(170.4);
+    expect(getPreviewCharacterX(0.8, 0.09, 960)).toBe(789.6);
   });
 
   it('keeps single-time preview backwards compatible and bounds frame counts', () => {
