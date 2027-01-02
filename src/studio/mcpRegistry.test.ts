@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialStudioDocument, executeMcpTool } from './mcpRegistry';
+
+describe('MCP-to-editor timeline synchronization', () => {
+  it('creates a Scenes timeline clip when an MCP scene is created', () => {
+    const result = executeMcpTool(createInitialStudioDocument('Sync test'), 'create_scene', {
+      title: 'Station arrival',
+      location: 'Countryside station',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const scene = result.data as { id: string; title: string };
+    const sceneTrack = result.document.project.tracks.find(track => track.kind === 'video');
+    expect(sceneTrack?.clips).toHaveLength(1);
+    expect(sceneTrack?.clips[0]).toMatchObject({
+      id: scene.id,
+      name: scene.title,
+      start: 0,
+      duration: 8,
+    });
+  });
+
+  it('extends the scene timeline clip when a shot is added', () => {
+    let doc = createInitialStudioDocument('Sync test');
+    const created = executeMcpTool(doc, 'create_scene', { title: 'Station arrival', location: 'Station' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+
+    const sceneId = doc.scenes[0].id;
+    const result = executeMcpTool(doc, 'create_shot', {
+      sceneId,
+      title: 'Train enters frame',
+      start: 2,
+      duration: 8,
+      shotType: 'wide',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const sceneClip = result.document.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === sceneId);
+    expect(sceneClip?.duration).toBe(10);
+    expect(result.document.scenes[0].shots).toHaveLength(1);
+  });
+
+  it('creates a character timeline clip when a character is added to a scene', () => {
+    let doc = createInitialStudioDocument('Sync test');
+    const characterResult = executeMcpTool(doc, 'create_character', { id: 'char-milo', name: 'Milo' });
+    if (!characterResult.ok) throw new Error(characterResult.error);
+    doc = characterResult.document;
+    const sceneResult = executeMcpTool(doc, 'create_scene', { title: 'Platform', location: 'Station' });
+    if (!sceneResult.ok) throw new Error(sceneResult.error);
+    doc = sceneResult.document;
+
+    const result = executeMcpTool(doc, 'add_character_to_scene', {
+      sceneId: doc.scenes[0].id,
+      characterId: 'char-milo',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const characterTrack = result.document.project.tracks.find(track => track.kind === 'character');
+    expect(characterTrack?.clips).toHaveLength(1);
+    expect(characterTrack?.clips[0]).toMatchObject({
+      id: `scene-character-${doc.scenes[0].id}-char-milo`,
+      name: 'Milo',
+      start: 0,
+      duration: 8,
+    });
+  });
+
+  it('creates a Dialogue timeline clip with the same timing as the dialogue record', () => {
+    let doc = createInitialStudioDocument('Sync test');
+    const characterResult = executeMcpTool(doc, 'create_character', { id: 'char-milo', name: 'Milo' });
+    if (!characterResult.ok) throw new Error(characterResult.error);
+    doc = characterResult.document;
+
+    const result = executeMcpTool(doc, 'add_dialogue', {
+      characterId: 'char-milo',
+      text: 'All aboard!',
+      start: 1,
+      duration: 3,
+      emotion: 'happy',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const line = result.data as { id: string };
+    const dialogueTrack = result.document.project.tracks.find(track => track.kind === 'voice');
+    expect(dialogueTrack?.clips).toHaveLength(1);
+    expect(dialogueTrack?.clips[0]).toMatchObject({
+      id: line.id,
+      name: 'Milo: All aboard!',
+      start: 1,
+      duration: 3,
+      color: '#ad7a3d',
+    });
+  });
+
+  it('updates the timeline scene label when the scene is renamed', () => {
+    let doc = createInitialStudioDocument('Sync test');
+    const created = executeMcpTool(doc, 'create_scene', { title: 'Old title', location: 'Station' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+
+    const result = executeMcpTool(doc, 'update_scene', { sceneId: doc.scenes[0].id, title: 'New title' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.document.project.tracks.find(track => track.kind === 'video')?.clips[0].name).toBe('New title');
+  });
+});
