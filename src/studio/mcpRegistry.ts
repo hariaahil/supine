@@ -70,17 +70,29 @@ export function normalizeStudioDocument(document: StudioDocument): StudioDocumen
   const known = new Set(profiles.map(profile => profile.id));
   for (const line of document.dialogue ?? []) {
     if (!line.voiceProfileId || known.has(line.voiceProfileId)) continue;
-    profiles.push({
-      id: line.voiceProfileId,
-      name: line.voiceProfileId === 'voice-narrator' ? 'Default Narrator' : 'Imported Voice',
-      pitch: 1,
-      rate: 1,
-      lang: 'en-US',
-      tone: 'neutral',
-    });
+    profiles.push({ id: line.voiceProfileId, name: line.voiceProfileId === 'voice-narrator' ? 'Default Narrator' : 'Imported Voice', pitch: 1, rate: 1, lang: 'en-US', tone: 'neutral' });
     known.add(line.voiceProfileId);
   }
-  return { ...document, voiceProfiles: profiles };
+  const videoClips = document.project.tracks.find(track => track.kind === 'video')?.clips ?? [];
+  const dialogueByShot = new Map<string, string[]>();
+  for (const line of document.dialogue ?? []) {
+    const activeSceneClip = videoClips.filter(clip => line.start >= clip.start && line.start < clip.start + clip.duration).sort((a, b) => b.start - a.start)[0];
+    if (!activeSceneClip) continue;
+    const scene = document.scenes.find(item => item.id === activeSceneClip.id);
+    if (!scene) continue;
+    const localTime = line.start - activeSceneClip.start;
+    const shot = scene.shots.find(item => localTime >= item.start && localTime < item.start + item.duration);
+    if (shot) dialogueByShot.set(shot.id, [...(dialogueByShot.get(shot.id) ?? []), line.id]);
+  }
+  const scenes = document.scenes.map(scene => ({
+    ...scene,
+    shots: scene.shots.map(shot => ({
+      ...shot,
+      characterIds: shot.characterIds?.length ? shot.characterIds : [...scene.characterIds],
+      dialogueIds: shot.dialogueIds?.length ? shot.dialogueIds : (dialogueByShot.get(shot.id) ?? []),
+    })),
+  }));
+  return { ...document, voiceProfiles: profiles, scenes };
 }
 
 export const MCP_TOOLS: McpToolDefinition[] = [
