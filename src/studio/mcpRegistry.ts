@@ -127,6 +127,24 @@ export function executeMcpTool(
   const next: StudioDocument = structuredClone(doc);
   const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 
+  const ensureTimelineTrack = (kind: 'video' | 'character' | 'voice' | 'music' | 'sfx', name: string) => {
+    let track = next.project.tracks.find(item => item.kind === kind);
+    if (!track) {
+      track = { id: uid('track'), name, kind, clips: [] };
+      next.project.tracks.push(track);
+    }
+    return track;
+  };
+  const upsertTimelineClip = (kind: 'video' | 'character' | 'voice' | 'music' | 'sfx', name: string, clip: { id: string; name: string; start: number; duration: number; color: string }) => {
+    const track = ensureTimelineTrack(kind, name);
+    const index = track.clips.findIndex(item => item.id === clip.id);
+    if (index >= 0) track.clips[index] = { ...track.clips[index], ...clip };
+    else track.clips.push(clip);
+    track.clips.sort((a, b) => a.start - b.start);
+    return track.clips.find(item => item.id === clip.id)!;
+  };
+  const findSceneClip = (sceneId: string) => next.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === sceneId);
+
   switch (toolName) {
     case 'create_project': {
       const fresh = createInitialStudioDocument(String(args.name));
@@ -212,6 +230,11 @@ export function executeMcpTool(
         timeOfDay: (args.timeOfDay as 'day' | 'sunset' | 'night' | 'dawn') ?? 'day',
       });
       next.scenes.push(scene);
+      const sceneTrack = ensureTimelineTrack('video', 'Scenes');
+      const start = sceneTrack.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
+      const duration = Math.max(4, Math.min(8, next.project.duration - start));
+      if (duration <= 0) return { ok: false, tool: toolName, document: doc, error: 'Project duration has no remaining space for another scene.' };
+      upsertTimelineClip('video', 'Scenes', { id: scene.id, name: scene.title, start, duration, color: '#3978aa' });
       return { ok: true, tool: toolName, document: next, data: scene };
     }
     case 'update_scene': {
@@ -220,6 +243,8 @@ export function executeMcpTool(
       if (typeof args.title === 'string') scene.title = args.title;
       if (typeof args.timeOfDay === 'string') scene.timeOfDay = args.timeOfDay as typeof scene.timeOfDay;
       if (typeof args.weather === 'string') scene.weather = args.weather as typeof scene.weather;
+      const sceneClip = findSceneClip(scene.id);
+      if (sceneClip) sceneClip.name = scene.title;
       return { ok: true, tool: toolName, document: next, data: scene };
     }
     case 'add_background': {
@@ -239,7 +264,17 @@ export function executeMcpTool(
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
       if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
       const cid = String(args.characterId);
+      const character = next.characters.find(item => item.id === cid);
+      if (!character) return { ok: false, tool: toolName, document: doc, error: `Character "${cid}" not found.` };
       if (!scene.characterIds.includes(cid)) scene.characterIds.push(cid);
+      const sceneClip = findSceneClip(scene.id);
+      upsertTimelineClip('character', 'Characters', {
+        id: `scene-character-${scene.id}-${cid}`,
+        name: character.name,
+        start: sceneClip?.start ?? 0,
+        duration: sceneClip?.duration ?? Math.min(8, next.project.duration),
+        color: '#8058b8',
+      });
       return { ok: true, tool: toolName, document: next, data: scene };
     }
     case 'create_shot': {
@@ -254,6 +289,8 @@ export function executeMcpTool(
         shotType: (args.shotType as ShotType) ?? 'medium',
       });
       scene.shots.push(shot);
+      const sceneClip = findSceneClip(scene.id);
+      if (sceneClip) sceneClip.duration = Math.min(next.project.duration - sceneClip.start, Math.max(sceneClip.duration, shot.start + shot.duration));
       return { ok: true, tool: toolName, document: next, data: shot };
     }
 
@@ -330,6 +367,14 @@ export function executeMcpTool(
         lipSync: generateLipSyncCues(text, start, duration),
       };
       next.dialogue.push(line);
+      const character = next.characters.find(item => item.id === line.characterId);
+      upsertTimelineClip('voice', 'Dialogue', {
+        id: line.id,
+        name: character ? `${character.name}: ${text}` : text,
+        start,
+        duration,
+        color: '#ad7a3d',
+      });
       return { ok: true, tool: toolName, document: next, data: line };
     }
     case 'assign_voice': {
