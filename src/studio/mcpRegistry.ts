@@ -98,6 +98,8 @@ export function normalizeStudioDocument(document: StudioDocument): StudioDocumen
 }
 
 export const MCP_TOOLS: McpToolDefinition[] = [
+  // DIRECT REPLICATION PROTOCOL
+  { name: 'replicate_animation', category: 'production', description: 'Atomically reconstruct an editable animation from one structured FAIP v1 JSON specification. Send the complete scene, character, prop, shot, camera, keyframe, dialogue and timeline instructions in one MCP call; operations execute in order and the project is saved only if every operation succeeds.', requiredParams: ['spec'], inputSchema: { type: 'object', properties: { spec: { type: 'object', required: ['version','operations'], properties: { version: { type: 'string', enum: ['1.0'] }, name: { type: 'string' }, description: { type: 'string' }, operations: { type: 'array', minItems: 1, maxItems: 256, items: { type: 'object', required: ['tool','arguments'], properties: { tool: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } }, additionalProperties: false } } }, additionalProperties: false } } } },
   // PROJECT
   { name: 'create_project', category: 'project', description: 'Create a new Supine movie project.', requiredParams: ['name'], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
   { name: 'update_project', category: 'project', description: 'Update project metadata (name, duration).', requiredParams: [], inputSchema: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' } } } },
@@ -194,6 +196,56 @@ export function executeMcpTool(
   const findSceneClip = (sceneId: string) => next.project.tracks.find(track => track.kind === 'video')?.clips.find(clip => clip.id === sceneId);
 
   switch (toolName) {
+    case 'replicate_animation': {
+      const spec = args.spec;
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        return { ok: false, tool: toolName, document: doc, error: 'spec must be a FAIP v1 object.' };
+      }
+      const blueprint = spec as { version?: unknown; operations?: unknown; name?: unknown; description?: unknown };
+      if (blueprint.version !== '1.0') {
+        return { ok: false, tool: toolName, document: doc, error: 'Unsupported FAIP version. Expected 1.0.' };
+      }
+      if (!Array.isArray(blueprint.operations) || blueprint.operations.length < 1 || blueprint.operations.length > 256) {
+        return { ok: false, tool: toolName, document: doc, error: 'FAIP operations must contain between 1 and 256 instructions.' };
+      }
+      let working = structuredClone(doc);
+      const results: Array<{ index: number; tool: string; data?: unknown }> = [];
+      const forbidden = new Set(['replicate_animation', 'create_project', 'duplicate_project']);
+      for (let index = 0; index < blueprint.operations.length; index += 1) {
+        const operation = blueprint.operations[index] as { tool?: unknown; arguments?: unknown };
+        const operationTool = typeof operation?.tool === 'string' ? operation.tool : '';
+        if (!operationTool || forbidden.has(operationTool)) {
+          return { ok: false, tool: toolName, document: doc, error: `FAIP operation ${index + 1} uses a missing or disallowed tool "${operationTool}".` };
+        }
+        if (!operation.arguments || typeof operation.arguments !== 'object' || Array.isArray(operation.arguments)) {
+          return { ok: false, tool: toolName, document: doc, error: `FAIP operation ${index + 1} arguments must be an object.` };
+        }
+        const applied = executeMcpTool(working, operationTool, operation.arguments as Record<string, unknown>);
+        if (!applied.ok) {
+          return { ok: false, tool: toolName, document: doc, error: `FAIP operation ${index + 1} (${operationTool}) failed: ${applied.error ?? 'unknown error'}` };
+        }
+        working = applied.document;
+        results.push({ index: index + 1, tool: operationTool, data: applied.data });
+      }
+      working.project.revision = Math.max(working.project.revision, doc.project.revision) + 1;
+      working.historyMeta.savedAt = new Date().toISOString();
+      working.historyMeta.version = (working.historyMeta.version ?? 0) + 1;
+      return {
+        ok: true,
+        tool: toolName,
+        document: working,
+        data: {
+          protocol: 'FAIP',
+          version: '1.0',
+          name: typeof blueprint.name === 'string' ? blueprint.name : working.project.name,
+          description: typeof blueprint.description === 'string' ? blueprint.description : undefined,
+          operationCount: results.length,
+          results,
+          projectId: working.project.id,
+          revision: working.project.revision,
+        },
+      };
+    }
     case 'import_image_asset': {
       const name = String(args.name ?? '').trim();
       const dataUrl = String(args.dataUrl ?? '').trim();
