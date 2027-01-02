@@ -1,6 +1,7 @@
 import { upsertKeyframe, type TransformEasing } from '../animation';
 import { createRigMotionKeyframes, generateNaturalBlinks, sampleBonePose, sampleFacialState, type RigMotionPreset } from './rigAnimation';
 import { createBenchmarkStudioDocument } from './benchmarkScene';
+import { validateFvilDocument, compileFvilToSvg, svgToDataUrl } from './fvilEngine';
 import { initialProject } from '../project';
 import { createExtendedMotionKeyframes, generateLipSyncCues, type ExtendedMotionPreset } from './animationEngine';
 import { addCostume, applyExpression, createCharacter, createRigPreset } from './characterEngine';
@@ -139,6 +140,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'set_keyframe', category: 'animation', description: 'Insert or update a root transform keyframe on a clip, with optional easing, squash-and-stretch (scaleX/scaleY), and arcOffset.', requiredParams: ['clipId', 'time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, scaleX: { type: 'number' }, scaleY: { type: 'number' }, arcOffset: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in','ease-out','ease-in-out','hold','anticipate','overshoot'] } } } },
   { name: 'add_natural_blinks', category: 'animation', description: 'Generate natural periodic blinking facial keyframes across a character clip.', requiredParams: ['clipId'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, intervalSec: { type: 'number' }, startOffset: { type: 'number' } } } },
   { name: 'load_benchmark_scene', category: 'project', description: 'Load the 12-second original benchmark cartoon scene (Pip and the Twilight Lantern) with walk cycle, squash-and-stretch, blinking, 4 facial expressions, camera move, and glow VFX.', requiredParams: [], inputSchema: { type: 'object', properties: {} } },
+  { name: 'build_layered_artwork', category: 'characters', description: 'Build crisp, editable layered vector artwork using FVIL (paths, Bézier curves, ellipses, rects, polygons, lines, linear/radial gradients, blend modes, and reusable palette tokens). Optionally links each named layer as cel-<characterId>-<layerId> for bone-rigged animation, or attaches the composite as a scene background.', requiredParams: ['fvil'], inputSchema: { type: 'object', properties: { fvil: { type: 'object' }, assetId: { type: 'string' }, name: { type: 'string' }, characterId: { type: 'string' }, sceneId: { type: 'string' } } } },
   { name: 'offset_character_clip', category: 'animation', description: 'Apply a constant staging offset across every transform keyframe in a character clip so characters stay separated throughout the shot.', requiredParams: ['clipId'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, xOffset: { type: 'number' }, yOffset: { type: 'number' }, scaleMultiplier: { type: 'number' } } } },
   { name: 'set_bone_keyframe', category: 'animation', description: 'Animate one skeleton bone at a precise time. Bone angles are in degrees; supports arms, forearms, hands, thighs, shins, feet, torso, neck and head.', requiredParams: ['clipId','time','boneId','angle'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, boneId: { type: 'string' }, angle: { type: 'number' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
   { name: 'set_facial_keyframe', category: 'animation', description: 'Animate eyes, brows, blink, mouth, jaw and viseme on a character clip.', requiredParams: ['clipId','time'], inputSchema: { type: 'object', properties: { clipId: { type: 'string' }, time: { type: 'number' }, blink: { type: 'number' }, eyeDirX: { type: 'number' }, eyeDirY: { type: 'number' }, browLeft: { type: 'number' }, browRight: { type: 'number' }, mouthOpen: { type: 'number' }, mouthSmile: { type: 'number' }, jawDrop: { type: 'number' }, headTilt: { type: 'number' }, viseme: { type: 'string' }, easing: { type: 'string', enum: ['linear','ease-in-out','ease-out'] } } } },
@@ -691,6 +693,53 @@ export function executeMcpTool(
     case 'load_benchmark_scene': {
       const bench = createBenchmarkStudioDocument();
       return { ok: true, tool: toolName, document: bench, data: { projectId: bench.project.id, name: bench.project.name, duration: bench.project.duration, characterIds: bench.characters.map(c => c.id), sceneIds: bench.scenes.map(s => s.id) } };
+    }
+    case 'build_layered_artwork': {
+      const validation = validateFvilDocument(args.fvil);
+      if (!validation.ok || !validation.document) {
+        return { ok: false, tool: toolName, document: doc, error: `Invalid FVIL document: ${validation.errors.join(' ')}` };
+      }
+      const fvil = validation.document;
+      const baseId = typeof args.assetId === 'string' && args.assetId.trim() ? args.assetId.trim() : uid('fvil');
+      const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'Layered FVIL Artwork';
+      const compositeUrl = svgToDataUrl(compileFvilToSvg(fvil));
+      const now = new Date().toISOString();
+      const upsertAsset = (id: string, assetName: string, category: 'character' | 'background' | 'prop', dataUrl: string) => {
+        const idx = next.assets.findIndex(a => a.id === id);
+        const item = {
+          id,
+          name: assetName,
+          category,
+          tags: ['fvil', 'layered'],
+          version: idx >= 0 ? next.assets[idx].version + 1 : 1,
+          dataUrl,
+          metadata: { status: 'ready' as const, provider: 'custom' as const, model: 'fvil-1.0', mimeType: 'image/svg+xml', width: fvil.width, height: fvil.height, updatedAt: now },
+        };
+        if (idx >= 0) next.assets[idx] = item;
+        else next.assets.push(item);
+      };
+      const characterId = typeof args.characterId === 'string' ? args.characterId : undefined;
+      const sceneId = typeof args.sceneId === 'string' ? args.sceneId : undefined;
+      const createdLayerIds: string[] = [];
+      if (characterId) {
+        const ch = next.characters.find(c => c.id === characterId);
+        if (!ch) return { ok: false, tool: toolName, document: doc, error: `Character "${characterId}" not found.` };
+        for (const layer of fvil.layers) {
+          const celId = `cel-${characterId}-${layer.id}`;
+          upsertAsset(celId, `${ch.name} - ${layer.name ?? layer.id}`, 'character', svgToDataUrl(compileFvilToSvg(fvil, [layer.id])));
+          createdLayerIds.push(celId);
+        }
+        ch.views.front = compositeUrl;
+        upsertAsset(baseId, name, 'character', compositeUrl);
+      } else if (sceneId) {
+        const sc = next.scenes.find(s => s.id === sceneId);
+        if (!sc) return { ok: false, tool: toolName, document: doc, error: `Scene "${sceneId}" not found.` };
+        upsertAsset(baseId, name, 'background', compositeUrl);
+        sc.backgroundAssetId = baseId;
+      } else {
+        upsertAsset(baseId, name, 'prop', compositeUrl);
+      }
+      return { ok: true, tool: toolName, document: next, data: { assetId: baseId, width: fvil.width, height: fvil.height, layerCount: fvil.layers.length, createdLayerIds } };
     }
     case 'offset_character_clip': {
       const characterTrack = next.project.tracks.find(track => track.kind === 'character');
