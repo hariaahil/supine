@@ -381,3 +381,29 @@ describe('MCP shot character cast', () => {
     if (result.ok) expect(result.document.scenes[0].shots[0].characterIds).toEqual(['char-cast-a', 'char-cast-b']);
   });
 });
+
+describe('import_image_asset', () => {
+  it('imports a validated image and attaches it to a character view', () => {
+    let doc = createInitialStudioDocument('Image import test');
+    const created = executeMcpTool(doc, 'create_character', { id: 'char-import-test', name: 'Import Test' });
+    if (!created.ok) throw new Error(created.error);
+    doc = created.document;
+    const dataUrl = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#c00"/></svg>');
+    const imported = executeMcpTool(doc, 'import_image_asset', { name: 'Test character front', dataUrl, category: 'character', characterId: 'char-import-test', view: 'front' });
+    expect(imported.ok).toBe(true);
+    expect(imported.data).toMatchObject({ name: 'Test character front', category: 'character', characterId: 'char-import-test', view: 'front', mimeType: 'image/svg+xml' });
+    expect(imported.document.assets).toHaveLength(1);
+    expect(imported.document.assets[0].dataUrl).toBe(dataUrl);
+    expect(imported.document.characters[0].views.front).toBe((imported.data as { assetId: string }).assetId);
+  });
+
+  it('rejects invalid image data and missing attachment targets without mutating the document', () => {
+    const doc = createInitialStudioDocument('Invalid image import test');
+    const invalid = executeMcpTool(doc, 'import_image_asset', { name: 'Bad', dataUrl: 'not-an-image', category: 'background', sceneId: 'missing' });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.document.assets).toHaveLength(0);
+    const missingTarget = executeMcpTool(doc, 'import_image_asset', { name: 'Good', dataUrl: 'data:image/png;base64,aGVsbG8=', category: 'background', sceneId: 'missing' });
+    expect(missingTarget.ok).toBe(false);
+    expect(missingTarget.document.assets).toHaveLength(0);
+  });
+});
