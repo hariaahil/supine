@@ -249,6 +249,18 @@ export function executeMcpTool(
         personality: typeof args.personality === 'string' ? args.personality : undefined,
         preset: (args.preset as CharacterRig['preset']) ?? 'humanoid',
       });
+      // MCP-created characters must be render-ready: generate native artwork and
+      // transparent cel layers at creation time so animation presets can articulate
+      // the character without requiring a separate UI-only generation step.
+      const artwork = generateCharacterArtwork(character);
+      character.views.front = artwork.characterViews?.front ?? artwork.dataUrl;
+      if (artwork.characterViews) {
+        character.views.side = artwork.characterViews.side;
+        character.views.back = artwork.characterViews.back;
+        character.views.turnaround = artwork.characterViews.turnaround;
+      }
+      next.assets.push(artwork.asset, ...(artwork.celLayers ?? []));
+      character.version += 1;
       next.characters.push(character);
       return { ok: true, tool: toolName, document: next, data: character };
     }
