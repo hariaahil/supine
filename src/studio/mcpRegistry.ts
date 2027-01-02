@@ -572,9 +572,13 @@ export function executeMcpTool(
     case 'import_frame_sequence': {
       const scene = next.scenes.find(item => item.id === String(args.sceneId));
       if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
-      if (!Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 48) {
-        return { ok: false, tool: toolName, document: doc, error: 'frames must contain 2 to 48 image frames.' };
+      const mode = (args.mode === 'merge' || args.mode === 'append' || args.mode === 'replace') ? args.mode : 'replace';
+      const minFrames = mode === 'replace' ? 2 : 1;
+      if (!Array.isArray(args.frames) || args.frames.length < minFrames || args.frames.length > 48) {
+        return { ok: false, tool: toolName, document: doc, error: `frames must contain ${minFrames} to 48 image frames.` };
       }
+      const expectedWidth = args.expectedWidth !== undefined ? Number(args.expectedWidth) : undefined;
+      const expectedHeight = args.expectedHeight !== undefined ? Number(args.expectedHeight) : undefined;
       const prepared: Array<{ time: number; name: string; dataUrl: string; mimeType: string; tags: string[] }> = [];
       let totalBase64Length = 0;
       for (let index = 0; index < args.frames.length; index += 1) {
@@ -593,6 +597,18 @@ export function executeMcpTool(
         const base64 = match[2].replace(/\s/g, '');
         if (!base64 || base64.length > 14000000) {
           return { ok: false, tool: toolName, document: doc, error: `Frame ${index} is empty or exceeds the 10 MB image limit.` };
+        }
+        // Validate PNG binary dimensions when requested
+        if (match[1].toLowerCase() === 'image/png' && (expectedWidth !== undefined || expectedHeight !== undefined)) {
+          const headerBytes = Uint8Array.from(atob(base64.slice(0, 64)), c => c.charCodeAt(0));
+          if (headerBytes.length >= 24 && headerBytes[0] === 137 && headerBytes[1] === 80 && headerBytes[2] === 78 && headerBytes[3] === 71) {
+            const readU32 = (o: number) => ((headerBytes[o] << 24) | (headerBytes[o + 1] << 16) | (headerBytes[o + 2] << 8) | headerBytes[o + 3]) >>> 0;
+            const w = readU32(16);
+            const h = readU32(20);
+            if ((expectedWidth !== undefined && w !== expectedWidth) || (expectedHeight !== undefined && h !== expectedHeight)) {
+              return { ok: false, tool: toolName, document: doc, error: `Frame ${index} dimensions ${w}x${h} do not match expected ${expectedWidth ?? '?'}x${expectedHeight ?? '?'}.` };
+            }
+          }
         }
         totalBase64Length += base64.length;
         if (totalBase64Length > 22000000) {
@@ -619,11 +635,37 @@ export function executeMcpTool(
         });
         return { time: frame.time, assetId };
       });
-      scene.frameSequence = imported;
+      let replacedCount = 0;
+      if (mode === 'replace') {
+        scene.frameSequence = imported;
+      } else {
+        const existing = [...(scene.frameSequence ?? [])];
+        for (const entry of imported) {
+          const dupIdx = existing.findIndex(item => Math.abs(item.time - entry.time) < 1e-4);
+          if (dupIdx >= 0) {
+            existing[dupIdx] = entry;
+            replacedCount += 1;
+          } else {
+            existing.push(entry);
+          }
+        }
+        existing.sort((a, b) => a.time - b.time);
+        scene.frameSequence = existing;
+      }
       scene.status = 'in-progress';
       return {
         ok: true, tool: toolName, document: next,
-        data: { sceneId: scene.id, frameCount: imported.length, firstTime: imported[0].time, lastTime: imported[imported.length - 1].time, assetIds: imported.map(frame => frame.assetId), totalBytesApprox: Math.floor(totalBase64Length * 3 / 4) },
+        data: {
+          sceneId: scene.id,
+          mode,
+          frameCount: imported.length,
+          totalSceneFrames: scene.frameSequence.length,
+          replacedCount,
+          firstTime: imported[0].time,
+          lastTime: imported[imported.length - 1].time,
+          assetIds: imported.map(frame => frame.assetId),
+          totalBytesApprox: Math.floor(totalBase64Length * 3 / 4),
+        },
       };
     }
     case 'add_background': {
