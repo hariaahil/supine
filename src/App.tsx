@@ -223,15 +223,19 @@ export default function App() {
               window.setTimeout(() => URL.revokeObjectURL(url), 60000);
             }
           }
-          const finalJobs = jobs.map(job => job.id === queued.id ? {
-            ...job,
-            status: error ? 'failed' : 'completed',
-            progress: error ? Number(job.progress || 0) : 100,
-            framesRendered: error ? Number(job.framesRendered || 0) : totalFrames,
-            totalFrames,
-            ...(error ? { error } : { outputUrl: 'downloaded-in-browser' }),
-            updatedAt: new Date().toISOString(),
-          } : job);
+          const finalJobs = jobs.map(job => {
+            if (job.id !== queued.id) return job;
+            const { error: _previousError, ...cleanJob } = job;
+            return {
+              ...cleanJob,
+              status: error ? 'failed' : 'completed',
+              progress: error ? Number(job.progress || 0) : 100,
+              framesRendered: error ? Number(job.framesRendered || 0) : totalFrames,
+              totalFrames,
+              ...(error ? { error } : { outputUrl: 'downloaded-in-browser' }),
+              updatedAt: new Date().toISOString(),
+            };
+          });
           try { await persistJobs(projectSnapshot, projectId, finalJobs); } catch (saveError) {
             console.error('Could not save final render status', saveError);
           }
