@@ -12,6 +12,10 @@ describe('native 2D visual generators', () => {
     expect(first.dataUrl).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
     expect(first.dataUrl).toBe(second.dataUrl);
     expect(first.asset.category).toBe('character');
+    expect(first.characterViews?.front).toBe(first.dataUrl);
+    expect(first.characterViews?.side).toMatch(/^data:image\\/svg\\+xml/);
+    expect(first.characterViews?.back).toMatch(/^data:image\\/svg\\+xml/);
+    expect(first.characterViews?.turnaround).toMatch(/^data:image\\/svg\\+xml/);
     expect(decodeURIComponent(first.dataUrl.split(',')[1])).toContain('Akbar');
   });
 
