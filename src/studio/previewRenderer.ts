@@ -1,4 +1,4 @@
-import type { StudioDocument, CharacterAsset, SceneSpec } from './types';
+import type { StudioDocument, CharacterAsset } from './types';
 import { sampleTransform } from '../animation';
 import { sampleCamera } from './sceneEngine';
 import { sampleBonePose, sampleFacialState } from './rigAnimation';
