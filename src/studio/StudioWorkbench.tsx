@@ -4,6 +4,7 @@ import {
   createInitialStudioDocument,
   executeMcpTool,
   isProductionReady,
+  normalizeStudioDocument,
   validateStudioDocument,
   type AspectRatio,
   type ExpressionName,
@@ -83,7 +84,8 @@ export function StudioWorkbench({ onClose, projectName, project, onProjectChange
         const payload = await response.json() as { document?: StudioDocument };
         if (!payload.document || !active) return;
         hydratedRef.current = true;
-        setDoc(current => JSON.stringify(current) === JSON.stringify(payload.document) ? current : payload.document!);
+        const normalized = normalizeStudioDocument(payload.document);
+        setDoc(current => JSON.stringify(current) === JSON.stringify(normalized) ? current : normalized);
         const nextProject = JSON.stringify(payload.document.project);
         if (nextProject !== lastProjectRef.current) {
           lastProjectRef.current = nextProject;
