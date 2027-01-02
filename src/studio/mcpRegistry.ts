@@ -319,7 +319,6 @@ export function executeMcpTool(
         }).join('');
         return `<g data-layer="${escSvg(layer.name ?? `Layer ${li+1}`)}" data-depth="${num(layer.depth,li)}">${body}</g>`;
       }).join('');
-      }).join('');
       } catch (error) {
         return { ok: false, tool: toolName, document: doc, error: error instanceof Error ? error.message : 'Invalid SVG blueprint.' };
       }
