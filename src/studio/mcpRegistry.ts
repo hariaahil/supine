@@ -300,7 +300,9 @@ export function executeMcpTool(
       const escSvg = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;' }[ch]!));
       const num = (value: unknown, fallback = 0) => { const n = Number(value ?? fallback); return Number.isFinite(n) ? Math.max(-100000, Math.min(100000, n)) : fallback; };
       const color = (value: unknown, fallback = 'none') => { const s = String(value ?? fallback); return /^(#[0-9a-f]{3,8}|rgba?\([0-9.,%\s]+\)|[a-zA-Z]+|none|url\(#[a-zA-Z0-9_-]+\))$/i.test(s) ? s : fallback; };
-      const elements = blueprint.layers.map((layer, li) => {
+      let elements: string;
+      try {
+        elements = blueprint.layers.map((layer, li) => {
         if (!Array.isArray(layer.elements) || layer.elements.length > 2000) throw new Error(`Layer ${li} must contain at most 2000 elements.`);
         const body = (layer.elements ?? []).map((el, ei) => {
           const type = String(el.type ?? '');
@@ -317,6 +319,10 @@ export function executeMcpTool(
         }).join('');
         return `<g data-layer="${escSvg(layer.name ?? `Layer ${li+1}`)}" data-depth="${num(layer.depth,li)}">${body}</g>`;
       }).join('');
+      }).join('');
+      } catch (error) {
+        return { ok: false, tool: toolName, document: doc, error: error instanceof Error ? error.message : 'Invalid SVG blueprint.' };
+      }
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${elements}</svg>`;
       const assetId = uid('asset');
       const asset = { id: assetId, name: `${scene.title} — reconstructed frame`, category: 'background' as const, tags: ['visual-reconstruction','editable-svg'], version: 1, dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, metadata: { status: 'ready' as const, provider: 'manual' as const, mimeType: 'image/svg+xml', width, height, createdAt: new Date().toISOString() } };
