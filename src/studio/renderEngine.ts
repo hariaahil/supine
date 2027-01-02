@@ -22,7 +22,7 @@ export function getRenderDimensions(settings?: Pick<StudioDocument['renderSettin
   const ratio = settings?.aspectRatio ?? '9:16';
   if (ratio === '16:9') return { width: Math.round(height * 16 / 9), height };
   if (ratio === '1:1') return { width: height, height };
-  return { width: Math.round(height * 9 / 16), height };
+  return { width: height, height: Math.round(height * 16 / 9) };
 }
 export function getPreviewDimensions(settings?: Pick<StudioDocument['renderSettings'], 'aspectRatio'>) {
   const ratio = settings?.aspectRatio ?? '9:16';
