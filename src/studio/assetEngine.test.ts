@@ -40,6 +40,11 @@ describe('native visual generation MCP tools', () => {
     let doc = createInitialStudioDocument('Asset test');
     const created = executeMcpTool(doc, 'create_character', { id: 'char-test', name: 'Test Hero' });
     if (!created.ok) throw new Error(created.error);
+    // Animator MCP character creation now attaches the artwork and all cel layers
+    // immediately, making the returned character ready for rig animation.
+    expect(created.document.characters[0].views.front).toMatch(/^data:image\\/svg\\+xml/);
+    expect(created.document.assets).toHaveLength(6);
+    expect(created.document.assets.filter(asset => asset.tags.includes('cel-layer'))).toHaveLength(5);
     const generated = executeMcpTool(created.document, 'generate_character_art', { characterId: 'char-test' });
     expect(generated.ok).toBe(true);
     if (!generated.ok) return;
