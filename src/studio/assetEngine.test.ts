@@ -34,6 +34,9 @@ describe('native 2D visual generators', () => {
     const fire = generatePropArtwork('Small cooking fire', scene.id);
     expect(background.asset.category).toBe('background');
     expect(background.asset.metadata?.width).toBe(1920);
+    const backgroundSvg = decodeURIComponent(background.dataUrl.split(',')[1]);
+    expect(backgroundSvg).toContain('viewBox="0 0 1024 1024"');
+    expect(backgroundSvg).toContain('preserveAspectRatio="none"');
     expect(prop.asset.category).toBe('prop');
     expect(decodeURIComponent(prop.dataUrl.split(',')[1])).toContain('<svg');
     expect(decodeURIComponent(pot.dataUrl.split(',')[1])).toContain('#d5a64e');
