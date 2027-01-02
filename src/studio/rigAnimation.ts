@@ -1,6 +1,6 @@
 import type { BoneId, FacialRigState } from './types';
 
-export type Easing = 'linear' | 'ease-in-out' | 'ease-out';
+export type Easing = 'linear' | 'ease-in' | 'ease-in-out' | 'ease-out' | 'hold' | 'anticipate' | 'overshoot';
 export type BoneKeyframe = {
   id: string;
   time: number;
@@ -16,7 +16,19 @@ export type FacialKeyframe = {
 export type RigMotionPreset = 'idle' | 'walk' | 'run' | 'jump' | 'talk' | 'listen' | 'laugh' | 'cry' | 'dance' | 'wave' | 'point' | 'surprised';
 
 const clamp = (v:number,min:number,max:number) => Math.min(max,Math.max(min,v));
-const smooth = (v:number,e:Easing='ease-in-out') => e==='linear' ? v : e==='ease-out' ? 1-Math.pow(1-v,3) : v*v*(3-2*v);
+const smooth = (v:number,e:Easing='ease-in-out') => {
+  const t=clamp(v,0,1);
+  if(e==='linear') return t;
+  if(e==='hold') return t>=1 ? 1 : 0;
+  if(e==='ease-in') return t*t*t;
+  if(e==='ease-out') return 1-Math.pow(1-t,3);
+  if(e==='anticipate') return t*t*(2.7*t-1.7);
+  if(e==='overshoot') {
+    const c1=1.70158, c3=c1+1;
+    return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2);
+  }
+  return t*t*(3-2*t);
+};
 const wrapAngle = (v:number) => ((v + 180) % 360 + 360) % 360 - 180;
 const uid = (prefix:string,i:number) => prefix+'-'+i;
 
