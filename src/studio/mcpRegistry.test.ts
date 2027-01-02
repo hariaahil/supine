@@ -322,3 +322,30 @@ describe('MCP whole-clip character staging', () => {
     expect(keyframes.map(keyframe => keyframe.time)).toEqual(original.map(keyframe => keyframe.time));
   });
 });
+
+
+describe('MCP camera keyframe editing', () => {
+  it('resets and upserts camera keys without duplicate timestamps', () => {
+    let doc = createInitialStudioDocument('Camera cleanup test');
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-camera', title: 'Camera scene', location: 'Palace' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const created = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-camera', title: 'Camera shot', start: 0, duration: 4 });
+    if (!created.ok) throw new Error(created.error);
+    const shotId = (created.data as { id: string }).id;
+    const first = executeMcpTool(created.document, 'set_camera_movement', { sceneId: 'scene-camera', shotId, time: 0, zoom: 1.4 });
+    if (!first.ok) throw new Error(first.error);
+    const second = executeMcpTool(first.document, 'set_camera_movement', { sceneId: 'scene-camera', shotId, time: 0, zoom: 1, reset: true });
+    if (!second.ok) throw new Error(second.error);
+    const third = executeMcpTool(second.document, 'set_camera_movement', { sceneId: 'scene-camera', shotId, time: 4, zoom: 1.05 });
+    expect(third.ok).toBe(true);
+    if (third.ok) {
+      const keys = third.document.scenes[0].shots[0].cameraKeyframes;
+      expect(keys).toHaveLength(2);
+      expect(keys.map(key => key.time)).toEqual([0, 4]);
+      expect(keys[0].zoom).toBe(1);
+    }
+    const invalid = executeMcpTool(third.document, 'set_camera_movement', { sceneId: 'scene-camera', shotId, time: 5, zoom: 1 });
+    expect(invalid.ok).toBe(false);
+  });
+});
