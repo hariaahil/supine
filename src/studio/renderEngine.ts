@@ -158,6 +158,39 @@ function drawImage(ctx:CanvasRenderingContext2D,url:string,x:number,y:number,max
   if(img.complete&&img.naturalWidth){const k=Math.min(maxW/img.naturalWidth,maxH/img.naturalHeight);ctx.drawImage(img,x-img.naturalWidth*k/2,y-img.naturalHeight*k,img.naturalWidth*k,img.naturalHeight*k);return true;}return false;
 }
 export function resolveSceneAtTime(project:StudioProject,doc:StudioDocument,time:number) {const t=clamp(time,0,project.duration);const activeVideo=project.tracks.find(track=>track.kind==='video')?.clips.filter(clip=>t>=clip.start&&t<clip.start+clip.duration).sort((a,b)=>b.start-a.start)[0];const scene=doc.scenes.find(item=>item.id===activeVideo?.id)??doc.scenes.find(item=>item.shots.some(shot=>t>=shot.start&&t<shot.start+shot.duration));const sceneStart=activeVideo?.start??0;const localTime=t-sceneStart;const activeShot=scene?.shots.filter(shot=>localTime>=shot.start&&localTime<shot.start+shot.duration).sort((a,b)=>b.start-a.start)[0];return {scene,sceneStart,localTime,activeShot};}
+function drawCelLayer(ctx: CanvasRenderingContext2D, url: string, x: number, y: number, scale: number, pivot: { x: number; y: number }, rotation: number, onReady?: () => void) {
+  let img = imageCache.get(url);
+  if (!img) { img = new Image(); imageCache.set(url, img); img.onload = () => onReady?.(); img.onerror = () => imageCache.delete(url); img.src = url; }
+  if (!img.complete || !img.naturalWidth) return false;
+  const unit = scale / 4.096;
+  ctx.save();
+  ctx.translate(x + (pivot.x - 512) * unit, y - 250 * unit + (pivot.y - 512) * unit);
+  ctx.rotate(rotation * Math.PI / 180);
+  ctx.drawImage(img, -pivot.x * unit, -pivot.y * unit, 1024 * unit, 1024 * unit);
+  ctx.restore();
+  return true;
+}
+
+/** Draw the generated transparent cel artwork in a stable back-to-front order.
+ * The current five-piece native rig rotates each cel around an authored joint;
+ * missing or still-loading layers return false so the renderer can use its safe fallback.
+ */
+function drawCharacterCels(ctx: CanvasRenderingContext2D, doc: StudioDocument, ch: CharacterAsset, x: number, y: number, scale: number, bones: Partial<Record<import('./types').BoneId, number>>, onReady?: () => void) {
+  const get = (id: string) => resolveAssetUrl(doc, {}, `cel-${ch.id}-${id}`);
+  const layers = { legs: get('legs'), torso: get('torso'), arms: get('arms'), neck: get('neck'), head: get('head') };
+  if (!Object.values(layers).every(Boolean)) return false;
+  const angle = (id: import('./types').BoneId) => bones[id] ?? 0;
+  // Full-canvas transparent cels share the same 1024×1024 coordinate system.
+  // Scale maps that canvas to the same 250px character width as the static artwork.
+  const k = scale * 250;
+  const draw = (url: string | undefined, pivot: { x: number; y: number }, rotation: number) =>
+    !!url && drawCelLayer(ctx, url, x, y, k, pivot, rotation, onReady);
+  return draw(layers.legs, { x: 512, y: 900 }, (angle('legL') + angle('legR')) / 2)
+    && draw(layers.torso, { x: 512, y: 610 }, angle('hips') + angle('torso'))
+    && draw(layers.arms, { x: 512, y: 670 }, (angle('armL') + angle('armR') + angle('forearmL') + angle('forearmR')) / 4)
+    && draw(layers.neck, { x: 512, y: 560 }, angle('neck'))
+    && draw(layers.head, { x: 512, y: 380 }, angle('head'));
+}
 export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProject,doc:StudioDocument,time:number,assets:Record<string,string>,onAssetReady?:()=>void) {
   const w=ctx.canvas.width,h=ctx.canvas.height,t=clamp(time,0,project.duration);
   const {scene,localTime,activeShot}=resolveSceneAtTime(project,doc,t);
@@ -188,6 +221,11 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       const hasRigMotion=!!clip&&(clip.boneKeyframes?.length??0)>0;
       const hasFaceMotion=!!clip&&(clip.facialKeyframes?.length??0)>0;
       if(imageUrl&&!isBird&&!hasRigMotion&&!hasFaceMotion&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
+      // Prefer character-specific transparent cel artwork during bone animation so
+      // motion does not replace the generated costume, palette and face with a generic rig.
+      const hasCelRig = !isBird && (hasRigMotion || hasFaceMotion)
+        && drawCharacterCels(ctx, doc, ch, x, y, s, bones, onAssetReady);
+      if (hasCelRig) return;
       if(isBird)drawCrow(ctx,x,y,s,t);
       else drawHuman(ctx,ch,x,y,s,t,face,bones);
     });
