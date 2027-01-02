@@ -536,13 +536,15 @@ export function executeMcpTool(
       if (![xOffset, yOffset, scaleMultiplier].every(Number.isFinite) || scaleMultiplier <= 0) {
         return { ok: false, tool: toolName, document: doc, error: 'Offsets must be finite and scaleMultiplier must be positive.' };
       }
-      if (!clip.keyframes.length) clip.keyframes.push({ id: uid('kf'), time: 0, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
-      for (const keyframe of clip.keyframes) {
+      const keyframes = clip.keyframes ?? [];
+      if (!keyframes.length) keyframes.push({ id: uid('kf'), time: 0, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
+      for (const keyframe of keyframes) {
         keyframe.x += xOffset;
         keyframe.y += yOffset;
         keyframe.scale = Math.max(0.1, Math.min(4, keyframe.scale * scaleMultiplier));
       }
-      return { ok: true, tool: toolName, document: next, data: { clipId: clip.id, keyframesUpdated: clip.keyframes.length, xOffset, yOffset, scaleMultiplier } };
+      clip.keyframes = keyframes;
+      return { ok: true, tool: toolName, document: next, data: { clipId: clip.id, keyframesUpdated: keyframes.length, xOffset, yOffset, scaleMultiplier } };
     }
     case 'create_animation_sequence': {
       let track = next.project.tracks.find(t => t.kind === 'character');
