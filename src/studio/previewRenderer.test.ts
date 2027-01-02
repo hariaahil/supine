@@ -60,6 +60,31 @@ describe('real animation frame preview renderer', () => {
     expect(last).toContain('<image href=');
   });
 
+  it('renders ordered full-frame sequence assets at their scene-local timestamps', () => {
+    let doc = createInitialStudioDocument('Full frame sequence test');
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-frame-sequence', title: 'Train frames', location: 'Countryside' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const shot = executeMcpTool(doc, 'create_shot', { sceneId: 'scene-frame-sequence', title: 'Train crossing', start: 0, duration: 5 });
+    if (!shot.ok) throw new Error(shot.error);
+    doc = shot.document;
+    const first = executeMcpTool(doc, 'reconstruct_frame', { sceneId: 'scene-frame-sequence', blueprint: { width: 960, height: 540, layers: [{ name: 'Frame 1', elements: [{ type: 'rect', width: 960, height: 540, fill: '#112233' }] }] } });
+    if (!first.ok) throw new Error(first.error);
+    doc = first.document;
+    const second = executeMcpTool(doc, 'reconstruct_frame', { sceneId: 'scene-frame-sequence', blueprint: { width: 960, height: 540, layers: [{ name: 'Frame 2', elements: [{ type: 'rect', width: 960, height: 540, fill: '#334455' }] }] } });
+    if (!second.ok) throw new Error(second.error);
+    doc = second.document;
+    const firstId = String((first.data as { assetId: string }).assetId);
+    const secondId = String((second.data as { assetId: string }).assetId);
+    const sequence = executeMcpTool(doc, 'set_frame_sequence', { sceneId: 'scene-frame-sequence', frames: [{ time: 0, assetId: firstId }, { time: 2, assetId: secondId }] });
+    if (!sequence.ok) throw new Error(sequence.error);
+    doc = sequence.document;
+    const preview = renderAnimationPreview(doc, { start: 0, end: 3, fps: 1, maxFrames: 4 });
+    expect(decodeURIComponent(preview.frames[0].dataUrl.split(',')[1])).toContain('#112233');
+    expect(decodeURIComponent(preview.frames[2].dataUrl.split(',')[1])).toContain('#334455');
+    expect(decodeURIComponent(preview.frames[3].dataUrl.split(',')[1])).toContain('#334455');
+  });
+
   it('uses centered prop anchors and non-overlapping staging for three actors', () => {
     expect(getPreviewPropTop(400, 200)).toBe(300);
     expect([0, 1, 2].map(index => getPreviewCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
