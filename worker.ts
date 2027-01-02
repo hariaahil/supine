@@ -23,7 +23,8 @@ interface DurableNamespace {
 interface Env {
   ASSETS: Fetcher;
   STUDIO_STATE: DurableNamespace;
-  SUPABASE_URL: string;\n  SUPABASE_ANON_KEY: string;
+  SUPABASE_URL: string;
+  SUPABASE_ANON_KEY: string;
 }
 
 interface JsonRpcRequest {
