@@ -58,7 +58,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
   const props = (scene?.props ?? []).map(p => {
     const src = assetUrl(doc,p.assetId);
     const x = width*(.5+p.x), y = height*(.55+p.y), size = Math.min(width,height)*.25*clamp(p.scale,.2,4);
-    return src ? `<image href="${src}" x="${x-size/2}" y="${y-size}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" transform="rotate(${p.rotation} ${x} ${y})"/>`
+    return src ? `<image href="${src}" x="${x-size/2}" y="${y-size/2}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" transform="rotate(${p.rotation} ${x} ${y})"/>`
       : `<g transform="translate(${x} ${y}) rotate(${p.rotation})"><rect x="-18" y="-26" width="36" height="32" rx="5" fill="#c7a45d" stroke="#583e35" stroke-width="3"/><title>${esc(p.name)}</title></g>`;
   }).join('');
   const characterTrack = doc.project.tracks.find(t => t.kind === 'character')?.clips ?? [];
@@ -72,7 +72,8 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
     const transform = clip ? sampleTransform(clip.keyframes,ct) : sampleTransform();
     const bones = clip ? sampleBonePose(clip.boneKeyframes ?? [],ct) : {};
     const face = clip ? sampleFacialState(clip.facialKeyframes ?? [],ct,ch.rig.facial) : ch.rig.facial;
-    const x=width*(chars.length===1?.5:(i===0?.34:.66))+transform.x*width;
+    const baseX=chars.length===1?.5:chars.length===2?(i===0?.34:.66):.2+(i/(chars.length-1))*.6;
+    const x=width*baseX+transform.x*width;
     const y=height*.79+transform.y*height;
     const scale=clamp(transform.scale,.45,2.4)*Math.min(width,height)/560;
     const cel = (id:string) => assetUrl(doc,`cel-${ch.id}-${id}`);
@@ -87,7 +88,7 @@ function renderFrame(doc: StudioDocument, time: number, width: number, height: n
         + image(layers.arms,512,670,(angle('armL')+angle('armR')+angle('forearmL')+angle('forearmR'))/4)
         + image(layers.neck,512,560,angle('neck')) + image(layers.head,512,380,angle('head'))
       : ch.views.front ? `<image href="${ch.views.front}" x="-125" y="-210" width="250" height="420" preserveAspectRatio="xMidYMid meet"/>` : '';
-    const facial = face.mouthOpen > .12 ? `<text x="0" y="-155" text-anchor="middle" font-size="12" fill="#fff">Speaking</text>` : '';
+    const facial = '';
     return `<g transform="translate(${x} ${y}) scale(${scale})"><ellipse cy="5" rx="48" ry="10" fill="#182028" opacity=".2"/>${art}${facial}</g>`;
   }).join('');
   const title = shot?.title ? `<rect x="${width*.06}" y="${height*.86}" width="${width*.88}" height="${height*.075}" rx="8" fill="#0a0f14" opacity=".6"/><text x="${width/2}" y="${height*.91}" text-anchor="middle" fill="white" font-size="${Math.round(width*.035)}" font-weight="700">${esc(shot.title)}</text>` : '';
