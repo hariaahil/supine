@@ -4,6 +4,7 @@ import { initialProject, type StudioProject, type Track, type Clip } from './pro
 import { drawFrame, isStudioProject, makeProjectSnapshot } from './engine';
 import { drawStudioFrame, getPreviewDimensions, getRenderDimensions } from './studio/renderEngine';
 import type { StudioDocument } from './studio/types';
+import { normalizeStudioDocument } from './studio/mcpRegistry';
 import { createMotionPresetKeyframes, DEFAULT_TRANSFORM, sampleTransform, upsertKeyframe, type MotionPreset, type Transform } from './animation';
 import { StudioWorkbench } from './studio/StudioWorkbench';
 
@@ -70,7 +71,11 @@ export default function App() {
         const response = await fetch('/api/studio');
         if (!response.ok) throw new Error('Shared project load failed (' + response.status + ')');
         const payload = await response.json() as { document?: StudioDocument; activeProjectId?: string; projects?: ProjectOption[] };
-        const remoteProject = payload.document?.project;
+        const normalizedDocument = payload.document ? normalizeStudioDocument(payload.document) : null;
+        const remoteProject = normalizedDocument?.project;
+        if (normalizedDocument && JSON.stringify(normalizedDocument) !== JSON.stringify(payload.document)) {
+          void fetch('/api/studio', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document: normalizedDocument }) });
+        }
         if (payload.projects) setProjectOptions(payload.projects);
         if (payload.activeProjectId) setActiveProjectId(payload.activeProjectId);
         if (!active || !remoteProject || !Array.isArray(remoteProject.tracks)) return;
@@ -78,8 +83,8 @@ export default function App() {
         if (!sharedHydratedRef.current) {
           sharedHydratedRef.current = true;
           sharedSnapshotRef.current = snapshot;
-          sharedDocumentSnapshotRef.current = JSON.stringify(payload.document ?? null);
-          if (payload.document) setStudioDocument(payload.document);
+          sharedDocumentSnapshotRef.current = JSON.stringify(normalizedDocument ?? null);
+          if (normalizedDocument) setStudioDocument(normalizedDocument);
           setProject(remoteProject);
           setAssets(readAssets(payload.activeProjectId || remoteProject.id));
           const firstClip = remoteProject.tracks.flatMap(track => track.clips)[0];
@@ -89,9 +94,9 @@ export default function App() {
           return;
         }
         const documentSnapshot = JSON.stringify(payload.document ?? null);
-        if (documentSnapshot !== sharedDocumentSnapshotRef.current && payload.document) {
+        if (documentSnapshot !== sharedDocumentSnapshotRef.current && normalizedDocument) {
           sharedDocumentSnapshotRef.current = documentSnapshot;
-          setStudioDocument(payload.document);
+          setStudioDocument(normalizedDocument);
         }
         if (snapshot !== sharedSnapshotRef.current) {
           sharedSnapshotRef.current = snapshot;
