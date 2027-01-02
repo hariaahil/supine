@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStudioDocument } from './mcpRegistry';
 import { createScene, createShot } from './sceneEngine';
-import { getCharacterBaseX, getCharacterX, getPreviewDimensions, getPropRenderSize, getRenderDimensions, getScenePalette, resolveSceneAtTime } from './renderEngine';
+import { getCharacterBaseX, getCharacterX, getPreviewDimensions, getPropRenderSize, getRenderDimensions, getScenePalette, getSceneFrameAssetId, resolveSceneAtTime } from './renderEngine';
 
 describe('scene-aware render timeline', () => {
   it('maps configured output resolutions and aspect ratios correctly', () => {
@@ -14,6 +14,24 @@ describe('scene-aware render timeline', () => {
     expect(getPropRenderSize(1, 540)).toBeCloseTo(151.2);
     expect(getPropRenderSize(2.4, 540)).toBeCloseTo(362.88);
     expect(getPropRenderSize(10, 540)).toBeCloseTo(604.8);
+  });
+  it('selects the correct full-frame asset at each scene-local timestamp', () => {
+    const scene = createScene({ id: 'scene-frames', title: 'Frame sequence', location: 'Countryside' });
+    scene.backgroundAssetId = 'fallback-background';
+    scene.frameSequence = [
+      { time: 0, assetId: 'frame-000' },
+      { time: 1 / 24, assetId: 'frame-001' },
+      { time: 2 / 24, assetId: 'frame-002' },
+      { time: 1, assetId: 'frame-024' },
+    ];
+    expect(getSceneFrameAssetId(scene, 0)).toBe('frame-000');
+    expect(getSceneFrameAssetId(scene, 0.05)).toBe('frame-001');
+    expect(getSceneFrameAssetId(scene, 0.1)).toBe('frame-002');
+    expect(getSceneFrameAssetId(scene, 1.2)).toBe('frame-024');
+    expect(getSceneFrameAssetId(undefined, 1)).toBeUndefined();
+    const legacy = createScene({ id: 'legacy', title: 'Legacy', location: 'Street' });
+    legacy.backgroundAssetId = 'legacy-bg';
+    expect(getSceneFrameAssetId(legacy, 2)).toBe('legacy-bg');
   });
   it('keeps three actors evenly spaced and inside safe frame margins', () => {
     expect([0, 1, 2].map(index => getCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
