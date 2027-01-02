@@ -85,6 +85,40 @@ describe('real animation frame preview renderer', () => {
     expect(decodeURIComponent(preview.frames[3].dataUrl.split(',')[1])).toContain('%23334455');
   });
 
+  it('does not composite editable actors or props over complete imported frames', () => {
+    let doc = createInitialStudioDocument('Full-frame compositing test');
+    const character = executeMcpTool(doc, 'create_character', { id: 'char-full-frame', name: 'Akbar' });
+    if (!character.ok) throw new Error(character.error);
+    doc = character.document;
+    const scene = executeMcpTool(doc, 'create_scene', { id: 'scene-full-frame', title: 'Palace courtyard', location: 'Agra' });
+    if (!scene.ok) throw new Error(scene.error);
+    doc = scene.document;
+    const assigned = executeMcpTool(doc, 'add_character_to_scene', { sceneId: 'scene-full-frame', characterId: 'char-full-frame' });
+    if (!assigned.ok) throw new Error(assigned.error);
+    doc = assigned.document;
+    const prop = executeMcpTool(doc, 'add_prop', { sceneId: 'scene-full-frame', name: 'Decorative vase', x: 0.1, y: 0.1 });
+    if (!prop.ok) throw new Error(prop.error);
+    doc = prop.document;
+    const frame = executeMcpTool(doc, 'reconstruct_frame', {
+      sceneId: 'scene-full-frame',
+      blueprint: { width: 960, height: 540, layers: [{ name: 'Complete cinematic frame', elements: [{ type: 'rect', width: 960, height: 540, fill: '#112233' }] }] },
+    });
+    if (!frame.ok) throw new Error(frame.error);
+    doc = frame.document;
+    const sequence = executeMcpTool(doc, 'set_frame_sequence', {
+      sceneId: 'scene-full-frame',
+      frames: [{ time: 0, assetId: String((frame.data as { assetId: string }).assetId) }],
+    });
+    if (!sequence.ok) throw new Error(sequence.error);
+    doc = sequence.document;
+
+    const svg = decodeURIComponent(renderAnimationPreview(doc, { time: 0 }).frames[0].dataUrl.split(',')[1]);
+    expect(svg).toContain('#112233');
+    expect(svg).not.toContain('#c7a45d');
+    expect(svg).not.toContain('char-full-frame');
+    expect((svg.match(/<image href=/g) ?? []).length).toBe(1);
+  });
+
   it('uses centered prop anchors and non-overlapping staging for three actors', () => {
     expect(getPreviewPropTop(400, 200)).toBe(300);
     expect([0, 1, 2].map(index => getPreviewCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
