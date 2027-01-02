@@ -120,7 +120,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'remove_prop_from_scene', category: 'scenes', description: 'Remove a specific prop from a scene by exact prop ID.', requiredParams: ['sceneId','propId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, propId: { type: 'string' } } } },
   { name: 'delete_timeline_clip', category: 'animation', description: 'Remove a specific clip from a named timeline track by exact clip ID.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' } } } },
   { name: 'update_timeline_clip', category: 'animation', description: 'Move or resize an exact timeline clip while enforcing project duration bounds.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, name: { type: 'string' } } } },
-  { name: 'update_shot', category: 'scenes', description: 'Update a shot title, description, timing or shot type while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' } } } },
+  { name: 'update_shot', category: 'scenes', description: 'Update shot metadata, timing, type, and the exact character cast while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' }, characterIds: { type: 'array', items: { type: 'string' } } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
@@ -408,6 +408,10 @@ export function executeMcpTool(
       if (typeof args.description === 'string') shot.description = args.description;
       if (typeof args.start === 'number') shot.start = Math.max(0, args.start);
       if (typeof args.duration === 'number') shot.duration = Math.max(0.5, args.duration);
+      if (Array.isArray(args.characterIds)) {
+        const knownIds = new Set(next.characters.map(character => character.id));
+        shot.characterIds = [...new Set(args.characterIds.map(String))].filter(id => knownIds.has(id) && scene.characterIds.includes(id));
+      }
       if (typeof args.shotType === 'string') {
         shot.shotType = args.shotType as ShotType;
         shot.cameraDirection = shot.shotType;
