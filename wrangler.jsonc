@@ -4,13 +4,10 @@
   "main": "./worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "frameforge-studio",
-      "database_id": "61af3f3f-2227-475e-8f37-d53bf6f663e3"
-    }
-  ],
+  "vars": {
+    "SUPABASE_URL": "https://gspcbwvhpslfxkiqimkr.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdzcGNid3ZocHNsZnhraXFpbWtyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg4ODcxODEsImV4cCI6MjExNDQ2MzE4MX0.M2szwvISIQZ22-HAGIp1BtI6wAGlhtww44eR1t_aZIQ"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
