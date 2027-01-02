@@ -127,6 +127,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   { name: 'update_timeline_clip', category: 'animation', description: 'Move or resize an exact timeline clip while enforcing project duration bounds.', requiredParams: ['trackKind','clipId'], inputSchema: { type: 'object', properties: { trackKind: { type: 'string', enum: ['video','character','voice','music','sfx'] }, clipId: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, name: { type: 'string' } } } },
   { name: 'update_shot', category: 'scenes', description: 'Update shot metadata, timing, type, and the exact character cast while preserving its camera animation.', requiredParams: ['sceneId','shotId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, shotId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, start: { type: 'number' }, duration: { type: 'number' }, shotType: { type: 'string' }, characterIds: { type: 'array', items: { type: 'string' } } } } },
   { name: 'set_frame_sequence', category: 'animation', description: 'Set an ordered sequence of complete rendered frame assets for a scene. Frames are selected by scene-local time during preview rendering.', requiredParams: ['sceneId', 'frames'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, frames: { type: 'array', minItems: 2, maxItems: 240, items: { type: 'object', required: ['time', 'assetId'], properties: { time: { type: 'number', minimum: 0 }, assetId: { type: 'string' } } } } } } },
+  { name: 'import_frame_sequence', category: 'production', description: 'Atomically import up to 48 base64 image frames and assign them as an ordered full-frame image sequence to one scene. Validates every frame before changing the project; accepts PNG, JPEG, WebP or SVG data URLs.', requiredParams: ['sceneId', 'frames'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, frames: { type: 'array', minItems: 2, maxItems: 48, items: { type: 'object', required: ['time', 'name', 'dataUrl'], properties: { time: { type: 'number', minimum: 0 }, name: { type: 'string' }, dataUrl: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } } } } } } },
   { name: 'add_background', category: 'scenes', description: 'Attach a background asset ID to a scene.', requiredParams: ['sceneId', 'assetId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, assetId: { type: 'string' } } } },
   { name: 'add_prop', category: 'scenes', description: 'Add a prop instance to a scene.', requiredParams: ['sceneId', 'name'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, name: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } } },
   { name: 'add_character_to_scene', category: 'scenes', description: 'Add a character reference to a scene.', requiredParams: ['sceneId', 'characterId'], inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, characterId: { type: 'string' } } } },
@@ -567,6 +568,63 @@ export function executeMcpTool(
       if (frames.some((frame,index) => index > 0 && frame.time <= frames[index-1].time)) return { ok: false, tool: toolName, document: doc, error: 'Frame times must be unique and strictly increasing.' };
       scene.frameSequence = frames;
       return { ok: true, tool: toolName, document: next, data: { sceneId: scene.id, frameCount: frames.length, start: frames[0].time, end: frames[frames.length-1].time } };
+    }
+    case 'import_frame_sequence': {
+      const scene = next.scenes.find(item => item.id === String(args.sceneId));
+      if (!scene) return { ok: false, tool: toolName, document: doc, error: `Scene "${args.sceneId}" not found.` };
+      if (!Array.isArray(args.frames) || args.frames.length < 2 || args.frames.length > 48) {
+        return { ok: false, tool: toolName, document: doc, error: 'frames must contain 2 to 48 image frames.' };
+      }
+      const prepared: Array<{ time: number; name: string; dataUrl: string; mimeType: string; tags: string[] }> = [];
+      let totalBase64Length = 0;
+      for (let index = 0; index < args.frames.length; index += 1) {
+        const item = args.frames[index];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          return { ok: false, tool: toolName, document: doc, error: `Frame ${index} must be an object.` };
+        }
+        const frame = item as Record<string, unknown>;
+        const time = Number(frame.time);
+        const name = String(frame.name ?? `Frame ${index + 1}`).trim();
+        const dataUrl = String(frame.dataUrl ?? '').trim();
+        const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp|svg\\+xml));base64,([A-Za-z0-9+/=\\s]+)$/i);
+        if (!Number.isFinite(time) || time < 0 || !name || !match) {
+          return { ok: false, tool: toolName, document: doc, error: `Frame ${index} needs a non-negative time, name and base64 PNG/JPEG/WebP/SVG data URL.` };
+        }
+        const base64 = match[2].replace(/\\s/g, '');
+        if (!base64 || base64.length > 14000000) {
+          return { ok: false, tool: toolName, document: doc, error: `Frame ${index} is empty or exceeds the 10 MB image limit.` };
+        }
+        totalBase64Length += base64.length;
+        if (totalBase64Length > 22000000) {
+          return { ok: false, tool: toolName, document: doc, error: 'Combined image data exceeds the 16 MB batch limit.' };
+        }
+        prepared.push({
+          time, name, dataUrl, mimeType: match[1],
+          tags: Array.isArray(frame.tags) ? frame.tags.map(String).slice(0, 30) : ['frame-sequence'],
+        });
+      }
+      prepared.sort((a, b) => a.time - b.time);
+      if (prepared.some((frame, index) => index > 0 && frame.time <= prepared[index - 1].time)) {
+        return { ok: false, tool: toolName, document: doc, error: 'Frame times must be unique and strictly increasing.' };
+      }
+      if (prepared.some(frame => frame.time > (findSceneClip(scene.id)?.duration ?? next.project.duration))) {
+        return { ok: false, tool: toolName, document: doc, error: 'A frame time exceeds the scene clip duration.' };
+      }
+      const imported = prepared.map(frame => {
+        const assetId = uid('asset');
+        next.assets.push({
+          id: assetId, name: frame.name, category: 'background' as const,
+          tags: frame.tags, version: 1, dataUrl: frame.dataUrl,
+          metadata: { status: 'ready' as const, provider: 'manual' as const, mimeType: frame.mimeType, createdAt: new Date().toISOString() },
+        });
+        return { time: frame.time, assetId };
+      });
+      scene.frameSequence = imported;
+      scene.status = 'in-progress';
+      return {
+        ok: true, tool: toolName, document: next,
+        data: { sceneId: scene.id, frameCount: imported.length, firstTime: imported[0].time, lastTime: imported[imported.length - 1].time, assetIds: imported.map(frame => frame.assetId), totalBytesApprox: Math.floor(totalBase64Length * 3 / 4) },
+      };
     }
     case 'add_background': {
       const scene = next.scenes.find(s => s.id === String(args.sceneId));
