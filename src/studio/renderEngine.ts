@@ -70,7 +70,12 @@ function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined,
 function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:number,s:number,t:number,face:CharacterAsset['rig']['facial'],bones:Partial<Record<import('./types').BoneId,number>>) {
   const costume=ch.costumes.find(c=>c.id===ch.activeCostumeId)??ch.costumes[0];
   const primary=costume?.primaryColor??'#e85d75',secondary=costume?.secondaryColor??'#28344b',accent=costume?.accentColor??'#d9b46a';
-  const skin='#d99d76',darkSkin='#a96e50';
+  const identitySeed=[ch.id,ch.name,ch.personality??''].join('|').split('').reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,2166136261);
+  const skin=['#f0c49e','#d99d76','#bd805e','#e7b28b','#8d5b43','#c88e6b'][identitySeed%6];
+  const darkSkin=['#b8785d','#9e654e','#754b3d','#c68b69'][identitySeed%4];
+  const hairColor=['#24202a','#453026','#171b24','#6a4632','#a87942'][Math.floor(identitySeed/7)%5];
+  const eyeColor=['#27364b','#4d6a56','#5c4539','#334c70'][Math.floor(identitySeed/13)%4];
+  const faceWidth=31+(identitySeed%8);
   const angle=(id:import('./types').BoneId,base=0)=>(bones[id]??base)*Math.PI/180;
   const bob=Math.sin(t*5+x*.01)*2.5;
   const limb=(ax:number,ay:number,upper:number,lower:number,upperLen:number,lowerLen:number,width:number,color:string,handAngle=0)=>{
@@ -108,14 +113,14 @@ function drawHuman(ctx:CanvasRenderingContext2D,ch:CharacterAsset,x:number,y:num
   ctx.fillStyle=skin;ctx.beginPath();ctx.roundRect(-9,-91,18,24,6);ctx.fill();
   ctx.save();ctx.translate(0,-111);ctx.rotate(angle('neck')+angle('head')+face.headTilt*Math.PI/180);
   const headGrad=ctx.createRadialGradient(-12,-17,3,0,0,43);headGrad.addColorStop(0,'#f4c8a2');headGrad.addColorStop(1,skin);
-  ctx.fillStyle=headGrad;ctx.beginPath();ctx.ellipse(0,0,34,41,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=headGrad;ctx.beginPath();ctx.ellipse(0,0,faceWidth,41,0,0,Math.PI*2);ctx.fill();
   // Ear details, hairline and brows provide a more finished character silhouette.
   ctx.fillStyle=darkSkin;ctx.beginPath();ctx.ellipse(-34,2,6,10,0,0,Math.PI*2);ctx.ellipse(34,2,6,10,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle=secondary;ctx.beginPath();ctx.moveTo(-34,-8);ctx.quadraticCurveTo(-44,-49,-4,-48);ctx.quadraticCurveTo(28,-53,37,-17);ctx.lineTo(27,-5);ctx.quadraticCurveTo(13,-25,2,-17);ctx.quadraticCurveTo(-14,-28,-25,-7);ctx.closePath();ctx.fill();
+  ctx.fillStyle=hairColor;ctx.beginPath();ctx.moveTo(-34,-8);ctx.quadraticCurveTo(-44,-49,-4,-48);ctx.quadraticCurveTo(28,-53,37,-17);ctx.lineTo(27,-5);ctx.quadraticCurveTo(13,-25,2,-17);ctx.quadraticCurveTo(-14,-28,-25,-7);ctx.closePath();ctx.fill();
   ctx.fillStyle='#fff';ctx.beginPath();
   if(face.blink>.75){ctx.roundRect(-21,-5,14,3,2);ctx.roundRect(7,-5,14,3,2);}
   else{ctx.ellipse(-14,-5,7,9,0,0,Math.PI*2);ctx.ellipse(14,-5,7,9,0,0,Math.PI*2);}ctx.fill();
-  ctx.fillStyle='#263143';ctx.beginPath();ctx.arc(-13+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.arc(15+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=eyeColor;ctx.beginPath();ctx.arc(-13+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.arc(15+face.eyeDirX*4,-5+face.eyeDirY*4,3.4,0,Math.PI*2);ctx.fill();
   ctx.strokeStyle=secondary;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-22,-19-face.browLeft*5);ctx.lineTo(-7,-18+face.browLeft*5);ctx.moveTo(7,-18-face.browRight*5);ctx.lineTo(22,-19+face.browRight*5);ctx.stroke();
   ctx.strokeStyle='#9b684f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-1);ctx.lineTo(-2,10);ctx.lineTo(3,11);ctx.stroke();
   ctx.fillStyle='#713f39';if(face.mouthOpen>.12){ctx.beginPath();ctx.ellipse(0,22,6+face.mouthOpen*5,3+face.jawDrop*7,0,0,Math.PI*2);ctx.fill();}
