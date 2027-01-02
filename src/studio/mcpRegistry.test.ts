@@ -385,10 +385,10 @@ describe('MCP shot character cast', () => {
 describe('import_image_asset', () => {
   it('imports a validated image and attaches it to a character view', () => {
     let doc = createInitialStudioDocument('Image import test');
-    const initialAssetCount = doc.assets.length;
     const created = executeMcpTool(doc, 'create_character', { id: 'char-import-test', name: 'Import Test' });
     if (!created.ok) throw new Error(created.error);
     doc = created.document;
+    const initialAssetCount = doc.assets.length;
     const dataUrl = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#c00"/></svg>');
     const imported = executeMcpTool(doc, 'import_image_asset', { name: 'Test character front', dataUrl, category: 'character', characterId: 'char-import-test', view: 'front' });
     expect(imported.ok).toBe(true);
