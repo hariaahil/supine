@@ -34,6 +34,12 @@ export function getPreviewDimensions(settings?: Pick<StudioDocument['renderSetti
 export function getPropRenderSize(scale: number, minDimension: number) {
   return minDimension * 0.28 * clamp(scale, 0.2, 4);
 }
+
+export function getCharacterBaseX(index: number, count: number) {
+  if (count <= 1) return 0.5;
+  if (count === 2) return index === 0 ? 0.34 : 0.66;
+  return 0.2 + (index / (count - 1)) * 0.6;
+}
 function resolveAssetUrl(doc: StudioDocument, assets: Record<string, string>, assetId?: string): string | undefined {
   if (!assetId) return undefined;
   const item = doc.assets.find(asset => asset.id === assetId);
@@ -228,7 +234,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       if(clip)usedClipIds.add(clip.id);
       const localClipTime=clip?clamp(t-clip.start,0,clip.duration):0;const tr=clip?sampleTransform(clip.keyframes,localClipTime):sampleTransform();
       const baseFace={...ch.rig.facial};const face=clip?sampleFacialState(clip.facialKeyframes??[],localClipTime,baseFace):baseFace;const bones=clip?sampleBonePose(clip.boneKeyframes??[],localClipTime):{};
-      const baseX=chars.length===1?.5:chars.length===2?(i===0?.34:.66):.2+(i/(chars.length-1))*.6;
+      const baseX=getCharacterBaseX(i,chars.length);
       const x=w*baseX+tr.x*w;
       const y=h*.79+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
