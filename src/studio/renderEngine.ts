@@ -35,6 +35,13 @@ export function getPropRenderSize(scale: number, minDimension: number) {
   return minDimension * 0.28 * clamp(scale, 0.2, 4);
 }
 
+export function getSceneFrameAssetId(scene: SceneSpec | undefined, localTime: number): string | undefined {
+  const sequence = scene?.frameSequence;
+  if (!sequence?.length) return scene?.backgroundAssetId;
+  const frame = sequence.filter(item => item.time <= localTime + 1e-7).at(-1) ?? sequence[0];
+  return frame.assetId;
+}
+
 export function getCharacterBaseX(index: number, count: number) {
   if (count <= 1) return 0.5;
   if (count === 2) return index === 0 ? 0.34 : 0.66;
@@ -222,7 +229,8 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   const w=ctx.canvas.width,h=ctx.canvas.height,t=clamp(time,0,project.duration);
   const {scene,localTime,activeShot}=resolveSceneAtTime(project,doc,t);
   ctx.clearRect(0,0,w,h);drawBackground(ctx,scene,w,h,t);
-  if(scene?.backgroundAssetId){const bg=resolveAssetUrl(doc,assets,scene.backgroundAssetId);if(bg)drawImageCover(ctx,bg,w,h,onAssetReady);}
+  const frameAssetId = getSceneFrameAssetId(scene, localTime);
+  if(frameAssetId){const bg=resolveAssetUrl(doc,assets,frameAssetId);if(bg)drawImageCover(ctx,bg,w,h,onAssetReady);}
   const camera=activeShot?sampleCamera(activeShot.cameraKeyframes,localTime-activeShot.start):undefined;
   ctx.save();
   if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
