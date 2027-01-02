@@ -188,12 +188,15 @@ export function executeMcpTool(
       const character = next.characters.find(item => item.id === String(args.characterId));
       if (!character) return { ok: false, tool: toolName, document: doc, error: `Character "${args.characterId}" not found.` };
       const result = generateCharacterArtwork(character);
-      const index = next.assets.findIndex(item => item.id === result.asset.id);
-      if (index >= 0) next.assets[index] = result.asset; else next.assets.push(result.asset);
+      const generatedAssets = [result.asset, ...(result.celLayers ?? [])];
+      for (const generated of generatedAssets) {
+        const index = next.assets.findIndex(item => item.id === generated.id);
+        if (index >= 0) next.assets[index] = generated; else next.assets.push(generated);
+      }
       character.views.front = result.characterViews?.front ?? result.dataUrl;
       if (result.characterViews) { character.views.side = result.characterViews.side; character.views.back = result.characterViews.back; character.views.turnaround = result.characterViews.turnaround; }
       character.version += 1;
-      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, characterId: character.id, format: 'SVG' } };
+      return { ok: true, tool: toolName, document: next, data: { assetId: result.asset.id, celLayerIds: (result.celLayers ?? []).map(layer => layer.id), characterId: character.id, format: 'SVG', workflow: 'traditional-2d-cel-layers' } };
     }
     case 'generate_scene_art': {
       const scene = next.scenes.find(item => item.id === String(args.sceneId));
