@@ -30,6 +30,11 @@ export function getPreviewDimensions(settings?: Pick<StudioDocument['renderSetti
   if (ratio === '1:1') return { width: 720, height: 720 };
   return { width: 540, height: 960 };
 }
+function resolveAssetUrl(doc: StudioDocument, assets: Record<string, string>, assetId?: string): string | undefined {
+  if (!assetId) return undefined;
+  const item = doc.assets.find(asset => asset.id === assetId);
+  return item?.url ?? item?.dataUrl ?? assets[assetId];
+}
 function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined, w:number,h:number,t:number) {
   const p = getScenePalette(scene?.timeOfDay);
   const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,p[0]); g.addColorStop(.62,p[1]); g.addColorStop(.621,p[2]); g.addColorStop(1,p[3]);
@@ -119,12 +124,12 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
   const w=ctx.canvas.width,h=ctx.canvas.height,t=clamp(time,0,project.duration);
   const {scene,localTime,activeShot}=resolveSceneAtTime(project,doc,t);
   ctx.clearRect(0,0,w,h);drawBackground(ctx,scene,w,h,t);
-  if(scene?.backgroundAssetId){const bg=doc.assets.find(a=>a.id===scene.backgroundAssetId)?.dataUrl??assets[scene.backgroundAssetId];if(bg)drawImageCover(ctx,bg,w,h,onAssetReady);}
+  if(scene?.backgroundAssetId){const bg=resolveAssetUrl(doc,assets,scene.backgroundAssetId);if(bg)drawImageCover(ctx,bg,w,h,onAssetReady);}
   const camera=activeShot?sampleCamera(activeShot.cameraKeyframes,localTime-activeShot.start):undefined;
   ctx.save();
   if(camera){const zoom=clamp(camera.zoom,.5,3);const shake=clamp(camera.shake,0,30);const sx=shake?Math.sin(t*47)*shake:0,sy=shake?Math.cos(t*39)*shake:0;ctx.translate(w*.5+camera.x*w+sx,h*.5+camera.y*h+sy);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);}
   if(scene){
-    (scene.props ?? []).forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=prop.assetId?doc.assets.find(a=>a.id===prop.assetId)?.dataUrl??assets[prop.assetId]:undefined;if(!asset||!drawImage(ctx,asset,px,py,Math.min(w,h)*.28,Math.min(w,h)*.28,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
+    (scene.props ?? []).forEach(prop=>{const px=w*(.5+prop.x),py=h*(.55+prop.y),asset=resolveAssetUrl(doc,assets,prop.assetId);if(!asset||!drawImage(ctx,asset,px,py,Math.min(w,h)*.28,Math.min(w,h)*.28,onAssetReady))drawProp(ctx,prop.name,px,py,clamp(prop.scale,.2,4),prop.rotation);});
     const activeClips=project.tracks.filter(tr=>tr.kind==='character').flatMap(tr=>tr.clips.filter(c=>t>=c.start&&t<c.start+c.duration));
     const sceneChars=(scene.characterIds ?? []).map(id=>doc.characters.find(c=>c.id===id)).filter((c):c is CharacterAsset=>!!c);
     const visible=sceneChars.filter(ch=>activeClips.length===0||activeClips.some(c=>c.name.toLowerCase().includes(ch.name.toLowerCase())||ch.name.toLowerCase().includes(c.name.toLowerCase())));
@@ -138,7 +143,7 @@ export function drawStudioFrame(ctx:CanvasRenderingContext2D,project:StudioProje
       const x=w*(chars.length===1?.5:(i===0?.34:.66))+tr.x*w;
       const y=h*.79+tr.y*h;
       const s=clamp(tr.scale,0.45,2.4)*Math.min(w,h)/560;
-      const imageUrl=assets[ch.id]??ch.views.front;
+      const imageUrl=assets[ch.id]??ch.views.front??resolveAssetUrl(doc,assets,ch.id);
       if(imageUrl&&drawImage(ctx,imageUrl,x,y,s*250,s*420,onAssetReady))return;
       if(/crow|bird|raven|kittu/i.test(ch.name+' '+(ch.role??'')+' '+(ch.personality??'')))drawCrow(ctx,x,y,s,t);
       else drawHuman(ctx,ch,x,y,s,t,face,bones);
