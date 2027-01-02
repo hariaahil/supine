@@ -38,6 +38,16 @@ describe('native 2D visual generators', () => {
     expect(decodeURIComponent(pillar.dataUrl.split(',')[1])).toContain('M350 180');
     expect(decodeURIComponent(pole.dataUrl.split(',')[1])).toContain('M470 170');
     expect(decodeURIComponent(fire.dataUrl.split(',')[1])).toContain('#e65d32');
+
+    const winter = createScene({
+      id: 'scene-winter', title: 'The Winter Challenge',
+      location: 'Frozen lake outside the Mughal palace', timeOfDay: 'night', weather: 'snow',
+    });
+    const winterSvg = decodeURIComponent(generateEnvironmentArtwork(winter).dataUrl.split(',')[1]);
+    expect(winterSvg).toContain('M0 760');
+    expect(winterSvg).toContain('fill="#fff"');
+    const hall = createScene({ id: 'scene-hall', title: 'Royal Reward', location: 'Mughal palace throne hall', setting: 'interior' });
+    expect(decodeURIComponent(generateEnvironmentArtwork(hall).dataUrl.split(',')[1])).toContain('M80 720');
   });
 });
 
