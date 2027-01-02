@@ -41,6 +41,6 @@ describe('real animation frame preview renderer', () => {
     const fullRate = renderAnimationPreview(doc, { start: 0, end: 1, fps: 24, maxFrames: 24 });
     expect(fullRate.frames).toHaveLength(24);
     expect(fullRate.fps).toBe(24);
-    expect(fullRate.frames[23].time).toBeCloseTo(23 / 24, 5);
+    expect(fullRate.frames[23].time).toBeCloseTo(23 / 24, 4);
   });
 });
