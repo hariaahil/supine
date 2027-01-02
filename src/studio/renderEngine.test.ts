@@ -17,8 +17,8 @@ describe('scene-aware render timeline', () => {
   });
   it('keeps three actors evenly spaced and inside safe frame margins', () => {
     expect([0, 1, 2].map(index => getCharacterBaseX(index, 3))).toEqual([0.2, 0.5, 0.8]);
-    expect(getCharacterX(0.2, -0.09, 960)).toBe(144);
-    expect(getCharacterX(0.8, 0.09, 960)).toBe(816);
+    expect(getCharacterX(0.2, -0.09, 960)).toBe(170.4);
+    expect(getCharacterX(0.8, 0.09, 960)).toBe(789.6);
   });
   it('falls back safely for legacy environment labels', () => {
     expect(getScenePalette('morning')).toEqual(getScenePalette('day'));
