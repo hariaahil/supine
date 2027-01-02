@@ -16,6 +16,20 @@ function roundRect(ctx: CanvasRenderingContext2D, x:number,y:number,w:number,h:n
   ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill();
 }
 export function getScenePalette(timeOfDay?: string) { return palettes[timeOfDay as keyof typeof palettes] ?? palettes.day; }
+export function getRenderDimensions(settings?: Pick<StudioDocument['renderSettings'], 'resolution' | 'aspectRatio'>) {
+  const heights = { '720p': 720, '1080p': 1080, '1440p': 1440, '4k': 2160 };
+  const height = heights[settings?.resolution ?? '1080p'];
+  const ratio = settings?.aspectRatio ?? '9:16';
+  if (ratio === '16:9') return { width: Math.round(height * 16 / 9), height };
+  if (ratio === '1:1') return { width: height, height };
+  return { width: Math.round(height * 9 / 16), height };
+}
+export function getPreviewDimensions(settings?: Pick<StudioDocument['renderSettings'], 'aspectRatio'>) {
+  const ratio = settings?.aspectRatio ?? '9:16';
+  if (ratio === '16:9') return { width: 960, height: 540 };
+  if (ratio === '1:1') return { width: 720, height: 720 };
+  return { width: 540, height: 960 };
+}
 function drawBackground(ctx:CanvasRenderingContext2D, scene:SceneSpec|undefined, w:number,h:number,t:number) {
   const p = getScenePalette(scene?.timeOfDay);
   const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,p[0]); g.addColorStop(.62,p[1]); g.addColorStop(.621,p[2]); g.addColorStop(1,p[3]);
